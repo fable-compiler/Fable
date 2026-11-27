@@ -313,6 +313,13 @@ let ``test uint64 and int64 types are distinct at runtime`` () =
     sameType typeof<uint64> typeof<int64> |> equal false
 
 [<Fact>]
+let ``test FullName of Int128, UInt128 and Half types`` () =
+    typeFullName typeof<System.Int128> |> equal "System.Int128"
+    typeFullName typeof<System.UInt128> |> equal "System.UInt128"
+    typeFullName typeof<System.Half> |> equal "System.Half"
+    typeof<System.Half>.IsInstanceOfType(box Unchecked.defaultof<System.Half>) |> equal true
+
+[<Fact>]
 let ``test PropertyInfo.GetValue works`` () =
     let value: obj = { Firstname = "Maxime"; Age = 12 } :> obj
 
