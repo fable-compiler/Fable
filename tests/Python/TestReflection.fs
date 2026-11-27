@@ -300,6 +300,18 @@ let ``test Record reflection keeps original F# field names`` () =
     unbox<MangledFieldsRecord> (FSharpValue.MakeRecord(typ, [| box "b"; box 404; box 9 |]))
     |> equal { FirstName = "b"; HTTPStatus = 404; ID = 9 }
 
+type Int64FieldsRecord = { Unsigned: uint64; Signed: int64 }
+
+let typeFullName (t: System.Type) = t.FullName
+let sameType (a: System.Type) (b: System.Type) = a = b
+
+[<Fact>]
+let ``test uint64 and int64 types are distinct at runtime`` () =
+    let fields = FSharpType.GetRecordFields typeof<Int64FieldsRecord>
+    fields.[0].PropertyType.FullName |> equal "System.UInt64"
+    typeFullName typeof<uint64> |> equal "System.UInt64"
+    sameType typeof<uint64> typeof<int64> |> equal false
+
 [<Fact>]
 let ``test PropertyInfo.GetValue works`` () =
     let value: obj = { Firstname = "Maxime"; Age = 12 } :> obj
