@@ -281,8 +281,8 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
       rep = multiply(rep, -1);
     }
     zeroPadRight = flags.indexOf("0") >= 0 && canZeroPadRight(rep, format);
-    // Like FSharp.Core, the float formats have six digits by default
-    precision = precision == null ? 6 : parseInt(precision, 10);
+    // Like FSharp.Core, the float formats have six digits by default and 99 at most
+    precision = precision == null ? 6 : Math.min(parseInt(precision, 10), 99);
     switch (format) {
       case "f": case "F":
         rep = toFixedHalfEven(rep, precision);

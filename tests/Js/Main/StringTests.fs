@@ -718,6 +718,16 @@ let tests = testList "Strings" [
         $"%.0g{0.1f}" |> equal "0.1"
         $"%8.0g{0.1f}|%.0g{float 0.1f}" |> equal "     0.1|0.10000000149011612"
 
+    testCase "sprintf float formats have 99 digits at most" <| fun () ->
+        sprintf "%.99f" 0.1 |> equal ("0.1000000000000000055511151231257827021181583404541015625" + String.replicate 44 "0")
+        sprintf "%.100f" 0.1 |> equal (sprintf "%.99f" 0.1)
+        sprintf "%.150e" 0.1 |> equal ("1.000000000000000055511151231257827021181583404541015625" + String.replicate 45 "0" + "e-001")
+        sprintf "%.200g" 0.1 |> equal "0.1000000000000000055511151231257827021181583404541015625"
+        sprintf "%.101f" 0.5f |> equal ("0.5" + String.replicate 98 "0")
+        sprintf "%.100f" 0.1m |> equal ("0.1" + String.replicate 98 "0")
+        sprintf "%.150e" 0.1m |> equal ("1." + String.replicate 99 "0" + "e-001")
+        sprintf "%.200g" 0.1m |> equal "0.1"
+
     testCase "Standard numeric formats don't use an exponent for large floats" <| fun () -> // See #5281
         (1e21).ToString("F2", CultureInfo.InvariantCulture) |> equal "1000000000000000000000.00"
         (-1e21).ToString("F0", CultureInfo.InvariantCulture) |> equal "-1000000000000000000000"
