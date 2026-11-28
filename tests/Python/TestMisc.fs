@@ -1860,3 +1860,7 @@ let ``test A read of another file's mutable value is not moved past side effects
     let before = MiscTestsHelper.trackedCalls
     MiscTestsHelper.track 1 |> ignore
     MiscTestsHelper.trackedCalls - before |> equal 1
+
+[<Fact>]
+let ``test Environment.ProcessorCount is at least 1`` () =
+    System.Environment.ProcessorCount >= 1 |> equal true
