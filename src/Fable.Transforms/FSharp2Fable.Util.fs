@@ -397,15 +397,7 @@ type FsEnt(maybeAbbrevEnt: FSharpEntity) =
                 match dllName with
                 // When compiling with netcoreapp target, netstandard only contains redirects
                 // We can find the actual assembly name from the entity qualified name
-                | "netstandard" ->
-#if FABLE_COMPILER // temporary, until fcs-fable is updated
-                    ent.QualifiedName
-#else
-                    ent.QualifiedName.Value
-#endif
-                        .Split(',')
-                        .[1].Trim()
-                    |> Fable.CoreAssemblyName
+                | "netstandard" -> ent.QualifiedName.Value.Split(',').[1].Trim() |> Fable.CoreAssemblyName
                 | Naming.fablePrecompile ->
                     let sourcePath = FsEnt.SourcePath ent
                     Fable.PrecompiledLib(sourcePath, Path.normalizePath asmPath)

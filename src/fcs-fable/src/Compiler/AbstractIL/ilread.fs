@@ -15,6 +15,7 @@ open System.Collections.Generic
 open System.Diagnostics
 open System.IO
 open System.Text
+open type System.Threading.Interlocked
 open Internal.Utilities.Collections
 open FSharp.Compiler.AbstractIL.Diagnostics
 open FSharp.Compiler.AbstractIL.IL
@@ -64,6 +65,66 @@ let stronglyHeldReaderCacheSize =
     with _ ->
 #endif
         stronglyHeldReaderCacheSizeDefault
+
+/// Readers are shared process-wide, and each reads the same values again. Bounded, because an entry
+/// outlives the reader that produced it: past the cap values simply stay unshared.
+[<Sealed>]
+type private InternTable<'T when 'T: not null and 'T: not struct and 'T: equality>(capacity: int, ?comparer: IEqualityComparer<'T>) =
+    let table =
+        ConcurrentDictionary<'T, 'T>(defaultArg comparer HashIdentity.Structural)
+
+    let mutable count = 0
+
+    member _.Intern(v: 'T) =
+        match table.TryGetValue v with
+        | true, existing -> existing
+        | _ when count >= capacity -> v
+        | _ ->
+            let interned = table.GetOrAdd(v, v)
+
+            if obj.ReferenceEquals(interned, v) then
+#if FABLE_COMPILER
+                count <- count + 1
+#else
+                Increment(&count) |> ignore
+#endif
+
+            interned
+
+    member _.Clear() =
+        table.Clear()
+#if FABLE_COMPILER
+        count <- 0
+#else
+        Exchange(&count, 0) |> ignore
+#endif
+
+/// Constructors are interned first, so comparing one by reference replaces walking its method ref,
+/// argument types and assembly ref on every attribute read.
+[<Sealed>]
+type private EncodedAttributeComparer() =
+    interface IEqualityComparer<ILAttribute> with
+        member _.Equals(x, y) =
+            match x, y with
+            | ILAttribute.Encoded(m1, d1, []), ILAttribute.Encoded(m2, d2, []) -> obj.ReferenceEquals(m1, m2) && d1 = d2
+            | _ -> x = y
+
+        member _.GetHashCode(x) =
+            match x with
+            | ILAttribute.Encoded(m, d, []) ->
+                let mutable h = LanguagePrimitives.PhysicalHash m
+
+                for i in 0 .. min d.Length 16 - 1 do
+                    h <- (h * 31) ^^^ int d[i]
+
+                (h * 31) ^^^ d.Length
+            | x -> hash x
+
+let private internedAttributes =
+    InternTable<ILAttribute>(8192, EncodedAttributeComparer())
+
+let private internedAttributeCtors = InternTable<ILMethodSpec>(2048)
+let private internedTypeRefs = InternTable<ILTypeRef>(8192)
 
 let singleOfBits (x: int32) =
     BitConverter.ToSingle(BitConverter.GetBytes x, 0)
@@ -238,7 +299,7 @@ type WeakByteFile(fileName: string, chunk: (int * int) option) =
     let fileStamp = FileSystem.GetLastWriteTimeShim fileName
 
     /// The weak handle to the bytes for the file
-    let weakBytes = WeakReference<byte[] MaybeNull>(null)
+    let weakBytes = WeakReference<byte[] | null>(null)
 
     member _.FileName = fileName
 
@@ -1123,7 +1184,6 @@ type ILMetadataReader =
         blobsStreamPhysicalLoc: int32
         blobsStreamSize: int32
         readUserStringHeap: int32 -> string
-        memoizeString: string -> string
         readStringHeap: int32 -> string
         readBlobHeap: int32 -> byte[]
         guidsStreamPhysicalLoc: int32
@@ -1154,7 +1214,9 @@ type ILMetadataReader =
         seekReadMemberRefAsMethodData: MemberRefAsMspecIdx -> VarArgMethodData
         seekReadMemberRefAsFieldSpec: MemberRefAsFspecIdx -> ILFieldSpec
         seekReadCustomAttr: CustomAttrIdx -> ILAttribute
+        seekReadCustomAttrType: TaggedIndex<CustomAttributeTypeTag> -> ILMethodSpec
         seekReadTypeRef: int -> ILTypeRef
+        seekReadTypeDefAsTypeRef: int -> ILTypeRef
         seekReadTypeRefAsType: TypeRefAsTypIdx -> ILType
         readBlobHeapAsPropertySig: BlobAsPropSigIdx -> ILThisConvention * ILType * ILTypes
         readBlobHeapAsFieldSig: BlobAsFieldSigIdx -> ILType
@@ -1164,18 +1226,18 @@ type ILMetadataReader =
         seekReadMethodDefAsMethodData: int -> MethodData
         seekReadGenericParams: GenericParamsIdx -> ILGenericParameterDef list
         seekReadFieldDefAsFieldSpec: int -> ILFieldSpec
-        customAttrsReader_Module: ILAttributesStored
-        customAttrsReader_Assembly: ILAttributesStored
-        customAttrsReader_TypeDef: ILAttributesStored
-        customAttrsReader_InterfaceImpl: ILAttributesStored
-        customAttrsReader_GenericParam: ILAttributesStored
-        customAttrsReader_FieldDef: ILAttributesStored
-        customAttrsReader_MethodDef: ILAttributesStored
-        customAttrsReader_ParamDef: ILAttributesStored
-        customAttrsReader_Event: ILAttributesStored
-        customAttrsReader_Property: ILAttributesStored
-        customAttrsReader_ManifestResource: ILAttributesStored
-        customAttrsReader_ExportedType: ILAttributesStored
+        customAttrsReaderFn_Module: int32 -> ILAttribute[]
+        customAttrsReaderFn_Assembly: int32 -> ILAttribute[]
+        customAttrsReaderFn_TypeDef: int32 -> ILAttribute[]
+        customAttrsReaderFn_InterfaceImpl: int32 -> ILAttribute[]
+        customAttrsReaderFn_GenericParam: int32 -> ILAttribute[]
+        customAttrsReaderFn_FieldDef: int32 -> ILAttribute[]
+        customAttrsReaderFn_MethodDef: int32 -> ILAttribute[]
+        customAttrsReaderFn_ParamDef: int32 -> ILAttribute[]
+        customAttrsReaderFn_Event: int32 -> ILAttribute[]
+        customAttrsReaderFn_Property: int32 -> ILAttribute[]
+        customAttrsReaderFn_ManifestResource: int32 -> ILAttribute[]
+        customAttrsReaderFn_ExportedType: int32 -> ILAttribute[]
         securityDeclsReader_TypeDef: ILSecurityDeclsStored
         securityDeclsReader_MethodDef: ILSecurityDeclsStored
         securityDeclsReader_Assembly: ILSecurityDeclsStored
@@ -1561,6 +1623,26 @@ let seekReadMethodImplRow (ctxt: ILMetadataReader) mdv idx =
     let mdeclIdx = seekReadMethodDefOrRefIdx ctxt mdv addr
     (tidx, mbodyIdx, mdeclIdx)
 
+/// Rows of a table keyed by type def in its first column: at most one per type in EventMap and
+/// PropertyMap, pointing at its member range, and the overrides themselves in MethodImpl. Called per
+/// type def rather than when the table it feeds is forced, so the types with no rows - most of them -
+/// can share the empty table.
+let seekReadRowRangeForTypeDef (ctxt: ILMetadataReader) mdv (table: TableName) tidx =
+    let searcher =
+        { new ISeekReadIndexedRowReader<int, int, int> with
+            member _.GetRow(i, rowIndex) = rowIndex.Value <- i
+            member _.GetKey(rowIndex) = rowIndex.Value
+
+            member _.CompareKey(rowIndex) =
+                let mutable addr = rowAddr ctxt table rowIndex
+                let rowTidx = seekReadUntaggedIdx TableNames.TypeDef ctxt mdv addr
+                simpleIndexCompare tidx rowTidx
+
+            member _.ConvertRow(rowIndex) = rowIndex.Value
+        }
+
+    seekReadIndexedRowsRange (ctxt.getNumRows table) true searcher
+
 /// Read Table ILModuleRef.
 let seekReadModuleRefRow (ctxt: ILMetadataReader) mdv idx =
     let mutable addr = rowAddr ctxt TableNames.ModuleRef idx
@@ -1905,11 +1987,11 @@ let rec seekReadModule (ctxt: ILMetadataReader) canReduceMemory (pectxtEager: PE
                 Some(seekReadAssemblyManifest ctxt pectxtEager 1)
             else
                 None
-        CustomAttrsStored = ctxt.customAttrsReader_Module
+        CustomAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_Module)
         MetadataIndex = idx
         Name = ilModuleName
         NativeResources = nativeResources
-        TypeDefs = mkILTypeDefsComputed (fun () -> seekReadTopTypeDefs ctxt)
+        TypeDefs = mkILTypeDefsGroupedComputed (fun () -> seekReadTopTypeDefEntries ctxt) (fun () -> Array.empty)
         SubSystemFlags = int32 subsys
         IsILOnly = ilOnly
         SubsystemVersion = subsysversion
@@ -1948,7 +2030,7 @@ and seekReadAssemblyManifest (ctxt: ILMetadataReader) pectxt idx =
             | _ -> None
         Version = Some(ILVersionInfo(v1, v2, v3, v4))
         Locale = readStringHeapOption ctxt localeIdx
-        CustomAttrsStored = ctxt.customAttrsReader_Assembly
+        CustomAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_Assembly)
         MetadataIndex = idx
         AssemblyLongevity =
             let masked = flags &&& 0x000e
@@ -2065,6 +2147,8 @@ and typeLayoutOfFlags (ctxt: ILMetadataReader) mdv flags tidx =
         ILTypeDefLayout.Sequential(seekReadClassLayout ctxt mdv tidx)
     elif f = 0x00000010 then
         ILTypeDefLayout.Explicit(seekReadClassLayout ctxt mdv tidx)
+    elif f = 0x00000018 then
+        ILTypeDefLayout.Extended
     else
         ILTypeDefLayout.Auto
 
@@ -2076,21 +2160,13 @@ and seekIsTopTypeDefOfIdx ctxt idx =
     let flags, _, _, _, _, _ = seekReadTypeDefRow ctxt idx
     isTopTypeDef flags
 
-and readBlobHeapAsSplitTypeName ctxt (nameIdx, namespaceIdx) =
-    let name = readStringHeap ctxt nameIdx
-    let nspace = readStringHeapOption ctxt namespaceIdx
-
-    match nspace with
-    | Some nspace -> splitNamespace nspace, name
-    | None -> [], name
-
 and readBlobHeapAsTypeName ctxt (nameIdx, namespaceIdx) =
     let name = readStringHeap ctxt nameIdx
     let nspace = readStringHeapOption ctxt namespaceIdx
 
     match nspace with
     | None -> name
-    | Some ns -> ctxt.memoizeString (ns + "." + name)
+    | Some ns -> ns + "." + name
 
 and seekReadTypeDefRowExtents (ctxt: ILMetadataReader) _info (idx: int) =
     if idx >= ctxt.getNumRows TableNames.TypeDef then
@@ -2103,18 +2179,8 @@ and seekReadTypeDefRowWithExtents ctxt (idx: int) =
     let info = seekReadTypeDefRow ctxt idx
     info, seekReadTypeDefRowExtents ctxt info idx
 
-and seekReadPreTypeDef ctxt toponly (idx: int) =
-    let flags, nameIdx, namespaceIdx, _, _, _ = seekReadTypeDefRow ctxt idx
-
-    if toponly && not (isTopTypeDef flags) then
-        None
-    else
-        let ns, n = readBlobHeapAsSplitTypeName ctxt (nameIdx, namespaceIdx)
-        // Return the ILPreTypeDef
-        Some(mkILPreTypeDefRead (ns, n, idx, ctxt.typeDefReader))
-
 and typeDefReader ctxtH : ILTypeDefStored =
-    mkILTypeDefReader (fun idx ->
+    let getTypeDef idx =
         let (ctxt: ILMetadataReader) = getHole ctxtH
         let mdv = ctxt.mdfile.GetView()
         // Re-read so as not to save all these in the lazy closure - this suspension ctxt.is the largest
@@ -2155,6 +2221,8 @@ and typeDefReader ctxtH : ILTypeDefStored =
         let super = seekReadSuperType ctxt numTypars AsObject extendsIdx
         let layout = typeLayoutOfFlags ctxt mdv flags idx
 
+        // Only Explicit layout has per-field offsets in the FieldLayout metadata table.
+        // Sequential and Extended layouts don't use FieldLayout rows.
         let hasLayout =
             match layout with
             | ILTypeDefLayout.Explicit _ -> true
@@ -2229,11 +2297,11 @@ and typeDefReader ctxtH : ILTypeDefStored =
         let fdefs = seekReadFields ctxt (numTypars, hasLayout) fieldsIdx endFieldsIdx
         let nested = seekReadNestedTypeDefs ctxt idx
 
-        let impls = seekReadInterfaceImpls ctxt mdv numTypars idx
+        let impls = seekReadInterfaceImpls ctxt numTypars idx
 
-        let mimpls = seekReadMethodImpls ctxt numTypars idx
-        let props = seekReadProperties ctxt numTypars idx
-        let events = seekReadEvents ctxt numTypars idx
+        let mimpls = seekReadMethodImpls ctxt mdv numTypars idx
+        let props = seekReadProperties ctxt mdv numTypars idx
+        let events = seekReadEvents ctxt mdv numTypars idx
 
         ILTypeDef(
             name = nm,
@@ -2250,16 +2318,27 @@ and typeDefReader ctxtH : ILTypeDefStored =
             events = events,
             properties = props,
             additionalFlags = additionalFlags,
-            customAttrsStored = ctxt.customAttrsReader_TypeDef,
+            customAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_TypeDef),
             metadataIndex = idx
-        ))
+        )
 
-and seekReadTopTypeDefs (ctxt: ILMetadataReader) =
+    let getName nameIdx = readStringHeap (getHole ctxtH) nameIdx
+
+    mkILTypeDefReader (getTypeDef, getName)
+
+// Only namespaces are read here; a name is left to its pre-type-def, so un-imported ones cost nothing.
+and seekReadTopTypeDefEntries (ctxt: ILMetadataReader) =
     [|
         for i = 1 to ctxt.getNumRows TableNames.TypeDef do
-            match seekReadPreTypeDef ctxt true i with
-            | None -> ()
-            | Some td -> yield td
+            let flags, nameIdx, namespaceIdx, _, _, _ = seekReadTypeDefRow ctxt i
+
+            if isTopTypeDef flags then
+                let ns =
+                    match readStringHeapOption ctxt namespaceIdx with
+                    | Some nspace -> splitNamespace nspace
+                    | None -> []
+
+                yield struct (ns, mkILPreTypeDefRead (nameIdx, i, ctxt.typeDefReader))
     |]
 
 and seekReadNestedTypeDefs (ctxt: ILMetadataReader) tidx =
@@ -2267,15 +2346,17 @@ and seekReadNestedTypeDefs (ctxt: ILMetadataReader) tidx =
         let nestedIdxs =
             seekReadIndexedRows (ctxt.getNumRows TableNames.Nested, seekReadNestedRow ctxt, snd, simpleIndexCompare tidx, false, fst)
 
+        // Nested types carry no namespace in metadata.
         [|
             for i in nestedIdxs do
-                match seekReadPreTypeDef ctxt false i with
-                | None -> ()
-                | Some td -> yield td
+                let _, nameIdx, _, _, _, _ = seekReadTypeDefRow ctxt i
+                yield mkILPreTypeDefRead (nameIdx, i, ctxt.typeDefReader)
         |])
 
-and seekReadInterfaceImpls (ctxt: ILMetadataReader) mdv numTypars tidx =
+and seekReadInterfaceImpls (ctxt: ILMetadataReader) numTypars tidx =
     InterruptibleLazy(fun () ->
+        let mdv = ctxt.mdfile.GetView()
+
         seekReadIndexedRows (
             ctxt.getNumRows TableNames.InterfaceImpl,
             id,
@@ -2292,7 +2373,7 @@ and seekReadInterfaceImpls (ctxt: ILMetadataReader) mdv numTypars tidx =
                 {
                     Idx = idx
                     Type = ilType
-                    CustomAttrsStored = ctxt.customAttrsReader_InterfaceImpl
+                    CustomAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_InterfaceImpl)
                 })
         ))
 
@@ -2329,7 +2410,7 @@ and seekReadGenericParamsUncached ctxtH (GenericParamsIdx(numTypars, a, b)) =
                     Name = readStringHeap ctxt nameIdx
                     Constraints = constraints
                     Variance = variance
-                    CustomAttrsStored = ctxt.customAttrsReader_GenericParam
+                    CustomAttrsStored = ILAttributesStored.CreateReader(gpidx, ctxt.customAttrsReaderFn_GenericParam)
                     MetadataIndex = gpidx
                     HasReferenceTypeConstraint = (flags &&& 0x0004) <> 0
                     HasNotNullableValueTypeConstraint = (flags &&& 0x0008) <> 0
@@ -2362,7 +2443,10 @@ and seekReadTypeDefAsTypeUncached ctxtH (TypeDefAsTypIdx(boxity, ginst, idx)) =
     let ctxt = getHole ctxtH
     mkILTy boxity (ILTypeSpec.Create(seekReadTypeDefAsTypeRef ctxt idx, ginst))
 
-and seekReadTypeDefAsTypeRef (ctxt: ILMetadataReader) idx =
+and seekReadTypeDefAsTypeRef (ctxt: ILMetadataReader) idx = ctxt.seekReadTypeDefAsTypeRef idx
+
+and seekReadTypeDefAsTypeRefUncached ctxtH idx =
+    let (ctxt: ILMetadataReader) = getHole ctxtH
     let mdv = ctxt.mdfile.GetView()
 
     let enc =
@@ -2397,7 +2481,7 @@ and seekReadTypeRefUncached ctxtH idx =
     let scopeIdx, nameIdx, namespaceIdx = seekReadTypeRefRow ctxt mdv idx
     let scope, enc = seekReadTypeRefScope ctxt mdv scopeIdx
     let nm = readBlobHeapAsTypeName ctxt (nameIdx, namespaceIdx)
-    ILTypeRef.Create(scope = scope, enclosing = enc, name = nm)
+    internedTypeRefs.Intern(ILTypeRef.Create(scope = scope, enclosing = enc, name = nm))
 
 and seekReadTypeRefAsType (ctxt: ILMetadataReader) boxity ginst idx =
     ctxt.seekReadTypeRefAsType (TypeRefAsTypIdx(boxity, ginst, idx))
@@ -2461,19 +2545,26 @@ and seekReadMethodDefOrRefNoVarargs (ctxt: ILMetadataReader) numTypars x =
 
     MethodData(enclTy, cc, nm, argTys, retTy, methInst)
 
-and seekReadCustomAttrType (ctxt: ILMetadataReader) (TaggedIndex(tag, idx)) =
-    match tag with
-    | tag when tag = cat_MethodDef ->
-        let (MethodData(enclTy, cc, nm, argTys, retTy, methInst)) =
-            seekReadMethodDefAsMethodData ctxt idx
+and seekReadCustomAttrType (ctxt: ILMetadataReader) idx = ctxt.seekReadCustomAttrType idx
 
-        mkILMethSpecInTy (enclTy, cc, nm, argTys, retTy, methInst)
-    | tag when tag = cat_MemberRef ->
-        let (MethodData(enclTy, cc, nm, argTys, retTy, methInst)) =
-            seekReadMemberRefAsMethDataNoVarArgs ctxt 0 idx
+and seekReadCustomAttrTypeUncached ctxtH (TaggedIndex(tag, idx)) =
+    let (ctxt: ILMetadataReader) = getHole ctxtH
 
-        mkILMethSpecInTy (enclTy, cc, nm, argTys, retTy, methInst)
-    | _ -> failwith "seekReadCustomAttrType ctxt"
+    let spec =
+        match tag with
+        | tag when tag = cat_MethodDef ->
+            let (MethodData(enclTy, cc, nm, argTys, retTy, methInst)) =
+                seekReadMethodDefAsMethodData ctxt idx
+
+            mkILMethSpecInTy (enclTy, cc, nm, argTys, retTy, methInst)
+        | tag when tag = cat_MemberRef ->
+            let (MethodData(enclTy, cc, nm, argTys, retTy, methInst)) =
+                seekReadMemberRefAsMethDataNoVarArgs ctxt 0 idx
+
+            mkILMethSpecInTy (enclTy, cc, nm, argTys, retTy, methInst)
+        | _ -> failwith "seekReadCustomAttrTypeUncached"
+
+    internedAttributeCtors.Intern spec
 
 and seekReadImplAsScopeRef (ctxt: ILMetadataReader) mdv (TaggedIndex(tag, idx)) =
     if idx = 0 then
@@ -2567,31 +2658,35 @@ and seekReadField ctxt mdv (numTypars, hasLayout) (idx: int) =
                  )
              else
                  None),
-        customAttrsStored = ctxt.customAttrsReader_FieldDef,
+        customAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_FieldDef),
         metadataIndex = idx
     )
 
 and seekReadFields (ctxt: ILMetadataReader) (numTypars, hasLayout) fidx1 fidx2 =
-    mkILFieldsLazy (
-        InterruptibleLazy(fun _ ->
-            let mdv = ctxt.mdfile.GetView()
+    if fidx1 <= 0 || fidx2 <= fidx1 then
+        emptyILFields
+    else
+        mkILFieldsLazy (
+            InterruptibleLazy(fun _ ->
+                let mdv = ctxt.mdfile.GetView()
 
-            [
-                if fidx1 > 0 then
+                [
                     for i = fidx1 to fidx2 - 1 do
                         yield seekReadField ctxt mdv (numTypars, hasLayout) i
-            ])
-    )
+                ])
+        )
 
 and seekReadMethods (ctxt: ILMetadataReader) numTypars midx1 midx2 =
-    mkILMethodsComputed (fun () ->
-        let mdv = ctxt.mdfile.GetView()
+    if midx1 <= 0 || midx2 <= midx1 then
+        emptyILMethods
+    else
+        mkILMethodsComputed (fun () ->
+            let mdv = ctxt.mdfile.GetView()
 
-        [|
-            if midx1 > 0 then
+            [|
                 for i = midx1 to midx2 - 1 do
                     yield seekReadMethod ctxt mdv numTypars i
-        |])
+            |])
 
 and sigptrGetTypeDefOrRefOrSpecIdx bytes sigptr =
     let struct (n, sigptr) = sigptrGetZInt32 bytes sigptr
@@ -2863,7 +2958,7 @@ and byteAsCallConv b =
             ILArgConvention.Default
 
     let generic = (b &&& e_IMAGE_CEE_CS_CALLCONV_GENERIC) <> 0x0uy
-    generic, Callconv(byteAsHasThis b, cc)
+    generic, ILCallingConv.Create(byteAsHasThis b, cc)
 
 and seekReadMemberRefAsMethodData ctxt numTypars idx : VarArgMethodData =
     ctxt.seekReadMemberRefAsMethodData (MemberRefAsMspecIdx(numTypars, idx))
@@ -3075,7 +3170,7 @@ and seekReadMethod (ctxt: ILMetadataReader) mdv numTypars (idx: int) =
         callingConv = cc,
         ret = ret,
         body = body,
-        customAttrsStored = ctxt.customAttrsReader_MethodDef,
+        customAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_MethodDef),
         metadataIndex = idx
     )
 
@@ -3112,7 +3207,7 @@ and seekReadParamExtras (ctxt: ILMetadataReader) mdv (retRes: ref<ILReturn>, par
                          Some(fmReader (TaggedIndex(hfm_ParamDef, idx)))
                      else
                          None)
-                CustomAttrsStored = ctxt.customAttrsReader_ParamDef
+                CustomAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_ParamDef)
                 MetadataIndex = idx
             }
     elif seq > Array.length paramsRes then
@@ -3134,44 +3229,41 @@ and seekReadParamExtras (ctxt: ILMetadataReader) mdv (retRes: ref<ILReturn>, par
                 IsIn = ((inOutMasked &&& 0x0001) <> 0x0)
                 IsOut = ((inOutMasked &&& 0x0002) <> 0x0)
                 IsOptional = ((inOutMasked &&& 0x0010) <> 0x0)
-                CustomAttrsStored = ctxt.customAttrsReader_ParamDef
+                CustomAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_ParamDef)
                 MetadataIndex = idx
             }
 
-and seekReadMethodImpls (ctxt: ILMetadataReader) numTypars tidx =
-    mkILMethodImplsLazy (
-        lazy
-            let mdv = ctxt.mdfile.GetView()
+and seekReadMethodImpls (ctxt: ILMetadataReader) mdv numTypars tidx =
+    let startIdx, endIdx =
+        seekReadRowRangeForTypeDef ctxt mdv TableNames.MethodImpl tidx
 
-            let mimpls =
-                seekReadIndexedRows (
-                    ctxt.getNumRows TableNames.MethodImpl,
-                    id,
-                    id,
-                    (fun i ->
-                        let mutable addr = rowAddr ctxt TableNames.MethodImpl i
-                        let _tidx = seekReadUntaggedIdx TableNames.TypeDef ctxt mdv addr
-                        simpleIndexCompare tidx _tidx),
-                    isSorted ctxt TableNames.MethodImpl,
-                    seekReadMethodImplRow ctxt mdv
-                )
+    if startIdx <= 0 || endIdx < startIdx then
+        emptyILMethodImpls
+    else
+        mkILMethodImplsLazy (
+            lazy
+                let mdv = ctxt.mdfile.GetView()
 
-            mimpls
-            |> List.map (fun (_, b, c) ->
-                {
-                    OverrideBy =
-                        let (MethodData(enclTy, cc, nm, argTys, retTy, methInst)) =
-                            seekReadMethodDefOrRefNoVarargs ctxt numTypars b
+                [
+                    for i in startIdx..endIdx do
+                        let _, b, c = seekReadMethodImplRow ctxt mdv i
 
-                        mkILMethSpecInTy (enclTy, cc, nm, argTys, retTy, methInst)
-                    Overrides =
-                        let (MethodData(enclTy, cc, nm, argTys, retTy, methInst)) =
-                            seekReadMethodDefOrRefNoVarargs ctxt numTypars c
+                        yield
+                            {
+                                OverrideBy =
+                                    let (MethodData(enclTy, cc, nm, argTys, retTy, methInst)) =
+                                        seekReadMethodDefOrRefNoVarargs ctxt numTypars b
 
-                        let mspec = mkILMethSpecInTy (enclTy, cc, nm, argTys, retTy, methInst)
-                        OverridesSpec(mspec.MethodRef, mspec.DeclaringType)
-                })
-    )
+                                    mkILMethSpecInTy (enclTy, cc, nm, argTys, retTy, methInst)
+                                Overrides =
+                                    let (MethodData(enclTy, cc, nm, argTys, retTy, methInst)) =
+                                        seekReadMethodDefOrRefNoVarargs ctxt numTypars c
+
+                                    let mspec = mkILMethSpecInTy (enclTy, cc, nm, argTys, retTy, methInst)
+                                    OverridesSpec(mspec.MethodRef, mspec.DeclaringType)
+                            }
+                ]
+        )
 
 and seekReadMultipleMethodSemantics (ctxt: ILMetadataReader) (flags, id) =
     seekReadIndexedRows (
@@ -3213,31 +3305,21 @@ and seekReadEvent ctxt mdv numTypars idx =
         removeMethod = seekReadMethodSemantics ctxt (0x0010, TaggedIndex(hs_Event, idx)),
         fireMethod = seekReadOptionalMethodSemantics ctxt (0x0020, TaggedIndex(hs_Event, idx)),
         otherMethods = seekReadMultipleMethodSemantics ctxt (0x0004, TaggedIndex(hs_Event, idx)),
-        customAttrsStored = ctxt.customAttrsReader_Event,
+        customAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_Event),
         metadataIndex = idx
     )
 
-(* REVIEW: can substantially reduce numbers of EventMap and PropertyMap reads by first checking if the whole table mdv sorted according to ILTypeDef tokens and then doing a binary chop *)
-and seekReadEvents (ctxt: ILMetadataReader) numTypars tidx =
-    mkILEventsLazy (
-        InterruptibleLazy(fun _ ->
-            let mdv = ctxt.mdfile.GetView()
+and seekReadEvents (ctxt: ILMetadataReader) mdv numTypars tidx =
+    let rowNum, _ = seekReadRowRangeForTypeDef ctxt mdv TableNames.EventMap tidx
 
-            match
-                seekReadOptionalIndexedRow (
-                    ctxt.getNumRows TableNames.EventMap,
-                    id,
-                    id,
-                    (fun i ->
-                        let mutable addr = rowAddr ctxt TableNames.EventMap i
-                        let _tidx = seekReadUntaggedIdx TableNames.TypeDef ctxt mdv addr
-                        simpleIndexCompare tidx _tidx),
-                    false,
-                    (fun i -> i, seekReadEventMapRow ctxt mdv i |> snd)
-                )
-            with
-            | None -> []
-            | Some(rowNum, beginEventIdx) ->
+    if rowNum <= 0 then
+        emptyILEvents
+    else
+        mkILEventsLazy (
+            InterruptibleLazy(fun _ ->
+                let mdv = ctxt.mdfile.GetView()
+                let _, beginEventIdx = seekReadEventMapRow ctxt mdv rowNum
+
                 let endEventIdx =
                     if rowNum >= ctxt.getNumRows TableNames.EventMap then
                         ctxt.getNumRows TableNames.Event + 1
@@ -3250,7 +3332,7 @@ and seekReadEvents (ctxt: ILMetadataReader) numTypars tidx =
                         for i in beginEventIdx .. endEventIdx - 1 do
                             yield seekReadEvent ctxt mdv numTypars i
                 ])
-    )
+        )
 
 and seekReadProperty ctxt mdv numTypars idx =
     let flags, nameIdx, typIdx = seekReadPropertyRow ctxt mdv idx
@@ -3284,30 +3366,21 @@ and seekReadProperty ctxt mdv numTypars idx =
              else
                  Some(seekReadConstant ctxt (TaggedIndex(hc_Property, idx)))),
         args = argTys,
-        customAttrsStored = ctxt.customAttrsReader_Property,
+        customAttrsStored = ILAttributesStored.CreateReader(idx, ctxt.customAttrsReaderFn_Property),
         metadataIndex = idx
     )
 
-and seekReadProperties (ctxt: ILMetadataReader) numTypars tidx =
-    mkILPropertiesLazy (
-        InterruptibleLazy(fun _ ->
-            let mdv = ctxt.mdfile.GetView()
+and seekReadProperties (ctxt: ILMetadataReader) mdv numTypars tidx =
+    let rowNum, _ = seekReadRowRangeForTypeDef ctxt mdv TableNames.PropertyMap tidx
 
-            match
-                seekReadOptionalIndexedRow (
-                    ctxt.getNumRows TableNames.PropertyMap,
-                    id,
-                    id,
-                    (fun i ->
-                        let mutable addr = rowAddr ctxt TableNames.PropertyMap i
-                        let _tidx = seekReadUntaggedIdx TableNames.TypeDef ctxt mdv addr
-                        simpleIndexCompare tidx _tidx),
-                    false,
-                    (fun i -> i, seekReadPropertyMapRow ctxt mdv i |> snd)
-                )
-            with
-            | None -> []
-            | Some(rowNum, beginPropIdx) ->
+    if rowNum <= 0 then
+        emptyILProperties
+    else
+        mkILPropertiesLazy (
+            InterruptibleLazy(fun _ ->
+                let mdv = ctxt.mdfile.GetView()
+                let _, beginPropIdx = seekReadPropertyMapRow ctxt mdv rowNum
+
                 let endPropIdx =
                     if rowNum >= ctxt.getNumRows TableNames.PropertyMap then
                         ctxt.getNumRows TableNames.Property + 1
@@ -3320,10 +3393,10 @@ and seekReadProperties (ctxt: ILMetadataReader) numTypars tidx =
                         for i in beginPropIdx .. endPropIdx - 1 do
                             yield seekReadProperty ctxt mdv numTypars i
                 ])
-    )
+        )
 
-and customAttrsReader ctxtH tag : ILAttributesStored =
-    mkILCustomAttrsReader (fun idx ->
+and customAttrsReaderFn ctxtH tag : int32 -> ILAttribute[] =
+    fun idx ->
         let (ctxt: ILMetadataReader) = getHole ctxtH
         let mdv = ctxt.mdfile.GetView()
 
@@ -3346,7 +3419,7 @@ and customAttrsReader ctxtH tag : ILAttributesStored =
                     seekReadCustomAttr ctxt (attrRow.Value.typeIndex, attrRow.Value.valueIndex)
             }
 
-        seekReadIndexedRowsByInterface (ctxt.getNumRows TableNames.CustomAttribute) (isSorted ctxt TableNames.CustomAttribute) reader)
+        seekReadIndexedRowsByInterface (ctxt.getNumRows TableNames.CustomAttribute) (isSorted ctxt TableNames.CustomAttribute) reader
 
 and seekReadCustomAttr ctxt (TaggedIndex(cat, idx), b) =
     ctxt.seekReadCustomAttr (CustomAttrIdx(cat, idx, b))
@@ -3361,7 +3434,7 @@ and seekReadCustomAttrUncached ctxtH (CustomAttrIdx(cat, idx, valIdx)) =
         | None -> Bytes.ofInt32Array [||]
 
     let elements = []
-    ILAttribute.Encoded(method, data, elements)
+    internedAttributes.Intern(ILAttribute.Encoded(method, data, elements))
 
 and securityDeclsReader ctxtH tag =
     mkILSecurityDeclsReader (fun idx ->
@@ -3379,7 +3452,7 @@ and securityDeclsReader ctxtH tag =
         |> List.toArray)
 
 and seekReadSecurityDecl ctxt (act, ty) =
-    ILSecurityDecl(
+    ILSecurityDecl.ILSecurityDecl(
         (if List.memAssoc (int act) (Lazy.force ILSecurityActionRevMap) then
              List.assoc (int act) (Lazy.force ILSecurityActionRevMap)
          else
@@ -3840,6 +3913,7 @@ and seekReadMethodRVA (pectxt: PEReader) (ctxt: ILMetadataReader) (nm, noinline,
                             MaxStack = 8
                             NoInlining = noinline
                             AggressiveInlining = aggressiveinline
+                            IsRuntimeAsync = false
                             Locals = List.empty
                             Code = code
                             DebugRange = None
@@ -3988,6 +4062,7 @@ and seekReadMethodRVA (pectxt: PEReader) (ctxt: ILMetadataReader) (nm, noinline,
                             MaxStack = maxstack
                             NoInlining = noinline
                             AggressiveInlining = aggressiveinline
+                            IsRuntimeAsync = false
                             Locals = locals
                             Code = code
                             DebugRange = None
@@ -4137,7 +4212,7 @@ and seekReadManifestResources (ctxt: ILMetadataReader) canReduceMemory (mdv: Bin
                                  ILResourceAccess.Public
                              else
                                  ILResourceAccess.Private)
-                        CustomAttrsStored = ctxt.customAttrsReader_ManifestResource
+                        CustomAttrsStored = ILAttributesStored.CreateReader(i, ctxt.customAttrsReaderFn_ManifestResource)
                         MetadataIndex = i
                     }
 
@@ -4158,7 +4233,7 @@ and seekReadNestedExportedTypes ctxt (exported: _[]) (nested: Lazy<_[]>) parentI
                          | ILTypeDefAccess.Nested n -> n
                          | _ -> failwith "non-nested access for a nested type described as being in an auxiliary module")
                     Nested = seekReadNestedExportedTypes ctxt exported nested i
-                    CustomAttrsStored = ctxt.customAttrsReader_ExportedType
+                    CustomAttrsStored = ILAttributesStored.CreateReader(i, ctxt.customAttrsReaderFn_ExportedType)
                     MetadataIndex = i
                 })
     )
@@ -4197,7 +4272,7 @@ and seekReadTopExportedTypes (ctxt: ILMetadataReader) =
                                 Name = readBlobHeapAsTypeName ctxt (nameIdx, namespaceIdx)
                                 Attributes = enum<TypeAttributes> flags
                                 Nested = seekReadNestedExportedTypes ctxt exported nested i
-                                CustomAttrsStored = ctxt.customAttrsReader_ExportedType
+                                CustomAttrsStored = ILAttributesStored.CreateReader(i, ctxt.customAttrsReaderFn_ExportedType)
                                 MetadataIndex = i
                             }
             ]
@@ -4275,7 +4350,7 @@ let openMetadataReader
                 let firstStreamLength = seekReadInt32 mdv (streamHeadersStart + 4)
                 firstStreamOffset, firstStreamLength
 
-    let stringsStreamPhysicalLoc, stringsStreamSize =
+    let stringsStreamPhysicalLoc, _stringsStreamSize =
         findStream [| 0x23; 0x53; 0x74; 0x72; 0x69; 0x6e; 0x67; 0x73 |] (* #Strings *)
 
     let userStringsStreamPhysicalLoc, userStringsStreamSize =
@@ -4516,6 +4591,9 @@ let openMetadataReader
     let cacheMemberRefAsMemberData =
         mkCacheGeneric reduceMemoryUsage inbase "MemberRefAsMemberData" (getNumRows TableNames.MemberRef / 20 + 1)
 
+    let cacheCustomAttrType =
+        mkCacheGeneric reduceMemoryUsage inbase "CustomAttrType" (getNumRows TableNames.CustomAttribute / 20 + 1)
+
     let cacheCustomAttr =
         mkCacheGeneric reduceMemoryUsage inbase "CustomAttr" (getNumRows TableNames.CustomAttribute / 50 + 1)
 
@@ -4537,6 +4615,8 @@ let openMetadataReader
     let cacheTypeDefAsType =
         mkCacheGeneric reduceMemoryUsage inbase "TypeDefAsType" (getNumRows TableNames.TypeDef / 20 + 1)
 
+    let cacheTypeDefAsTypeRef = mkCacheGeneric false inbase "TypeDefAsTypeRef" 0
+
     let cacheMethodDefAsMethodData =
         mkCacheGeneric reduceMemoryUsage inbase "MethodDefAsMethodData" (getNumRows TableNames.Method / 20 + 1)
 
@@ -4549,8 +4629,9 @@ let openMetadataReader
     let cacheUserStringHeap =
         mkCacheGeneric reduceMemoryUsage inbase "UserStringHeap" (userStringsStreamSize / 20 + 1)
     // nb. Lots and lots of cache hits on this cache, hence never optimize cache away
-    let cacheStringHeap =
-        mkCacheGeneric false inbase "string heap" (stringsStreamSize / 50 + 1)
+    // Sized to grow rather than from the stream length: only a small fraction of a #Strings heap is ever
+    // read, so sizing from it left the table around 11% full, one nearly-empty table per reference.
+    let cacheStringHeap = mkCacheGeneric false inbase "string heap" 0
 
     let cacheBlobHeap =
         mkCacheGeneric reduceMemoryUsage inbase "blob heap" (blobsStreamSize / 50 + 1)
@@ -4594,7 +4675,6 @@ let openMetadataReader
             stringsStreamPhysicalLoc = stringsStreamPhysicalLoc
             blobsStreamPhysicalLoc = blobsStreamPhysicalLoc
             blobsStreamSize = blobsStreamSize
-            memoizeString = Tables.memoize id
             readUserStringHeap = cacheUserStringHeap (readUserStringHeapUncached ctxtH)
             readStringHeap = cacheStringHeap (readStringHeapUncached ctxtH)
             readBlobHeap = cacheBlobHeap (readBlobHeapUncached ctxtH)
@@ -4607,7 +4687,9 @@ let openMetadataReader
             seekReadMemberRefAsMethodData = cacheMemberRefAsMemberData (seekReadMemberRefAsMethodDataUncached ctxtH)
             seekReadMemberRefAsFieldSpec = seekReadMemberRefAsFieldSpecUncached ctxtH
             seekReadCustomAttr = cacheCustomAttr (seekReadCustomAttrUncached ctxtH)
+            seekReadCustomAttrType = cacheCustomAttrType (seekReadCustomAttrTypeUncached ctxtH)
             seekReadTypeRef = cacheTypeRef (seekReadTypeRefUncached ctxtH)
+            seekReadTypeDefAsTypeRef = cacheTypeDefAsTypeRef (seekReadTypeDefAsTypeRefUncached ctxtH)
             readBlobHeapAsPropertySig = cacheBlobHeapAsPropertySig (readBlobHeapAsPropertySigUncached ctxtH)
             readBlobHeapAsFieldSig = cacheBlobHeapAsFieldSig (readBlobHeapAsFieldSigUncached ctxtH)
             readBlobHeapAsMethodSig = cacheBlobHeapAsMethodSig (readBlobHeapAsMethodSigUncached ctxtH)
@@ -4617,18 +4699,18 @@ let openMetadataReader
             seekReadMethodDefAsMethodData = cacheMethodDefAsMethodData (seekReadMethodDefAsMethodDataUncached ctxtH)
             seekReadGenericParams = cacheGenericParams (seekReadGenericParamsUncached ctxtH)
             seekReadFieldDefAsFieldSpec = cacheFieldDefAsFieldSpec (seekReadFieldDefAsFieldSpecUncached ctxtH)
-            customAttrsReader_Module = customAttrsReader ctxtH hca_Module
-            customAttrsReader_Assembly = customAttrsReader ctxtH hca_Assembly
-            customAttrsReader_TypeDef = customAttrsReader ctxtH hca_TypeDef
-            customAttrsReader_InterfaceImpl = customAttrsReader ctxtH hca_InterfaceImpl
-            customAttrsReader_GenericParam = customAttrsReader ctxtH hca_GenericParam
-            customAttrsReader_FieldDef = customAttrsReader ctxtH hca_FieldDef
-            customAttrsReader_MethodDef = customAttrsReader ctxtH hca_MethodDef
-            customAttrsReader_ParamDef = customAttrsReader ctxtH hca_ParamDef
-            customAttrsReader_Event = customAttrsReader ctxtH hca_Event
-            customAttrsReader_Property = customAttrsReader ctxtH hca_Property
-            customAttrsReader_ManifestResource = customAttrsReader ctxtH hca_ManifestResource
-            customAttrsReader_ExportedType = customAttrsReader ctxtH hca_ExportedType
+            customAttrsReaderFn_Module = customAttrsReaderFn ctxtH hca_Module
+            customAttrsReaderFn_Assembly = customAttrsReaderFn ctxtH hca_Assembly
+            customAttrsReaderFn_TypeDef = customAttrsReaderFn ctxtH hca_TypeDef
+            customAttrsReaderFn_InterfaceImpl = customAttrsReaderFn ctxtH hca_InterfaceImpl
+            customAttrsReaderFn_GenericParam = customAttrsReaderFn ctxtH hca_GenericParam
+            customAttrsReaderFn_FieldDef = customAttrsReaderFn ctxtH hca_FieldDef
+            customAttrsReaderFn_MethodDef = customAttrsReaderFn ctxtH hca_MethodDef
+            customAttrsReaderFn_ParamDef = customAttrsReaderFn ctxtH hca_ParamDef
+            customAttrsReaderFn_Event = customAttrsReaderFn ctxtH hca_Event
+            customAttrsReaderFn_Property = customAttrsReaderFn ctxtH hca_Property
+            customAttrsReaderFn_ManifestResource = customAttrsReaderFn ctxtH hca_ManifestResource
+            customAttrsReaderFn_ExportedType = customAttrsReaderFn ctxtH hca_ExportedType
             securityDeclsReader_TypeDef = securityDeclsReader ctxtH hds_TypeDef
             securityDeclsReader_MethodDef = securityDeclsReader ctxtH hds_MethodDef
             securityDeclsReader_Assembly = securityDeclsReader ctxtH hds_Assembly
@@ -5123,6 +5205,9 @@ let OpenILModuleReaderFromStream fileName (peStream: Stream) options =
 let ClearAllILModuleReaderCache () =
     ilModuleReaderCache1.Clear(ILModuleReaderCache1LockToken())
     ilModuleReaderCache2.Clear()
+    internedAttributes.Clear()
+    internedAttributeCtors.Clear()
+    internedTypeRefs.Clear()
 
 let OpenILModuleReader fileName opts =
     // Pseudo-normalize the paths.
@@ -5192,7 +5277,7 @@ let OpenILModuleReader fileName opts =
 
                         // For metadata-only, always use a temporary, short-lived PE file reader, preferably over a memory mapped file.
                         // Then use the metadata blob as the long-lived memory resource.
-                        let disposer, pefileEager = getBinaryFile fullPath false
+                        let disposer, pefileEager = getBinaryFile fullPath true
                         use _disposer = disposer
 
                         let metadataPhysLoc, metadataSize, peinfo, pectxtEager, pevEager =

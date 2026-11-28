@@ -18,9 +18,9 @@ module FSComp =
             | _ -> None
 
 module DiagnosticMessage =
-    type ResourceString<'T>(sfmt: string, fmt: string) =
+    type ResourceString<'T>(sfmt: string, fmt: Printf.StringFormat<'T>) =
         member x.Format =
-            let a = fmt.Split('%')
+            let a = fmt.Value.Split('%')
                     |> Array.filter (fun s -> String.length s > 0)
                     |> Array.map (fun s -> box("%" + s))
             let tmp = System.String.Format(sfmt, a)
@@ -30,6 +30,6 @@ module DiagnosticMessage =
     let postProcessString (s: string) =
         s.Replace("\\n","\n").Replace("\\t","\t")
 
-    let DeclareResourceString (messageID: string, fmt: string) =
+    let DeclareResourceString (messageID: string, fmt: Printf.StringFormat<'T>) =
         let messageString = SR.GetString(messageID) |> postProcessString
         ResourceString<'T>(messageString, fmt)

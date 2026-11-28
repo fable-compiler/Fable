@@ -6,7 +6,6 @@ open FSharp.Compiler.Text
 
 /// Represents collected XmlDoc lines
 [<Class>]
-[<RequireQualifiedAccess>]
 type public XmlDoc =
 
     new: unprocessedLines: string[] * range: range -> XmlDoc
@@ -24,6 +23,14 @@ type public XmlDoc =
 
     /// Get the elaborated XML documentation as XML text
     member GetXmlText: unit -> string
+
+#if !FABLE_COMPILER
+    /// Get the elaborated XML documentation as XML text after expanding includes
+    member internal GetExpandedXmlText: emit: bool -> string
+
+    /// Get the elaborated XML documentation as XML text after expanding includes
+    member internal GetExpandedXmlText: emit: bool * env: XmlDocIncludeExpander.ExpansionEnv -> string
+#endif
 
     /// Indicates if the XmlDoc is empty
     member IsEmpty: bool
@@ -64,6 +71,10 @@ type internal XmlDocCollector =
     /// Check if XmlDoc comments are at invalid positions, and if so report them
     member CheckInvalidXmlDocPositions: unit -> range list
 
+    member SetLastNonCommentTokenLine: int -> unit
+
+    member LastNonCommentTokenLine: int
+
 /// Represents the XmlDoc fragments as collected from the lexer during parsing
 [<Sealed>]
 type public PreXmlDoc =
@@ -72,6 +83,11 @@ type public PreXmlDoc =
 
     /// Merge two PreXmlDoc
     static member Merge: a: PreXmlDoc -> b: PreXmlDoc -> PreXmlDoc
+
+    /// Wrap a PreXmlDoc with additional parameter names that should be considered valid
+    /// when the doc is checked. Used for property get/set pairs so that each accessor's
+    /// xmldoc validation sees the union of both accessors' parameter names.
+    static member WithExtraParamsForCheck: doc: PreXmlDoc * extraParamNames: string list -> PreXmlDoc
 
     /// Create a PreXmlDoc from a collection of unprocessed lines
     static member Create: unprocessedLines: string[] * range: range -> PreXmlDoc

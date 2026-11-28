@@ -30,6 +30,9 @@ module Threading =
         static member Decrement(i: int32 byref): int32 = i <- i - 1; i
         static member Decrement(i: int64 byref): int64 = i <- i - 1L; i
 
+    type Volatile() =
+        static member Read(i: int32 byref): int32 = i
+
 type WeakReference<'T>(v: 'T) =
     member x.TryGetTarget () = (true, v)
 

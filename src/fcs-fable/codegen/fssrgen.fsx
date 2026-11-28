@@ -371,6 +371,7 @@ let RunMain(filename:string, outFilename, outXmlFilenameOpt, projectNameOpt) =
         fprintfn out "// This is a generated file; the original input is '%s'" filename
         fprintfn out "namespace %s" justfilename
         if Option.isNone outXmlFilenameOpt then
+            fprintfn out "open FSharp.Compiler.Text"
             fprintfn out "type internal SR private() ="
         else
             fprintfn out "%s" stringBoilerPlatePrefix
@@ -409,7 +410,25 @@ let RunMain(filename:string, outFilename, outXmlFilenameOpt, projectNameOpt) =
                             | None -> ""
                             | Some n -> sprintf "%d, " n
             if Option.isNone outXmlFilenameOpt then
-                fprintfn out "    static member %s%s = (%ssprintf \"%s\" %s)" ident (formalArgs.ToString()) errPrefix str (actualArgs.ToString())
+                // same shape as the RichText accessors of FSharpEmbedResourceText.fs
+                match optErrNum with
+                | None ->
+                    fprintfn out "    static member %s%s : string = (sprintf \"%s\" %s)" ident (formalArgs.ToString()) str (actualArgs.ToString())
+                | Some _ ->
+                    fprintfn out "    static member %s%s : int * RichText = (%sRichText.mkText (sprintf \"%s\" %s))" ident (formalArgs.ToString()) errPrefix str (actualArgs.ToString())
+                if holes |> Array.contains "System.String" then
+                    let richHole holeType = if holeType = "System.String" then "RichText" else holeType
+                    let richParameters =
+                        holes |> Array.mapi (fun idx holeType -> sprintf "a%d : %s" idx (richHole holeType)) |> String.concat ", "
+                    let richActualArgs =
+                        holes
+                        |> Array.mapi (fun idx holeType -> if holeType = "System.String" then sprintf "rich a%d" idx else sprintf "a%d" idx)
+                        |> String.concat ", "
+                    let format, richReturnType =
+                        match optErrNum with
+                        | None -> "text", "RichText"
+                        | Some _ -> "numbered", "int * RichText"
+                    fprintfn out "    static member %s(%s) : %s = RichMessage.%s (fun rich -> SR.%s(%s))" ident richParameters richReturnType format ident richActualArgs
             else
                 fprintfn out "    static member %s%s = (%sGetStringFunc(\"%s\",\"%s\") %s)" ident (formalArgs.ToString()) errPrefix ident justPercentsFromFormatString (actualArgs.ToString())
             )

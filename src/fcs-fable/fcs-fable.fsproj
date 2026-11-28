@@ -29,25 +29,28 @@
     <Compile Include="System.Collections.Concurrent.fs" />
     <Compile Include="System.Collections.Generic.fs" />
     <Compile Include="System.IO.fs" />
+    <Compile Include="FSharp.Compiler.Caches.fs" />
     <!-- pure-managed inflate for compressed signature/optimization data -->
     <Compile Include="Inflate.fs" />
     <!-- string resources -->
     <Compile Include="FSStrings.fs" />
     <Compile Include="SR.fs" />
+    <!-- <EmbeddedResource Include="$(FSharpSourcesRoot)/fsharp/FSStrings.resx" /> -->
+    <Compile Include="$(FSharpSourcesRoot)/Utilities/NullHelpers.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Utilities/sformat.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Utilities/sformat.fs" />
+    <!-- <Compile Include="$(FSharpSourcesRoot)/Utilities/sr.fsi" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/Utilities/sr.fs" /> -->
+    <Compile Include="$(FSharpSourcesRoot)/Facilities/RichText.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Facilities/RichText.fs" />
     <Compile Include="$(FsYaccOutputFolder)/FSComp.fs" />
     <Compile Include="$(FsYaccOutputFolder)/FSIstrings.fs" />
-    <!-- <EmbeddedResource Include="$(FSharpSourcesRoot)/fsharp/FSStrings.resx" /> -->
-    <Compile Include="$(FSharpSourcesRoot)/Utilities/NullnessShims.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Utilities/Activity.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Utilities/Activity.fs" />
     <!-- <Compile Include="$(FSharpSourcesRoot)/Utilities/Caches.fsi" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Utilities/Caches.fs" /> -->
     <Compile Include="$(FSharpSourcesRoot)/Utilities/illib.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Utilities/illib.fs" />
-    <Compile Include="$(FSharpSourcesRoot)/Utilities/sformat.fsi" />
-    <Compile Include="$(FSharpSourcesRoot)/Utilities/sformat.fs" />
-    <!-- <Compile Include="$(FSharpSourcesRoot)/Utilities/sr.fsi" /> -->
-    <!-- <Compile Include="$(FSharpSourcesRoot)/Utilities/sr.fs" /> -->
     <Compile Include="$(FSharpSourcesRoot)/Utilities/ResizeArray.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Utilities/ResizeArray.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Utilities/HashMultiMap.fsi" />
@@ -145,8 +148,20 @@
     <Compile Include="$(FSharpSourcesRoot)/AbstractIL/ilread.fs" />
     <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/ilwritepdb.fsi" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/ilwritepdb.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/EncMethodDebugInformation.fsi" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/EncMethodDebugInformation.fs" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/ilwrite.fsi" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/ilwrite.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/ILDeltaHandles.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/ILMetadataHeaps.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/IlxDeltaStreams.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/DeltaMetadataEncoding.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/DeltaMetadataTypes.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/DeltaMetadataTables.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/DeltaTableLayout.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/DeltaIndexSizing.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/DeltaMetadataSerializer.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/FSharpDeltaMetadataWriter.fs" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/ilreflect.fsi" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/AbstractIL/ilreflect.fs" /> -->
     <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/PrettyNaming.fsi" />
@@ -161,6 +176,8 @@
     <!-- <None Include="$(FSharpSourcesRoot)/pars.fsy" /> -->
     <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/UnicodeLexing.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/UnicodeLexing.fs" />
+    <!-- <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/XmlDocIncludeExpander.fsi" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/XmlDocIncludeExpander.fs" /> -->
     <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/XmlDoc.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/XmlDoc.fs" />
     <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/SyntaxTrivia.fsi" />
@@ -181,6 +198,8 @@
     <Compile Include="$(FsYaccOutputFolder)/pars.fs" />
     <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/LexHelpers.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/SyntaxTree/LexHelpers.fs" />
+    <!-- <Compile Include="$(FSharpSourcesRoot)/TypedTree/GeneratedNames.fs" /> -->
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/CompilerGeneratedNameMapState.fs" />
     <!-- <Compile Include="$(FsYaccOutputFolder)/pplex.fsi" /> -->
     <Compile Include="$(FsYaccOutputFolder)/pplex.fs" />
     <!-- <Compile Include="$(FsYaccOutputFolder)/lex.fsi" /> -->
@@ -193,16 +212,33 @@
     <!-- <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypeProviders.fs" /> -->
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/QuotationPickler.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/QuotationPickler.fs" />
+    <!-- <Compile Include="$(FSharpSourcesRoot)/TypedTree/SynthesizedTypeMaps.fs" /> -->
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/CompilerGlobalState.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/CompilerGlobalState.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/WellKnownAttribs.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/WellKnownAttribs.fs" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTree.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTree.fs" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeBasics.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeBasics.fs" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/TcGlobals.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/TcGlobals.fs" />
-    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.fsi" />
-    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.Remap.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.Remap.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.ExprConstruction.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.ExprConstruction.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.FreeVars.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.FreeVars.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.Attributes.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.Attributes.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.Remapping.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.Remapping.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.ExprOps.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.ExprOps.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.Transforms.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreeOps.Transforms.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/RuntimeAsync.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/TypedTree/RuntimeAsync.fs" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreePickle.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/TypedTreePickle.fs" />
     <Compile Include="$(FSharpSourcesRoot)/TypedTree/UpdatePrettyTyparNames.fsi" />
@@ -226,8 +262,11 @@
     <Compile Include="$(FSharpSourcesRoot)/Checking/NicePrint.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/AugmentWithHashCompare.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/AugmentWithHashCompare.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Checking/RelatedSymbolUse.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/NameResolution.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/NameResolution.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Checking/TraitConstraintScope.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Checking/TraitConstraintScope.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/SignatureConformance.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/SignatureConformance.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/MethodOverrides.fsi" />
@@ -236,6 +275,10 @@
     <Compile Include="$(FSharpSourcesRoot)/Checking/MethodCalls.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/PatternMatchCompilation.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/PatternMatchCompilation.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Checking/OverloadResolutionRules.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Checking/OverloadResolutionRules.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Checking/OverloadResolutionCache.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Checking/OverloadResolutionCache.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/ConstraintSolver.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/ConstraintSolver.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/CheckFormatStrings.fsi" />
@@ -252,11 +295,13 @@
     <Compile Include="$(FSharpSourcesRoot)/Checking/CheckBasics.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/CheckRecordSyntaxHelpers.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/CheckRecordSyntaxHelpers.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Checking/Spreads.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/Expressions/CheckExpressionsOps.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/Expressions/CheckExpressions.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/Expressions/CheckExpressions.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/CheckPatterns.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/CheckPatterns.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Checking/Expressions/CheckComputationExpressionsCustomOps.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/Expressions/CheckComputationExpressions.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/Expressions/CheckComputationExpressions.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/Expressions/CheckSequenceExpressions.fs" />
@@ -267,6 +312,11 @@
     <Compile Include="$(FSharpSourcesRoot)/Checking/CheckDeclarations.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/SignatureHash.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Checking/SignatureHash.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Optimize/DelegateForwarding.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Optimize/RuntimeAsyncAnalysis.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Optimize/RuntimeAsyncAnalysis.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Optimize/RuntimeAsyncExceptionRewrite.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Optimize/RuntimeAsyncExceptionRewrite.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/Optimizer.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/Optimizer.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/DetupleArgs.fsi" />
@@ -277,20 +327,28 @@
     <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerCalls.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerSequences.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerSequences.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerAsyncSeq.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerAsyncSeq.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerComputedCollections.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerComputedCollections.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerStateMachines.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerStateMachines.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerRuntimeAsync.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerRuntimeAsync.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerLocalMutables.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Optimize/LowerLocalMutables.fs" />
     <Compile Include="$(FSharpSourcesRoot)/CodeGen/IlxGenSupport.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/CodeGen/IlxGenSupport.fs" />
     <Compile Include="$(FSharpSourcesRoot)/CodeGen/EraseClosures.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/CodeGen/EraseClosures.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/CodeGen/EraseUnions.Types.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/CodeGen/EraseUnions.Emit.fs" />
     <Compile Include="$(FSharpSourcesRoot)/CodeGen/EraseUnions.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/CodeGen/EraseUnions.fs" />
     <Compile Include="$(FSharpSourcesRoot)/CodeGen/IlxGen.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/CodeGen/IlxGen.fs" />
+    <!-- <Compile Include="$(FSharpSourcesRoot)/CodeGen/ILBaselineReader.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/CodeGen/HotReloadBaseline.fs" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/FxResolver.fsi" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/FxResolver.fs" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/DependencyManager/AssemblyResolveHandler.fsi" /> -->
@@ -328,10 +386,15 @@
     <Compile Include="$(FSharpSourcesRoot)/Driver/CompilerOptions.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Driver/OptimizeInputs.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Driver/OptimizeInputs.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Symbols/XmlDocSigParser.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Symbols/XmlDocSigParser.fs" />
+    <!-- <Compile Include="$(FSharpSourcesRoot)/Symbols/XmlDocInheritance.fsi" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/Symbols/XmlDocInheritance.fs" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/XmlDocFileWriter.fsi" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/XmlDocFileWriter.fs" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/BinaryResourceFormats.fsi" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/BinaryResourceFormats.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/ILLinkSubstitutions.fs" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/StaticLinking.fsi" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/StaticLinking.fs" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Driver/CreateILModule.fsi" /> -->
@@ -365,8 +428,6 @@
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceCompilerDiagnostics.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceCompilerDiagnostics.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceConstants.fs" />
-    <Compile Include="$(FSharpSourcesRoot)/Service/ServiceDeclarationLists.fsi" />
-    <Compile Include="$(FSharpSourcesRoot)/Service/ServiceDeclarationLists.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceLexing.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceLexing.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceParseTreeWalk.fsi" />
@@ -383,6 +444,8 @@
     <Compile Include="$(FSharpSourcesRoot)/Service/FSharpParseFileResults.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceParsedInputOps.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceParsedInputOps.fs" />
+    <Compile Include="$(FSharpSourcesRoot)/Service/ServiceDeclarationLists.fsi" />
+    <Compile Include="$(FSharpSourcesRoot)/Service/ServiceDeclarationLists.fs" />
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceAssemblyContent.fsi" />
     <Compile Include="$(FSharpSourcesRoot)/Service/ServiceAssemblyContent.fs" />
     <!-- <Compile Include="$(FSharpSourcesRoot)/Service/ServiceXmlDocParser.fsi" /> -->
@@ -416,6 +479,7 @@
     <!-- <Compile Include="$(FSharpSourcesRoot)/Interactive/fsihelp.fs" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Interactive/fsi.fsi" /> -->
     <!-- <Compile Include="$(FSharpSourcesRoot)/Interactive/fsi.fs" /> -->
+    <!-- <Compile Include="$(FSharpSourcesRoot)/Legacy/LegacyHostedCompilerForTesting.fs" /> -->
 
     <!-- the slim service facade -->
     <Compile Include="TcImports_shim.fs" />
@@ -424,8 +488,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- <PackageReference Include="FSharp.Core" Version="10.0.100" /> -->
-    <!-- <Reference Include="../../artifacts/bin/FSharp.Compiler.Service/Release/netstandard2.0/FSharp.Core.dll" /> -->
+    <ProjectReference Include="$(MSBuildProjectDirectory)/../../src/FSharp.Core/FSharp.Core.fsproj" Condition="Exists('$(MSBuildProjectDirectory)/../../src/FSharp.Core/FSharp.Core.fsproj')" />
   </ItemGroup>
 
 </Project>

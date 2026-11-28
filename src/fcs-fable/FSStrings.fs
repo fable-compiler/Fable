@@ -20,6 +20,12 @@ let resources =
       ( "ConstraintSolverNullnessWarningWithTypes",
         "Nullness warning: The types '{0}' and '{1}' do not have compatible nullability."
       );
+      ( "ConstraintSolverNullnessWarningOnDotAccess",
+        "Nullness warning: Possible dereference of a null value when accessing member '{0}' on a nullable expression of type '{1}'"
+      );
+      ( "ConstraintSolverNullnessWarningOnDotAccessWithBinding",
+        "Nullness warning: Possible dereference of a null value when accessing member '{0}' on the nullable value '{1}' of type '{2}'"
+      );
       ( "ConstraintSolverNullnessWarningWithType",
         "Nullness warning: The type '{0}' does not support 'null'."
       );
@@ -38,8 +44,14 @@ let resources =
       ( "ErrorFromAddingTypeEquation1",
         "This expression was expected to have type\n    '{1}'    \nbut here has type\n    '{0}'    {2}"
       );
+      ( "ErrorFromAddingTypeEquation1Tuple",
+        "This expression was expected to have type\n    '{1}'    \nbut is a tuple of type\n    '{0}'    {2}"
+      );
       ( "ErrorFromAddingTypeEquation2",
         "Type mismatch. Expecting a\n    '{0}'    \nbut given a\n    '{1}'    {2}\n"
+      );
+      ( "ErrorFromAddingTypeEquation2Tuple",
+        "Type mismatch. Expecting a\n    '{0}'    \nbut given a tuple of type\n    '{1}'    {2}\n"
       );
       ( "ErrorFromApplyingDefault1",
         "Type constraint mismatch when applying the default type '{0}' for a type inference variable. "
@@ -75,7 +87,7 @@ let resources =
         "The type '{0}' expects {1} type argument(s) but is given {2}"
       );
       ( "IndeterminateType",
-        "Lookup on object of indeterminate type based on information prior to this program point. A type annotation may be needed prior to this program point to constrain the type of the object. This may allow the lookup to be resolved."
+        "The type of this expression could not be inferred before accessing its members. Add a type annotation, e.g. (expr: SomeType), to constrain the type before this point."
       );
       ( "NameClash1",
         "Duplicate definition of {0} '{1}'"
@@ -244,10 +256,10 @@ let resources =
       );
       ( "Parser.TOKEN.GREATER.BAR.RBRACE",
         "symbol '>|}'"
-      );  
+      );
       ( "Parser.TOKEN.RQUOTE.BAR.RBRACE",
         "symbol '@>|}' or '@@>|}'"
-      );  
+      );
       ( "Parser.TOKEN.GREATER.BAR.RBRACK",
         "symbol '>|]'"
       );
@@ -668,6 +680,12 @@ let resources =
       ( "NONTERM.classMemberSpfn",
         " in member signature"
       );
+      ( "NONTERM.classMemberSpfnGetSetElements",
+        " in property definition"
+      );
+      ( "NONTERM.autoPropsDefnDecl",
+        " in auto property definition"
+      );
       ( "NONTERM.valSpfn",
         " in value signature"
       );
@@ -834,7 +852,7 @@ let resources =
         "The result of this equality expression has type '{0}' and is implicitly discarded. Consider using 'let' to bind the result to a name, e.g. 'let result = expression'. If you intended to mutate a value, then use the '<-' operator e.g. '{1} <- expression'."
       );
       ( "RecursiveUseCheckedAtRuntime",
-        "This recursive use will be checked for initialization-soundness at runtime. This warning is usually harmless, and may be suppressed by using '#nowarn \"21\"' or '--nowarn:21'."
+        """This recursive use will be checked for initialization-soundness at runtime. This warning is usually harmless, and may be suppressed by using '#nowarn "21"' or '--nowarn:21'."""
       );
       ( "LetRecUnsound1",
         "The value '{0}' will be evaluated as part of its own definition"
@@ -849,7 +867,7 @@ let resources =
         "Bindings may be executed out-of-order because of this forward reference."
       );
       ( "LetRecCheckedAtRuntime",
-        "This and other recursive references to the object(s) being defined will be checked for initialization-soundness at runtime through the use of a delayed reference. This is because you are defining one or more recursive objects, rather than recursive functions. This warning may be suppressed by using '#nowarn \"40\"' or '--nowarn:40'."
+        """This and other recursive references to the object(s) being defined will be checked for initialization-soundness at runtime through the use of a delayed reference. This is because you are defining one or more recursive objects, rather than recursive functions. This warning may be suppressed by using '#nowarn "40"' or '--nowarn:40'."""
       );
       ( "SelfRefObjCtor1",
         "Recursive references to the object being defined will be checked for initialization soundness at runtime through the use of a delayed reference. Consider placing self-references in members or within a trailing expression of the form '<ctor-expr> then <expr>'."
@@ -873,7 +891,7 @@ let resources =
         ". Consider implementing interfaces '{0}' and '{1}' explicitly."
       );
       ( "NonUniqueInferredAbstractSlot4",
-        ". Additional type annotations may be required to indicate the relevant override. This warning can be disabled using '#nowarn \"70\"' or '--nowarn:70'."
+        """. Additional type annotations may be required to indicate the relevant override. This warning can be disabled using '#nowarn "70"' or '--nowarn:70'."""
       );
       ( "Failure1",
         "parse error"
@@ -902,6 +920,9 @@ let resources =
       ( "MatchIncomplete4",
         " Unmatched elements will be ignored."
       );
+      ( "MatchIncompleteForLoop",
+        " Did you use a constant where a loop variable was expected?"
+      );
       ( "EnumMatchIncomplete1",
         "Enums may take values outside known cases."
       );
@@ -910,6 +931,9 @@ let resources =
       );
       ( "ValNotMutable",
         "This value is not mutable. Consider using the mutable keyword, e.g. 'let mutable {0} = expression'."
+      );
+      ( "ValNotMutableParameter",
+        "The parameter '{0}' is not mutable. Consider shadowing it with a new binding, e.g. 'let {1} = ...'. Use 'let mutable {1} = ...' only if you need to reassign it multiple times."
       );
       ( "ValNotLocal",
         "This value is not local"
@@ -927,10 +951,10 @@ let resources =
         ". {0}"
       );
       ( "Experimental3",
-        ". This warning can be disabled using '--nowarn:57' or '#nowarn \"57\"'."
+        """. This warning can be disabled using '--nowarn:57' or '#nowarn "57"'."""
       );
       ( "PossibleUnverifiableCode",
-        "Uses of this construct may result in the generation of unverifiable .NET IL code. This warning can be disabled using '--nowarn:9' or '#nowarn \"9\"'."
+        """Uses of this construct may result in the generation of unverifiable .NET IL code. This warning can be disabled using '--nowarn:9' or '#nowarn "9"'."""
       );
       ( "Deprecated",
         "This construct is deprecated: {0}"
@@ -963,7 +987,7 @@ let resources =
         "Override implementations should be given as part of the initial declaration of a type."
       );
       ( "IntfImplInIntrinsicAugmentation",
-        "Interface implementations should normally be given on the initial declaration of a type. Interface implementations in augmentations may lead to accessing static bindings before they are initialized, though only if the interface implementation is invoked during initialization of the static data, and in turn access the static data. You may remove this warning using '#nowarn \"69\"' if you have checked this is not the case."
+        """Interface implementations should normally be given on the initial declaration of a type. Interface implementations in augmentations may lead to accessing static bindings before they are initialized, though only if the interface implementation is invoked during initialization of the static data, and in turn access the static data. You may remove this warning using '#nowarn "69"' if you have checked this is not the case."""
       );
       ( "IntfImplInExtrinsicAugmentation",
         "Interface implementations should be given on the initial declaration of a type."
@@ -1039,5 +1063,8 @@ let resources =
       );
       ( "NoConstructorsAvailableForType",
         "No constructors are available for the type '{0}'"
+      );
+      ( "Parser.TOKEN.DOT.DOT.DOT",
+        "symbol '...'"
       );
     ]

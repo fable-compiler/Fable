@@ -933,7 +933,7 @@ let _fsyacc_reductions = lazy [|
                 (
                    (
 //# 192 "src/Compiler/AbstractIL/ilpars.fsy"
-                               Callconv (ILThisConvention.Instance,_2) 
+                               ILCallingConv.Create (ILThisConvention.Instance,_2) 
                    )
 //# 192 "src/Compiler/AbstractIL/ilpars.fsy"
                  : 'gentype_callConv));
@@ -944,7 +944,7 @@ let _fsyacc_reductions = lazy [|
                 (
                    (
 //# 194 "src/Compiler/AbstractIL/ilpars.fsy"
-                               Callconv (ILThisConvention.InstanceExplicit,_2) 
+                               ILCallingConv.Create (ILThisConvention.InstanceExplicit,_2) 
                    )
 //# 194 "src/Compiler/AbstractIL/ilpars.fsy"
                  : 'gentype_callConv));
@@ -955,7 +955,7 @@ let _fsyacc_reductions = lazy [|
                 (
                    (
 //# 196 "src/Compiler/AbstractIL/ilpars.fsy"
-                               Callconv (ILThisConvention.Static,_1) 
+                               ILCallingConv.Create (ILThisConvention.Static,_1) 
                    )
 //# 196 "src/Compiler/AbstractIL/ilpars.fsy"
                  : 'gentype_callConv));

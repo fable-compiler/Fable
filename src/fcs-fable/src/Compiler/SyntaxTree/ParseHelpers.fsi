@@ -38,9 +38,20 @@ val rhs2: parseState: IParseState -> i: int -> j: int -> range
 
 val rhs: parseState: IParseState -> i: int -> range
 
+/// Peel a trailing printf specifier (e.g. "%d") off an interpolated-string literal that precedes a
+/// hole, returning the literal without it and the specifier text. '%%' is a literal escape.
+val peelTrailingPrintfSpecifier: litText: string -> string * string option
+
+/// Build the [String literal; FillExpr hole] pair for one interpolation hole, splitting the
+/// '{x,n}' alignment out of its tuple encoding and peeling a trailing printf specifier off the
+/// literal onto the hole.
+val mkInterpolatedStringFillParts:
+    litText: string * litRange: range * fill: (SynExpr * Ident option) -> SynInterpolatedStringPart list
+
 type LexerIfdefStackEntry =
     | IfDefIf
     | IfDefElse
+    | IfDefElif
 
 type LexerIfdefStackEntries = (LexerIfdefStackEntry * range) list
 
@@ -93,7 +104,6 @@ type LexerContinuation =
         style: LexerStringStyle *
         int *
         range: range
-    | MLOnly of ifdef: LexerIfdefStackEntries * nesting: LexerInterpolatedStringNesting * range: range
     | EndLine of ifdef: LexerIfdefStackEntries * nesting: LexerInterpolatedStringNesting * LexerEndlineContinuation
 
     member LexerIfdefStack: LexerIfdefStackEntries
@@ -105,28 +115,18 @@ type LexerContinuation =
 and LexCont = LexerContinuation
 
 val ParseAssemblyCodeInstructions:
-    s: string ->
-    reportLibraryOnlyFeatures: bool ->
-    langVersion: LanguageVersion ->
-    strictIndentation: bool option ->
-    m: range ->
-        ILInstr[]
+    s: string -> reportLibraryOnlyFeatures: bool -> langVersion: LanguageVersion -> m: range -> ILInstr[]
 
 val grabXmlDocAtRangeStart: parseState: IParseState * optAttributes: SynAttributeList list * range: range -> PreXmlDoc
 
 val grabXmlDoc: parseState: IParseState * optAttributes: SynAttributeList list * elemIdx: int -> PreXmlDoc
 
 val ParseAssemblyCodeType:
-    s: string ->
-    reportLibraryOnlyFeatures: bool ->
-    langVersion: LanguageVersion ->
-    strictIndentation: bool option ->
-    m: range ->
-        ILType
+    s: string -> reportLibraryOnlyFeatures: bool -> langVersion: LanguageVersion -> m: range -> ILType
 
-val reportParseErrorAt: range -> (int * string) -> unit
+val reportParseErrorAt: range -> (int * RichText) -> unit
 
-val raiseParseErrorAt: range -> (int * string) -> 'a
+val raiseParseErrorAt: range -> (int * RichText) -> 'a
 
 val mkSynMemberDefnGetSet:
     parseState: IParseState ->
@@ -166,10 +166,10 @@ val exprFromParseError: e: SynExpr -> SynExpr
 val patFromParseError: e: SynPat -> SynPat
 
 val rebindRanges:
-    first: (RecordFieldName * range option * SynExpr option) ->
-    fields: ((RecordFieldName * range option * SynExpr option) * BlockSeparator option) list ->
+    first: RecordBinding ->
+    fields: (RecordBinding * BlockSeparator option) list ->
     lastSep: BlockSeparator option ->
-        SynExprRecordField list
+        SynExprRecordFieldOrSpread list
 
 val mkUnderscoreRecdField: m: range -> SynLongIdent * bool
 
@@ -194,18 +194,26 @@ type BindingSet =
         range
 
 val mkClassMemberLocalBindings:
-    isStatic: bool * initialRangeOpt: range option * attrs: SynAttributes * vis: SynAccess option * BindingSet ->
+    isStatic: bool *
+    initialRangeOpt: range option *
+    attrs: SynAttributes *
+    vis: SynAccess option *
+    bindingSet: BindingSet *
+    mIn: range option ->
         SynMemberDefn
 
 /// Creates SynExpr.LetOrUse based on isBang parameter
-/// Handles all four cases: 'let', 'let!', 'use', and 'use!'
-val mkLetExpression:
-    isBang: bool *
+/// Handles 'let' and 'use'
+val mkLetExpression: mIn: range option * mWhole: range * body: SynExpr * bindingInfo: BindingSet -> SynExpr
+
+/// Helper for creating let!/use! expressions
+/// Handles 'let!' and 'use!'
+val mkLetBangExpression:
     mIn: range option *
     mWhole: range *
     body: SynExpr *
-    bindingInfo: BindingSet option *
-    bangInfo: (SynPat * SynBindingReturnInfo option * SynExpr * SynBinding list * range * range option * bool) option ->
+    bangInfo:
+        (SynPat * SynBindingReturnInfo option * SynExpr * SynBinding list * SynLeadingKeyword * range option * bool) ->
         SynExpr
 
 val mkAndBang:
@@ -214,14 +222,14 @@ val mkAndBang:
     returnInfo: SynBindingReturnInfo option *
     rhs: SynExpr *
     mWhole: range *
-    mEquals: range *
-    mIn: range option ->
+    mEquals: range ->
         SynBinding
 
 val mkDefnBindings:
-    mWhole: range * BindingSet * attrs: SynAttributes * vis: SynAccess option * attrsm: range -> SynModuleDecl list
+    mWhole: range * BindingSet * attrs: SynAttributes * vis: SynAccess option * attrsm: range * mIn: range option ->
+        SynModuleDecl list
 
-val idOfPat: parseState: IParseState -> m: range -> p: SynPat -> Ident
+val idOfPat: m: range -> p: SynPat -> Ident
 
 val checkForMultipleAugmentations: m: range -> a1: 'a list -> a2: 'a list -> 'a list
 
@@ -234,6 +242,7 @@ val mkSynUnionCase:
     access: SynAccess option ->
     id: SynIdent ->
     kind: SynUnionCaseKind ->
+    mOf: range option ->
     mDecl: range ->
     (PreXmlDoc * range) ->
         SynUnionCase
@@ -277,3 +286,33 @@ val mkSynField:
         SynField
 
 val leadingKeywordIsAbstract: SynLeadingKeyword -> bool
+
+val mkAbstractMember:
+    parseState: IParseState ->
+    attrs: SynAttributeList list ->
+    accessBeforeKeyword: SynAccess option ->
+    abstractMemberFlags: (SynMemberKind -> SynMemberFlags) * SynLeadingKeyword ->
+        accessBeforeId: SynAccess option ->
+        mInline: range option ->
+        id: SynIdent ->
+        typeParams: SynValTyparDecls ->
+        typeWithConstraints: SynType * SynValInfo ->
+            accessors: range option * (SynMemberKind * GetSetKeywords option * SynAccess option * SynAccess option) ->
+                SynMemberDefn list
+
+val mkMatchClauses:
+    patternAndGuard: SynPat * range option * SynExpr option ->
+        patternResult: range option * SynExpr ->
+            mNextBar: range option ->
+            nextClauses: (range option -> SynMatchClause list * range) option ->
+            mLastOuter: range option ->
+                (range option -> SynMatchClause list * range)
+
+val mkMatchClausesRecoverMissingResult:
+    patternAndGuard: SynPat * range option * SynExpr option ->
+        exprDebugString: string ->
+        mExpr: range option ->
+        mNextBar: range option ->
+        nextClauses: (range option -> SynMatchClause list * range) option ->
+        mLastOuter: range option ->
+            (range option -> SynMatchClause list * range)

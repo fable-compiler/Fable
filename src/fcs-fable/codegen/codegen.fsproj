@@ -46,8 +46,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- <PackageReference Include="FSharp.Core" Version="8.0.0" /> -->
-    <!-- <Reference Include="../../../artifacts/bin/FSharp.Compiler.Service/Release/netstandard2.0/FSharp.Core.dll" /> -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../../src/FSharp.Core/FSharp.Core.fsproj" />
   </ItemGroup>
 
 </Project>
