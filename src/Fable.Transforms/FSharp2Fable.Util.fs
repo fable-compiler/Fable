@@ -2118,35 +2118,133 @@ module Identifiers =
     let tryGetIdentFromScope (ctx: Context) r typ (fsRef: FSharpMemberOrFunctionOrValue) =
         tryGetIdentFromScopeIf ctx r typ fsRef.Equals
 
-    let getDeclaredIdentNames (expr: Fable.Expr) =
-        let names = HashSet<string>()
+    let renameBoundIdentsAndGetNames (ctx: Context) (expr: Fable.Expr) =
+        let declared = HashSet<string>()
 
-        let rec loop (e: Fable.Expr) =
-            let declared: Fable.Ident list =
-                match e with
-                | Fable.Let(i, _, _)
-                | Fable.Lambda(i, _, _)
-                | Fable.ForLoop(i, _, _, _, _, _)
-                | Fable.TryCatch(_, Some(i, _), _, _) -> [ i ]
-                | Fable.LetRec(bindings, _) -> List.map fst bindings
-                | Fable.Delegate(args, _, _, _) -> args
-                | Fable.DecisionTree(_, targets) -> List.collect fst targets
-                | Fable.ObjectExpr(members, _, _) -> List.collect (fun (m: Fable.ObjectExprMember) -> m.Args) members
-                | _ -> []
+        let bind (isQuoted: bool) (env: Map<string, string>) (ident: Fable.Ident) =
+            if isQuoted then
+                ident, Map.remove ident.Name env
+            else
+                let name = Naming.preventConflicts (isUsedName ctx) ident.Name
+                ctx.UsedNamesInDeclarationScope.Add(name) |> ignore
+                declared.Add(name) |> ignore
+                { ident with Name = name }, Map.add ident.Name name env
 
-            for i in declared do
-                names.Add(i.Name) |> ignore
+        let rec rename (isQuoted: bool) (env: Map<string, string>) (expr: Fable.Expr) =
+            expr
+            |> visitFromOutsideIn (
+                function
+                | Fable.IdentExpr ident ->
+                    match Map.tryFind ident.Name env with
+                    | Some name -> Fable.IdentExpr { ident with Name = name } |> Some
+                    | None -> None
+                // A `let rec` with one binding is a Fable.Let, its value can reference the ident
+                | Fable.Let(ident, value, body) ->
+                    let ident, env = bind isQuoted env ident
+                    Fable.Let(ident, rename isQuoted env value, rename isQuoted env body) |> Some
+                | Fable.LetRec(bindings, body) ->
+                    let idents, env = List.mapFold (bind isQuoted) env (List.map fst bindings)
 
-            match e with
-            | Fable.Unresolved(Fable.UnresolvedTraitCall(argExprs = argExprs), _, _) -> argExprs
-            | Fable.Unresolved(Fable.UnresolvedInlineCall(_, _, callee, info), _, _) ->
-                Option.toList callee @ Option.toList info.ThisArg @ info.Args
-            | Fable.Unresolved(Fable.UnresolvedReplaceCall(thisArg, args, _, _), _, _) -> Option.toList thisArg @ args
-            | e -> getSubExpressions e
-            |> List.iter loop
+                    let bindings =
+                        List.map2 (fun ident (_, value) -> ident, rename isQuoted env value) idents bindings
 
-        loop expr
-        set names
+                    Fable.LetRec(bindings, rename isQuoted env body) |> Some
+                | Fable.Lambda(arg, body, name) ->
+                    let arg, env = bind isQuoted env arg
+                    Fable.Lambda(arg, rename isQuoted env body, name) |> Some
+                | Fable.Delegate(args, body, name, tags) ->
+                    let args, env = List.mapFold (bind isQuoted) env args
+                    Fable.Delegate(args, rename isQuoted env body, name, tags) |> Some
+                | Fable.ForLoop(ident, start, limit, body, isUp, r) ->
+                    let start = rename isQuoted env start
+                    let limit = rename isQuoted env limit
+                    let ident, env = bind isQuoted env ident
+                    Fable.ForLoop(ident, start, limit, rename isQuoted env body, isUp, r) |> Some
+                | Fable.TryCatch(body, Some(ident, handler), finalizer, r) ->
+                    let body = rename isQuoted env body
+                    let finalizer = Option.map (rename isQuoted env) finalizer
+                    let ident, env = bind isQuoted env ident
+
+                    Fable.TryCatch(body, Some(ident, rename isQuoted env handler), finalizer, r)
+                    |> Some
+                | Fable.DecisionTree(expr, targets) ->
+                    let expr = rename isQuoted env expr
+
+                    let targets =
+                        targets
+                        |> List.map (fun (idents, target) ->
+                            let idents, env = List.mapFold (bind isQuoted) env idents
+                            idents, rename isQuoted env target
+                        )
+
+                    Fable.DecisionTree(expr, targets) |> Some
+                | Fable.ObjectExpr(members, typ, baseCall) ->
+                    let baseCall = Option.map (rename isQuoted env) baseCall
+
+                    let members =
+                        members
+                        |> List.map (fun m ->
+                            let args, env = List.mapFold (bind isQuoted) env m.Args
+
+                            { m with
+                                Args = args
+                                Body = rename isQuoted env m.Body
+                            }
+                        )
+
+                    Fable.ObjectExpr(members, typ, baseCall) |> Some
+                | Fable.Quote(expr, isTyped, r) -> Fable.Quote(rename true env expr, isTyped, r) |> Some
+                | Fable.Unresolved(kind, typ, r) ->
+                    let kind =
+                        match kind with
+                        | Fable.UnresolvedTraitCall(sourceTypes, traitName, isInstance, argTypes, argExprs) ->
+                            let argExprs = List.map (rename isQuoted env) argExprs
+                            Fable.UnresolvedTraitCall(sourceTypes, traitName, isInstance, argTypes, argExprs)
+                        | Fable.UnresolvedReplaceCall(thisArg, args, info, attachedCall) ->
+                            Fable.UnresolvedReplaceCall(
+                                Option.map (rename isQuoted env) thisArg,
+                                List.map (rename isQuoted env) args,
+                                info,
+                                Option.map (rename isQuoted env) attachedCall
+                            )
+                        | Fable.UnresolvedInlineCall(memberUniqueName, witnesses, callee, info) ->
+                            let info =
+                                { info with
+                                    ThisArg = Option.map (rename isQuoted env) info.ThisArg
+                                    Args = List.map (rename isQuoted env) info.Args
+                                }
+
+                            Fable.UnresolvedInlineCall(
+                                memberUniqueName,
+                                witnesses,
+                                Option.map (rename isQuoted env) callee,
+                                info
+                            )
+
+                    Fable.Unresolved(kind, typ, r) |> Some
+                | Fable.TryCatch(_, None, _, _)
+                | Fable.Call _
+                | Fable.CurriedApply _
+                | Fable.DecisionTreeSuccess _
+                | Fable.Emit _
+                | Fable.Extended _
+                | Fable.Get _
+                | Fable.Import _
+                | Fable.Operation _
+                | Fable.Sequential _
+                | Fable.Set _
+                | Fable.Test _
+                | Fable.TypeCast _
+                | Fable.Value _
+                | Fable.WhileLoop _
+                | Fable.IfThenElse _ -> None
+            )
+
+        let expr = rename false Map.empty expr
+        expr, Set.ofSeq declared
+
+    let renameBoundIdents (ctx: Context) (expr: Fable.Expr) =
+        renameBoundIdentsAndGetNames ctx expr |> fst
 
 module Util =
     open Helpers

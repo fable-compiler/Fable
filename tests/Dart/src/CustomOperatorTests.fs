@@ -21,7 +21,20 @@ type CustomPow =
     { Ok: bool }
     static member Pow(x: CustomPow, n: int) = { Ok = true }
 
+let x = 5
+
+type WitnessRecord =
+    { w: int }
+    static member inline Add(a: WitnessRecord, b: WitnessRecord) =
+        { w = a.w + b.w + ([ 3; 1; 2 ] |> List.map (fun e -> e + x) |> List.sort |> List.head) }
+
+let inline addWithWitness (a: ^T) (b: ^T) = (^T: (static member Add: ^T * ^T -> ^T) (a, b))
+
 let typeOperators() =
+    testCase "Witness keeps identifiers that are not bound in it" <| fun () ->
+        (addWithWitness { w = 1 } { w = 2 }).w |> equal 9
+        (addWithWitness (addWithWitness { w = 1 } { w = 2 }) { w = 2 }).w |> equal 17
+
     testCase "Custom operators with types work" <| fun () ->
         let p1 = { x=5.; y=10. }
         let p2 = { x=2.; y=1. }

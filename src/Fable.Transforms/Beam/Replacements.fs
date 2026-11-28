@@ -231,29 +231,31 @@ let private asArrayRef (com: ICompiler) r (t: Type) (expr: Expr) =
     | Array _ -> wrapArr com r t expr
     | _ -> Helper.LibCall(com, "fable_utils", "new_ref", t, [ expr ], ?loc = r)
 
-let private captureExprOnce (com: ICompiler) name (expr: Expr) build =
-    let ident = makeTypedIdent expr.Type $"%s{name}_%d{com.IncrementCounter()}"
+let private captureExprOnce (com: ICompiler) ctx name (expr: Expr) build =
+    let ident = makeUniqueIdent com ctx expr.Type $"%s{name}_%d{com.IncrementCounter()}"
 
     // invariant: A captured expression is evaluated once before every use of its generated identifier.
     Let(ident, expr, build (IdentExpr ident))
 
-let private captureExprs2Once com (name1, expr1) (name2, expr2) build =
-    captureExprOnce com name1 expr1 (fun expr1 -> captureExprOnce com name2 expr2 (build expr1))
+let private captureExprs2Once com ctx (name1, expr1) (name2, expr2) build =
+    captureExprOnce com ctx name1 expr1 (fun expr1 -> captureExprOnce com ctx name2 expr2 (build expr1))
 
-let private captureExprs4Once com arg1 arg2 arg3 arg4 build =
-    captureExprs2Once com arg1 arg2 (fun expr1 expr2 -> captureExprs2Once com arg3 arg4 (build expr1 expr2))
+let private captureExprs4Once com ctx arg1 arg2 arg3 arg4 build =
+    captureExprs2Once com ctx arg1 arg2 (fun expr1 expr2 -> captureExprs2Once com ctx arg3 arg4 (build expr1 expr2))
 
-let private captureExprs5Once com arg1 arg2 arg3 arg4 arg5 build =
+let private captureExprs5Once com ctx arg1 arg2 arg3 arg4 arg5 build =
     captureExprs2Once
         com
+        ctx
         arg1
         arg2
         (fun expr1 expr2 ->
             captureExprs2Once
                 com
+                ctx
                 arg3
                 arg4
-                (fun expr3 expr4 -> captureExprOnce com (fst arg5) (snd arg5) (build expr1 expr2 expr3 expr4))
+                (fun expr3 expr4 -> captureExprOnce com ctx (fst arg5) (snd arg5) (build expr1 expr2 expr3 expr4))
         )
 
 let private getOne (com: ICompiler) (ctx: Context) (t: Type) =
@@ -350,6 +352,7 @@ let private operators
     | "InvalidArg", [ argName; msg ] ->
         captureExprOnce
             com
+            ctx
             "param_name"
             argName
             (fun argName ->
@@ -374,6 +377,7 @@ let private operators
     | "NullArg", [ arg ] ->
         captureExprOnce
             com
+            ctx
             "param_name"
             arg
             (fun arg ->
@@ -3128,6 +3132,7 @@ let private arrayModule
 
         captureExprOnce
             com
+            ctx
             "array"
             arr
             (fun arr ->
@@ -3147,6 +3152,7 @@ let private arrayModule
 
         captureExprs2Once
             com
+            ctx
             ("projection", fn)
             ("array", arr)
             (fun fn arr ->
@@ -3163,6 +3169,7 @@ let private arrayModule
     | "SortInPlaceWith", [ fn; arr ] ->
         captureExprs2Once
             com
+            ctx
             ("comparer", fn)
             ("array", arr)
             (fun fn arr ->
@@ -3174,6 +3181,7 @@ let private arrayModule
     | "Fill", [ arr; start; count; value ] ->
         captureExprs4Once
             com
+            ctx
             ("array", arr)
             ("start", start)
             ("count", count)
@@ -3190,6 +3198,7 @@ let private arrayModule
     | "CopyTo", [ source; sourceIdx; target; targetIdx; count ] ->
         captureExprs5Once
             com
+            ctx
             ("source", source)
             ("source_index", sourceIdx)
             ("target", target)
@@ -6378,11 +6387,12 @@ let tryCall
             if paramNameFirst then
                 captureExprs2Once
                     com
+                    ctx
                     ("param_name", paramName)
                     ("message", msg)
                     (fun paramName msg -> build msg paramName)
             else
-                captureExprs2Once com ("message", msg) ("param_name", paramName) build
+                captureExprs2Once com ctx ("message", msg) ("param_name", paramName) build
 
         let defaultMessage =
             match typeName with

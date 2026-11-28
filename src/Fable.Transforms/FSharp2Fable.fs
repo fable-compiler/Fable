@@ -3155,14 +3155,21 @@ let resolveInlineExpr (com: IFableCompiler) ctx info expr =
             | Some w ->
                 // As witnesses come from the context, idents may be duplicated, see #2855
                 // The same witness can be inlined several times in one scope, see #3921
+                let callee, declared = renameBoundIdentsAndGetNames ctx w.Expr
+
+                let resolvedIdents = Dictionary()
+
+                for name in declared do
+                    resolvedIdents[name] <- name
+
                 let info =
                     { info with
-                        ScopeIdents = Set.union info.ScopeIdents (getDeclaredIdentNames w.Expr)
-                        ResolvedIdents = Dictionary()
+                        ScopeIdents = declared
+                        ResolvedIdents = resolvedIdents
                         FileName = w.FileName
                     }
 
-                let callee = resolveInlineExpr com ctx info w.Expr
+                let callee = resolveInlineExpr com ctx info callee
 
                 let callInfo = makeCallInfo None argExprs argTypes
                 makeCall r t callInfo callee
@@ -3332,7 +3339,7 @@ type FableCompiler(com: Compiler) =
 
                     tryFindInDecls decls
 
-                let effectiveArg =
+                let effectiveArg, isScopeValue =
                     match arg with
                     | Fable.IdentExpr identRef ->
                         // First try local scope (covers anonymous lambda pre-bound by FSC, Case 1)
@@ -3346,13 +3353,13 @@ type FableCompiler(com: Compiler) =
                             )
 
                         match fromScope with
-                        | Some _ -> fromScope |> Option.defaultValue arg
+                        | Some scopeValue -> scopeValue, true
                         | None ->
                             // Second, try module-level declarations (IdentExpr case when scope lookup fails)
                             if isInlineIfLambda then
-                                tryLambdaFromDeclarations identRef.Name |> Option.defaultValue arg
+                                tryLambdaFromDeclarations identRef.Name |> Option.defaultValue arg, false
                             else
-                                arg
+                                arg, false
                     | Fable.Lambda(lambdaArg, Fable.Call(Fable.IdentExpr calleeIdent, callInfo, _, _), _) when
                         isInlineIfLambda
                         && callInfo.Args.Length = 1
@@ -3364,8 +3371,8 @@ type FableCompiler(com: Compiler) =
                         ->
                         // FSC may eta-expand a named function: `myAction` → `fun x -> myAction(x)`.
                         // Resolve the callee's body from declarations so we inline the real body.
-                        tryLambdaFromDeclarations calleeIdent.Name |> Option.defaultValue arg
-                    | _ -> arg
+                        tryLambdaFromDeclarations calleeIdent.Name |> Option.defaultValue arg, false
+                    | _ -> arg, false
 
                 let ctx = { ctx with Scope = (None, argId, Some arg) :: ctx.Scope }
 
@@ -3376,7 +3383,7 @@ type FableCompiler(com: Compiler) =
                     | _ -> false
 
                 if isInlineIfLambda && isLambdaOrDelegate then
-                    (ctx, bindings, Map.add argId.Name effectiveArg forceInlineMap)
+                    (ctx, bindings, Map.add argId.Name (effectiveArg, isScopeValue) forceInlineMap)
                 else
                     (ctx, (argId, arg) :: bindings, forceInlineMap)
             )
@@ -3397,12 +3404,15 @@ type FableCompiler(com: Compiler) =
             if Map.isEmpty forceInlineMap then
                 resolved
             else
+                let substituted = HashSet<string>()
+
                 resolved
                 |> visitFromInsideOut (
                     function
                     | Fable.IdentExpr id as e ->
                         match Map.tryFind id.Name forceInlineMap with
-                        | Some replacement -> replacement
+                        | Some(replacement, false) when substituted.Add(id.Name) -> replacement
+                        | Some(replacement, _) -> renameBoundIdents ctx replacement
                         | None -> e
                     | e -> e
                 )

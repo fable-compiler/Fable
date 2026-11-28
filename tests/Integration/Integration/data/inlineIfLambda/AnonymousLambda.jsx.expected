@@ -11,12 +11,12 @@ export let sum = createAtom(0);
 (function () {
     const array_1 = arr;
     for (let i = 0; i <= ((array_1.length - 1) | 0); i++) {
-        const x = (array_1[i] ?? item(i, array_1)) | 0;
-        sum((sum() + x) | 0);
+        const x_1 = (array_1[i] ?? item(i, array_1)) | 0;
+        sum((sum() + x_1) | 0);
     }
     for (let i_1 = 0; i_1 <= ((array_1.length - 1) | 0); i_1++) {
-        const x = (array_1[i_1] ?? item(i_1, array_1)) | 0;
-        sum((sum() + x) | 0);
+        const x_2 = (array_1[i_1] ?? item(i_1, array_1)) | 0;
+        sum((sum() + x_2) | 0);
     }
 })();
 
