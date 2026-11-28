@@ -224,6 +224,12 @@ class MailboxProcessor[Msg]:
         if cont:
             cont[0](msg)
 
+    def Dispose(self) -> None:
+        """Like .NET, disposing neither stops the agent nor drops its messages.
+
+        .NET only releases a wait handle, which has no counterpart here.
+        """
+
     @classmethod
     def start(
         cls,
