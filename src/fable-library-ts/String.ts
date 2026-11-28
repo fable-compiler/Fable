@@ -315,10 +315,10 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
       sign = "-";
     } else if (isNaNOrInfinity) {
       // FSharp.Core gives no sign prefix and no zero padding to NaN and Infinity
-    } else if (flags.indexOf(" ") >= 0) {
-      sign = " ";
     } else if (flags.indexOf("+") >= 0) {
       sign = "+";
+    } else if (flags.indexOf(" ") >= 0) {
+      sign = " ";
     }
   } else if (rep instanceof Date || isNetDateFormattable(rep)) {
     rep = rep instanceof Date ? dateToStringDefault(rep) : rep[dateTimeFormattableSymbol]();

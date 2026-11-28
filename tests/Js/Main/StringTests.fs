@@ -738,6 +738,18 @@ let tests = testList "Strings" [
         sprintf "%+8.1f|%-+8.1f|" nan nan |> equal "     NaN|NaN     |"
         sprintf "%+f|%08.2f" 1.5 1.5 |> equal "+1.500000|00001.50"
 
+    testCase "sprintf prefers the + flag to the space flag" <| fun () ->
+        // The F# compiler rejects a format literal with both flags
+        let format (fmt: string) (value: 'T) = sprintf (Printf.StringFormat<'T -> string>(fmt)) value
+        format "%+ g" 1.0 |> equal "+1"
+        format "% +.2f" 1.5 |> equal "+1.50"
+        format "%+ 08.2f" 1.5 |> equal "+0001.50"
+        format "%+ e" -1.0 |> equal "-1.000000e+000"
+        format "%+ d" 42 |> equal "+42"
+        format "% +.1f" 1.5m |> equal "+1.5"
+        format "% +-6d|" 42L |> equal "+42   |"
+        sprintf "% g|%+g" 1.0 1.0 |> equal " 1|+1"
+
     testCase "Standard numeric formats don't use an exponent for large floats" <| fun () -> // See #5281
         (1e21).ToString("F2", CultureInfo.InvariantCulture) |> equal "1000000000000000000000.00"
         (-1e21).ToString("F0", CultureInfo.InvariantCulture) |> equal "-1000000000000000000000"
