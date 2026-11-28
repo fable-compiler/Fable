@@ -684,6 +684,26 @@ let tests = testList "Strings" [
         sprintf "%0-8x" 255 |> equal "ff      "
         sprintf "%-8.2f|%08.2f" 1.5 1.5 |> equal "1.50    |00001.50"
 
+    testCase "sprintf decimal formats match .NET" <| fun () ->
+        sprintf "%g" 0.00001234m |> equal "1.234e-05"
+        sprintf "%G" 0.00001m |> equal "1E-05"
+        sprintf "%g" 0.0001m |> equal "0.0001"
+        sprintf "%.3g" 0.00001234m |> equal "1.23e-05"
+        sprintf "%.2g" 100m |> equal "1e+02"
+        sprintf "%.0g" 1.50m |> equal "1.5"
+        sprintf "%.0g" 0.00001m |> equal "1e-05"
+        sprintf "%.0g" 79228162514264337593543950335m |> equal "79228162514264337593543950335"
+        sprintf "%.0e" 999999.5m |> equal "1e+006"
+        sprintf "%.2e" 9.999m |> equal "1.00e+001"
+        sprintf "%.0f" -0.125m |> equal "0"
+        sprintf "%.2f" -0.001m |> equal "0.00"
+        sprintf "%+.0f" -0.125m |> equal "+0"
+        sprintf "%.0f" -0.5m |> equal "-1"
+        (9.999m).ToString("E2", CultureInfo.InvariantCulture) |> equal "1.00E+001"
+        (9.999m).ToString("G2", CultureInfo.InvariantCulture) |> equal "10"
+        (0.00001234m).ToString("G3", CultureInfo.InvariantCulture) |> equal "1.23E-05"
+        (1.50m).ToString("G0", CultureInfo.InvariantCulture) |> equal "1.5"
+
     testCase "Standard numeric formats don't use an exponent for large floats" <| fun () -> // See #5281
         (1e21).ToString("F2", CultureInfo.InvariantCulture) |> equal "1000000000000000000000.00"
         (-1e21).ToString("F0", CultureInfo.InvariantCulture) |> equal "-1000000000000000000000"

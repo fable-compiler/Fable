@@ -1,5 +1,5 @@
 import { toString as dateToString, toStringDefault as dateToStringDefault } from "./Date.ts";
-import { compare as numericCompare, divide, isNumeric, isIntegral, multiply, Numeric, toExponentialHalfEven, toFixed, toFixedHalfEven, toHex, toPrecision, toRadix } from "./Numeric.ts";
+import { compare as numericCompare, divide, isNumeric, isIntegral, multiply, Numeric, toExponential, toExponentialHalfEven, toFixed, toFixedHalfEven, toHex, toRadix } from "./Numeric.ts";
 import { escape } from "./RegExp.ts";
 import { ArgumentException_$ctor_Z384F8060, ArgumentNullException_$ctor_Z721C83C5, ArgumentOutOfRangeException_$ctor_Z384F8060, ArgumentOutOfRangeException_$ctor_Z721C83C5, FormatException_$ctor_Z721C83C5 } from "./System.ts";
 import { toString } from "./Types.ts";
@@ -273,13 +273,10 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
   format = format || "";
   if (isNumeric(rep)) {
     const radix = format === "x" || format === "X" ? 16 : format === "o" ? 8 : 10;
-    if (radix === 10 && (isLessThan(rep, 0) || Object.is(rep, -0) && /[efg]/i.test(format))) {
+    const isDouble = typeof rep === "number";
+    let isNegative = radix === 10 && (isLessThan(rep, 0) || Object.is(rep, -0) && /[efg]/i.test(format));
+    if (isNegative) {
       rep = multiply(rep, -1);
-      sign = "-";
-    } else if (flags.indexOf(" ") >= 0) {
-      sign = " ";
-    } else if (flags.indexOf("+") >= 0) {
-      sign = "+";
     }
     zeroPadRight = flags.indexOf("0") >= 0 && canZeroPadRight(rep, format);
     // Like FSharp.Core, the float formats have six digits by default
@@ -287,6 +284,8 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
     switch (format) {
       case "f": case "F":
         rep = toFixedHalfEven(rep, precision);
+        // .NET drops the sign of a decimal that rounds to zero
+        isNegative = isNegative && (isDouble || /[1-9]/.test(rep));
         break;
       case "g": case "G":
         rep = formatGeneralNumeric(rep, format, precision);
@@ -307,6 +306,13 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
       default: // Aid
         rep = String(rep);
         break;
+    }
+    if (isNegative) {
+      sign = "-";
+    } else if (flags.indexOf(" ") >= 0) {
+      sign = " ";
+    } else if (flags.indexOf("+") >= 0) {
+      sign = "+";
     }
   } else if (rep instanceof Date || isNetDateFormattable(rep)) {
     rep = rep instanceof Date ? dateToStringDefault(rep) : rep[dateTimeFormattableSymbol]();
@@ -501,7 +507,22 @@ function shortestSingle(x: number): number {
   return shortestSingleFast(x) ?? shortestSingleExact(x);
 }
 
-// .NET "G" and "R": fixed notation unless the exponent is below -4 or reaches the precision (17 for the shortest digits, 9 for a float32)
+// .NET "G" and "R": fixed notation unless the exponent is below -4 or reaches the precision
+function generalNotation(significand: string, exponent: number, precision: number, format: string) {
+  const digits = trimEnd(significand, "0") || "0";
+  if (exponent < -4 || exponent >= precision) {
+    const mantissa = digits.length > 1 ? digits[0] + "." + digits.slice(1) : digits;
+    const eChar = format === "G" || format === "R" ? "E" : "e";
+    return mantissa + eChar + (exponent < 0 ? "-" : "+") + padLeft(String(Math.abs(exponent)), 2, "0");
+  } else if (exponent < 0) {
+    return "0." + "0".repeat(-exponent - 1) + digits;
+  } else {
+    const decimals = digits.slice(exponent + 1);
+    return digits.slice(0, exponent + 1).padEnd(exponent + 1, "0") + (decimals ? "." + decimals : "");
+  }
+}
+
+// The shortest digits have a precision of 17, or 9 for a float32
 function formatGeneral(x: number, format: string, precision: number | null, isSingle = false) {
   if (!Number.isFinite(x)) {
     return String(x);
@@ -521,17 +542,7 @@ function formatGeneral(x: number, format: string, precision: number | null, isSi
     }
   }
   const [significand, exponent] = splitExponential(p > 0 ? toExponentialHalfEven(x, p - 1) : x.toExponential());
-  const digits = trimEnd(significand, "0") || "0";
-  if (exponent < -4 || exponent >= (p > 0 ? p : isSingle ? 9 : 17)) {
-    const mantissa = digits.length > 1 ? digits[0] + "." + digits.slice(1) : digits;
-    const eChar = format === "G" || format === "R" ? "E" : "e";
-    return sign + mantissa + eChar + (exponent < 0 ? "-" : "+") + padLeft(String(Math.abs(exponent)), 2, "0");
-  } else if (exponent < 0) {
-    return sign + "0." + "0".repeat(-exponent - 1) + digits;
-  } else {
-    const decimals = digits.slice(exponent + 1);
-    return sign + digits.slice(0, exponent + 1).padEnd(exponent + 1, "0") + (decimals ? "." + decimals : "");
-  }
+  return sign + generalNotation(significand, exponent, p > 0 ? p : isSingle ? 9 : 17, format);
 }
 
 // Like formatGeneral, but the number can be a bigint or a decimal too
@@ -539,23 +550,14 @@ function formatGeneralNumeric(x: Numeric, format: string, precision: number | nu
   if (typeof x === "number") {
     return formatGeneral(x, format, precision);
   }
-  // G0 is G
-  if (!precision) {
+  if (precision == null || typeof x === "bigint") {
     return String(x);
   }
-  const rep = toPrecision(x, precision);
-  // Handle exponential notation: only trim trailing zeros from mantissa, not from exponent.
-  // .NET G format guarantees an exponent of at least 2 digits with an explicit sign (e.g. "E-07").
-  const eIdx = rep.indexOf("e");
-  if (eIdx >= 0) {
-    const mantissa = trimEnd(trimEnd(rep.slice(0, eIdx), "0"), ".");
-    const expSign = rep[eIdx + 1]; // toPrecision always emits "+" or "-"
-    const expDigits = rep.slice(eIdx + 2);
-    const paddedExpDigits = expDigits.length < 2 ? "0" + expDigits : expDigits;
-    const eChar = format === "G" || format === "R" ? "E" : "e";
-    return mantissa + eChar + expSign + paddedExpDigits;
-  }
-  return rep.indexOf(".") >= 0 ? trimEnd(trimEnd(rep, "0"), ".") : rep;
+  // G0 gives a decimal its 29 digits
+  const p = precision || 29;
+  const [significand, exponent] = splitExponential(toExponential(x, p - 1));
+  const sign = significand.startsWith("-") ? "-" : "";
+  return sign + generalNotation(significand.slice(sign.length), exponent, p, format);
 }
 
 // .NET always signs the exponent and pads it to at least three digits
