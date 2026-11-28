@@ -7,7 +7,7 @@ import { CancellationToken } from "./AsyncBuilder.ts";
 import type { Option } from "./Option.ts";
 import { some } from "./Option.ts";
 import { TimeoutException_$ctor_Z721C83C5 } from "./System.ts";
-import { Exception } from "./Util.ts";
+import { Exception, IDisposable } from "./Util.ts";
 
 class QueueCell<Msg> {
   public value: Msg;
@@ -53,7 +53,7 @@ export interface AsyncReplyChannel<Reply> {
   reply: (r: Reply) => void;
 }
 
-export class MailboxProcessor<Msg> {
+export class MailboxProcessor<Msg> implements IDisposable {
   public body: MailboxBody<Msg>;
   public cancellationToken: CancellationToken;
   public messages: MailboxQueue<Msg>;
@@ -65,6 +65,9 @@ export class MailboxProcessor<Msg> {
     this.cancellationToken = cancellationToken || defaultCancellationToken;
     this.messages = new MailboxQueue<Msg>();
   }
+
+  // decision: like .NET, disposing neither stops the agent nor drops its messages; .NET only releases a wait handle
+  public Dispose() { /* Nothing to release. */ }
 }
 
 function __processEvents<Msg>($this: MailboxProcessor<Msg>) {

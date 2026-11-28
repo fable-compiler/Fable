@@ -961,6 +961,22 @@ let tests =
             equal (Some 2) res  // Mailbox has finished
         }
 
+    testCaseAsync "MailboxProcessor can be disposed" <| fun () ->
+        async {
+            let mutable res = None
+            do! async {
+                use agent = MailboxProcessor<int>.Start(fun inbox -> async {
+                    let! msg = inbox.Receive()
+                    res <- Some msg
+                })
+                agent.Post(1)
+                do! Async.Sleep 200
+            }
+            equal (Some 1) res
+            let agent = new MailboxProcessor<int>(fun _ -> async.Zero())
+            (agent :> IDisposable).Dispose()
+        }
+
     testCaseAsync "MailboxProcessor.postAndAsyncReply works" <| fun () ->
         async {
             let formatString = "Msg: {0} - {1}"
