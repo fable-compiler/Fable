@@ -257,8 +257,18 @@ export function toFail(arg: IPrintfFormat | string) {
   }, arg);
 }
 
+// FSharp.Core pads %e, %f, %g and %M with zeros on the right too, except an integer value in %g and %M
+function canZeroPadRight(x: Numeric, format: string) {
+  if (!/[efgEFGM]/.test(format) || typeof x === "number" && !Number.isFinite(x)) {
+    return false;
+  }
+  const isInteger = typeof x === "number" ? Number.isInteger(x) : /^\d+(\.0*)?$/.test(String(x));
+  return !(isInteger && /[gGM]/.test(format));
+}
+
 function formatReplacement(rep: any, flags: any, padLength: any, precision: any, format: any) {
   let sign = "";
+  let zeroPadRight = false;
   flags = flags || "";
   format = format || "";
   if (isNumeric(rep)) {
@@ -271,6 +281,7 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
     } else if (flags.indexOf("+") >= 0) {
       sign = "+";
     }
+    zeroPadRight = flags.indexOf("0") >= 0 && canZeroPadRight(rep, format);
     // Like FSharp.Core, the float formats have six digits by default
     precision = precision == null ? 6 : parseInt(precision, 10);
     switch (format) {
@@ -312,12 +323,12 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
   if (!isNaN(padLength)) {
     const zeroFlag = flags.indexOf("0") >= 0; // Use '0' for left padding
     const minusFlag = flags.indexOf("-") >= 0; // Right padding
-    const ch = minusFlag || !zeroFlag ? " " : "0";
-    if (ch === "0") {
-      rep = pad(rep, padLength - sign.length, ch, minusFlag);
-      rep = sign + rep;
+    if (minusFlag) {
+      rep = pad(sign + rep, padLength, zeroPadRight ? "0" : " ", true);
+    } else if (zeroFlag) {
+      rep = sign + pad(rep, padLength - sign.length, "0");
     } else {
-      rep = pad(sign + rep, padLength, ch, minusFlag);
+      rep = pad(sign + rep, padLength, " ");
     }
   } else {
     rep = sign + rep;
