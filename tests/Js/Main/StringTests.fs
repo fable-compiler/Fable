@@ -28,6 +28,12 @@ let formatPrefix = "Person at coordinates"
 [<Literal>]
 let fullFormat = formatPrefix + formatCoordinateBody
 
+[<System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)>]
+let negativeZero () = -0.0
+
+[<System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)>]
+let negativeZeroSingle () = -0.0f
+
 type MyUnion = Bar of int * int | Foo1 of float | Foo3 | Foo4 of MyUnion
 
 type Test(i: int) =
@@ -657,6 +663,32 @@ let tests = testList "Strings" [
         sprintf "%g" 1234567.891m |> equal "1.23457e+06"
         sprintf "%g" 1.50m |> equal "1.5"
         sprintf "%.0g" 2.5m |> equal "2.5"
+
+    testCase "sprintf keeps the sign of negative zero with flags and padding" <| fun () ->
+        let nz = negativeZero ()
+        sprintf "%f" nz |> equal "-0.000000"
+        sprintf "%F" nz |> equal "-0.000000"
+        sprintf "%.2f" nz |> equal "-0.00"
+        sprintf "%.0f" nz |> equal "-0"
+        sprintf "%g" nz |> equal "-0"
+        sprintf "%e" nz |> equal "-0.000000e+000"
+        sprintf "%O" nz |> equal "-0"
+        sprintf "%8.2f|%-8.2f|" nz nz |> equal "   -0.00|-0.00   |"
+        sprintf "%*.2f" 8 nz |> equal "   -0.00"
+        sprintf "%0*.2f" 8 nz |> equal "-0000.00"
+        sprintf "%+.1f|% .1f|%08.2f" nz nz nz |> equal "-0.0|-0.0|-0000.00"
+        sprintf "%+e|% g|%+08g" nz nz nz |> equal "-0.000000e+000|-0|-0000000"
+        sprintf "%0-8.2f|" nz |> equal "-0.00000|"
+        sprintf "%+.2f|%08.2f" -0.001 -0.001 |> equal "-0.00|-0000.00"
+        sprintf "%.2f" (negativeZeroSingle ()) |> equal "-0.00"
+        sprintf "%+.2f|%g" (negativeZeroSingle ()) (negativeZeroSingle ()) |> equal "-0.00|-0"
+        $"%.2f{nz}" |> equal "-0.00"
+        $"%+.2f{nz}" |> equal "-0.00"
+        sprintf "%f" 0.0 |> equal "0.000000"
+        sprintf "%+.1f" 0.0 |> equal "+0.0"
+        sprintf "%.2f" -0.0m |> equal "0.00"
+        sprintf "%+.2f|%g|%e" -0.0m -0.0m -0.0m |> equal "+0.00|0|0.000000e+000"
+        sprintf "%d|%+d|%i" -0 -0 (int nz) |> equal "0|+0|0"
 
     testCase "sprintf float formats pad with zeros on the right for the 0 and - flags" <| fun () ->
         sprintf "%0-8.3g" 1e-4 |> equal "0.000100"
