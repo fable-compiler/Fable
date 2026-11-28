@@ -144,17 +144,52 @@ export function toFixedHalfEven(x: Numeric, dp: number) {
     }
 }
 
+function roundLastDigitDown(rep: string, last: number) {
+    return rep.slice(0, last) + String.fromCharCode(rep.charCodeAt(last) - 1) + rep.slice(last + 1);
+}
+
+// V8 is slow to round a double with a short binary fraction to a given number of digits
+export function hasShortBinaryFraction(x: number) {
+    return Number.isInteger(x * 1048576);
+}
+
 export function toExponentialHalfEven(x: Numeric, dp: number) {
-    if (typeof x === "number" && Number.isFinite(x) && dp < 100) {
-        const exact = x.toExponential(dp + 1);
-        const eIdx = exact.indexOf("e");
-        const mantissa = exact.slice(0, eIdx);
-        if (mantissa.endsWith("5") && isExactTie(x, dp - Number(exact.slice(eIdx + 1)))) {
-            const truncated = truncateLastDigit(mantissa);
-            return isLastDigitEven(truncated) ? truncated + exact.slice(eIdx) : x.toExponential(dp);
+    if (typeof x !== "number" || !Number.isFinite(x)) {
+        return toExponential(x, dp);
+    }
+    // The shortest digits of a normal double are less than 1.2e-16 of its value away, so up to 15 digits they are its rounded digits
+    if (dp <= 14 && hasShortBinaryFraction(x) && Math.abs(x) >= 2.2250738585072014e-308) {
+        const shortest = x.toExponential();
+        const eIdx = shortest.indexOf("e");
+        const decimals = Math.max(eIdx - (x < 0 ? 3 : 2), 0);
+        if (decimals === dp) {
+            return shortest;
+        } else if (decimals < dp) {
+            return shortest.slice(0, eIdx) + (decimals === 0 ? "." : "") + "0".repeat(dp - decimals) + shortest.slice(eIdx);
         }
     }
-    return toExponential(x, dp);
+    const rep = x.toExponential(dp);
+    const last = rep.indexOf("e") - 1;
+    // Number.prototype.toExponential rounds an exact midpoint up, so the even digit is one below an odd last digit
+    if (rep.charCodeAt(last) % 2 === 1 && isExactTie(x, dp - Number(rep.slice(last + 2)))) {
+        return roundLastDigitDown(rep, last);
+    }
+    return rep;
+}
+
+// Number.prototype.toPrecision rounds an exact midpoint up too
+export function toPrecisionHalfEven(x: number, sd: number) {
+    const rep = x.toPrecision(sd);
+    const eIdx = rep.indexOf("e");
+    const last = (eIdx < 0 ? rep.length : eIdx) - 1;
+    if (rep.charCodeAt(last) % 2 === 1) {
+        const dot = rep.indexOf(".");
+        const decimals = eIdx >= 0 ? sd - 1 - Number(rep.slice(eIdx + 1)) : dot < 0 ? 0 : last - dot;
+        if (isExactTie(x, decimals)) {
+            return roundLastDigitDown(rep, last);
+        }
+    }
+    return rep;
 }
 
 export function toRadix(x: Numeric, radix: number) {

@@ -782,6 +782,24 @@ let tests = testList "Strings" [
         format "% +-6d|" 42L |> equal "+42   |"
         sprintf "% g|%+g" 1.0 1.0 |> equal " 1|+1"
 
+    testCase "sprintf %e and %g round floats that are close to their shortest digits like .NET" <| fun () ->
+        sprintf "%.14e" 81186102000000000000.0 |> equal "8.11861020000000e+019"
+        sprintf "%.15e" 81186102000000000000.0 |> equal "8.118610200000001e+019"
+        sprintf "%.15g" 9.4557e-9 |> equal "9.4557e-09"
+        sprintf "%.16g" 9.4557e-9 |> equal "9.455700000000001e-09"
+        sprintf "%.15g" 5.357695 |> equal "5.357695"
+        sprintf "%.17g" 5.357695 |> equal "5.3576949999999997"
+        sprintf "%.13e" 6.039721192792e-311 |> equal "6.0397211927919e-311"
+        sprintf "%.5e" 55897.25 |> equal "5.58972e+004"
+        sprintf "%.6g" 55897.25 |> equal "55897.2"
+        sprintf "%.6g" 55897.75 |> equal "55897.8"
+        sprintf "%.15g" 999999999999999.0 |> equal "999999999999999"
+        sprintf "%.15g" 1e15 |> equal "1e+15"
+        sprintf "%.16g" 1e15 |> equal "1000000000000000"
+        sprintf "%g" 0.000099999999 |> equal "0.0001"
+        sprintf "%.1e" 250.0 |> equal "2.5e+002"
+        sprintf "%.2g" 100.0 |> equal "1e+02"
+
     testCase "Standard numeric formats don't use an exponent for large floats" <| fun () -> // See #5281
         (1e21).ToString("F2", CultureInfo.InvariantCulture) |> equal "1000000000000000000000.00"
         (-1e21).ToString("F0", CultureInfo.InvariantCulture) |> equal "-1000000000000000000000"

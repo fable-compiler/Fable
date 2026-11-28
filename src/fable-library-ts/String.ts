@@ -1,5 +1,5 @@
 import { toString as dateToString, toStringDefault as dateToStringDefault } from "./Date.ts";
-import { compare as numericCompare, divide, isNumeric, isIntegral, multiply, Numeric, toExponential, toExponentialHalfEven, toFixed, toFixedHalfEven, toHex, toRadix } from "./Numeric.ts";
+import { compare as numericCompare, divide, hasShortBinaryFraction, isNumeric, isIntegral, multiply, Numeric, toExponential, toExponentialHalfEven, toFixed, toFixedHalfEven, toHex, toPrecisionHalfEven, toRadix } from "./Numeric.ts";
 import { escape } from "./RegExp.ts";
 import { ArgumentException_$ctor_Z384F8060, ArgumentNullException_$ctor_Z721C83C5, ArgumentOutOfRangeException_$ctor_Z384F8060, ArgumentOutOfRangeException_$ctor_Z721C83C5, FormatException_$ctor_Z721C83C5 } from "./System.ts";
 import { toString } from "./Types.ts";
@@ -518,7 +518,7 @@ function shortestSingle(x: number): number {
 
 // .NET "G" and "R": fixed notation unless the exponent is below -4 or reaches the precision
 function generalNotation(significand: string, exponent: number, precision: number, format: string) {
-  const digits = trimEnd(significand, "0") || "0";
+  const digits = significand.replace(/0+$/, "") || "0";
   if (exponent < -4 || exponent >= precision) {
     const mantissa = digits.length > 1 ? digits[0] + "." + digits.slice(1) : digits;
     const eChar = format === "G" || format === "R" ? "E" : "e";
@@ -540,6 +540,7 @@ function formatGeneral(x: number, format: string, precision: number | null, isSi
   x = Math.abs(x);
   // R ignores the precision and G0 is G
   const p = format === "r" || format === "R" ? 0 : precision ?? 0;
+  let rep: string | null = null;
   if (p === 0) {
     // A float32 integer below 2^24 has no shorter decimal in its rounding interval
     if (isSingle && !(x < singleContiguousIntegerLimit && Number.isInteger(x))) {
@@ -549,8 +550,21 @@ function formatGeneral(x: number, format: string, precision: number | null, isSi
     if (x === 0 || x >= fixedNotationMin && x < (isSingle ? fixedNotationLimitSingle : fixedNotationLimitDouble)) {
       return sign + String(x);
     }
+  } else {
+    // Up to 15 digits, the shortest digits of a double are also its rounded digits when they fit in the precision
+    if (p <= 15 && x >= fixedNotationMin && x < 1e15 && hasShortBinaryFraction(x)) {
+      const shortest = String(x);
+      if (shortest.length - (shortest.indexOf(".") < 0 ? 0 : 1) <= p) {
+        return sign + shortest;
+      }
+    }
+    // Number.prototype.toPrecision takes 100 digits at most, and uses fixed notation from 1e-6
+    rep = p <= 100 && x >= fixedNotationMin ? toPrecisionHalfEven(x, p) : toExponentialHalfEven(x, p - 1);
+    if (rep.indexOf("e") < 0) {
+      return sign + (rep.indexOf(".") < 0 ? rep : rep.replace(/\.?0+$/, ""));
+    }
   }
-  const [significand, exponent] = splitExponential(p > 0 ? toExponentialHalfEven(x, p - 1) : x.toExponential());
+  const [significand, exponent] = splitExponential(rep ?? x.toExponential());
   return sign + generalNotation(significand, exponent, p > 0 ? p : isSingle ? 9 : 17, format);
 }
 
