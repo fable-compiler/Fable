@@ -271,11 +271,13 @@ function canZeroPadRight(x: Numeric, format: string) {
 function formatReplacement(rep: any, flags: any, padLength: any, precision: any, format: any, isSingle = false) {
   let sign = "";
   let zeroPadRight = false;
+  let isNaNOrInfinity = false;
   flags = flags || "";
   format = format || "";
   if (isNumeric(rep)) {
     const radix = format === "x" || format === "X" ? 16 : format === "o" ? 8 : 10;
     const isDouble = typeof rep === "number";
+    isNaNOrInfinity = isDouble && !Number.isFinite(rep);
     let isNegative = radix === 10 && (isLessThan(rep, 0) || Object.is(rep, -0) && /[efg]/i.test(format));
     if (isNegative) {
       rep = multiply(rep, -1);
@@ -311,6 +313,8 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
     }
     if (isNegative) {
       sign = "-";
+    } else if (isNaNOrInfinity) {
+      // FSharp.Core gives no sign prefix and no zero padding to NaN and Infinity
     } else if (flags.indexOf(" ") >= 0) {
       sign = " ";
     } else if (flags.indexOf("+") >= 0) {
@@ -333,7 +337,7 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
     const minusFlag = flags.indexOf("-") >= 0; // Right padding
     if (minusFlag) {
       rep = pad(sign + rep, padLength, zeroPadRight ? "0" : " ", true);
-    } else if (zeroFlag) {
+    } else if (zeroFlag && !isNaNOrInfinity) {
       rep = sign + pad(rep, padLength - sign.length, "0");
     } else {
       rep = pad(sign + rep, padLength, " ");

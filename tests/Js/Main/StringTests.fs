@@ -728,6 +728,16 @@ let tests = testList "Strings" [
         sprintf "%.150e" 0.1m |> equal ("1." + String.replicate 99 "0" + "e-001")
         sprintf "%.200g" 0.1m |> equal "0.1"
 
+    testCase "sprintf gives NaN and infinity no sign prefix and no zero padding" <| fun () ->
+        sprintf "%+f" nan |> equal "NaN"
+        sprintf "% g" infinity |> equal "Infinity"
+        sprintf "%+e" -infinity |> equal "-Infinity"
+        sprintf "%08.2f" nan |> equal "     NaN"
+        sprintf "%012g" -infinity |> equal "   -Infinity"
+        sprintf "%+010.1f" infinityf |> equal "  Infinity"
+        sprintf "%+8.1f|%-+8.1f|" nan nan |> equal "     NaN|NaN     |"
+        sprintf "%+f|%08.2f" 1.5 1.5 |> equal "+1.500000|00001.50"
+
     testCase "Standard numeric formats don't use an exponent for large floats" <| fun () -> // See #5281
         (1e21).ToString("F2", CultureInfo.InvariantCulture) |> equal "1000000000000000000000.00"
         (-1e21).ToString("F0", CultureInfo.InvariantCulture) |> equal "-1000000000000000000000"
