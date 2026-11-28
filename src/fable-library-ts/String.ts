@@ -196,10 +196,11 @@ export interface IPrintfFormat {
   cont: IPrintfFormatContinuation;
 }
 
-export function printf(input: string): IPrintfFormat {
+// singles holds the indexes of the format specifiers that print a float32
+export function printf(input: string, singles?: number[]): IPrintfFormat {
   return {
     input,
-    cont: fsFormat(input) as IPrintfFormatContinuation,
+    cont: fsFormat(input, singles) as IPrintfFormatContinuation,
   };
 }
 
@@ -210,7 +211,7 @@ export function interpolatedPrintf(input: string, text: string): IPrintfFormat {
   };
 }
 
-export function interpolate(str: string, values: any[]): string {
+export function interpolate(str: string, values: any[], singles?: number[]): string {
   let valIdx = 0;
   let strIdx = 0;
   let result = "";
@@ -225,7 +226,8 @@ export function interpolate(str: string, values: any[]): string {
     // Save interpolateRegExp.lastIndex before running formatReplacement because the values
     // may also involve interpolation and make use of interpolateRegExp (see #3078)
     strIdx = interpolateRegExp.lastIndex;
-    result += formatReplacement(values[valIdx++], flags, padLength, precision, format);
+    result += formatReplacement(values[valIdx], flags, padLength, precision, format, singles?.includes(valIdx));
+    valIdx++;
     // Move interpolateRegExp.lastIndex one char behind to make sure we match the no-escape char next time
     interpolateRegExp.lastIndex = strIdx - 1;
     match = interpolateRegExp.exec(str);
@@ -266,7 +268,7 @@ function canZeroPadRight(x: Numeric, format: string) {
   return !(isInteger && /[gGM]/.test(format));
 }
 
-function formatReplacement(rep: any, flags: any, padLength: any, precision: any, format: any) {
+function formatReplacement(rep: any, flags: any, padLength: any, precision: any, format: any, isSingle = false) {
   let sign = "";
   let zeroPadRight = false;
   flags = flags || "";
@@ -288,7 +290,7 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
         isNegative = isNegative && (isDouble || /[1-9]/.test(rep));
         break;
       case "g": case "G":
-        rep = formatGeneralNumeric(rep, format, precision);
+        rep = formatGeneralNumeric(rep, format, precision, isSingle);
         break;
       case "e": case "E":
         rep = formatExponential(rep, format, precision);
@@ -342,7 +344,9 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
   return rep;
 }
 
-function createPrinter(cont: (...args: any[]) => any, _strParts: string[], _matches: RegExpExecArray[], _result = "", padArg = -1) {
+type FormatSpecifier = RegExpExecArray & { isSingle?: boolean };
+
+function createPrinter(cont: (...args: any[]) => any, _strParts: string[], _matches: FormatSpecifier[], _result = "", padArg = -1) {
   return (...args: any[]) => {
     // Make copies of the values passed by reference because the function can be used multiple times
     let result = _result;
@@ -364,7 +368,7 @@ function createPrinter(cont: (...args: any[]) => any, _strParts: string[], _matc
       }
 
       result += strParts[0];
-      result += formatReplacement(arg, flags, padLength, precision, format);
+      result += formatReplacement(arg, flags, padLength, precision, format, matches[0].isSingle);
 
       strParts.splice(0, 1);
       matches.splice(0, 1);
@@ -379,14 +383,15 @@ function createPrinter(cont: (...args: any[]) => any, _strParts: string[], _matc
   };
 }
 
-export function fsFormat(str: string) {
+export function fsFormat(str: string, singles?: number[]) {
   return (cont: (...args: any[]) => any) => {
     fsFormatRegExp.lastIndex = 0;
     const strParts: string[] = [];
-    const matches: RegExpExecArray[] = [];
+    const matches: FormatSpecifier[] = [];
     let strIdx = 0;
-    let match = fsFormatRegExp.exec(str);
+    let match: FormatSpecifier | null = fsFormatRegExp.exec(str);
     while (match) {
+      match.isSingle = singles != null && singles.includes(matches.length);
       // The first group corresponds to the no-escape char (^|[^%]), the actual pattern starts in the next char
       // Note: we don't use negative lookbehind because some browsers don't support it yet
       const matchIndex = match.index + (match[1] || "").length;
@@ -546,9 +551,9 @@ function formatGeneral(x: number, format: string, precision: number | null, isSi
 }
 
 // Like formatGeneral, but the number can be a bigint or a decimal too
-function formatGeneralNumeric(x: Numeric, format: string, precision: number | null) {
+function formatGeneralNumeric(x: Numeric, format: string, precision: number | null, isSingle = false) {
   if (typeof x === "number") {
-    return formatGeneral(x, format, precision);
+    return formatGeneral(x, format, precision, isSingle);
   }
   if (precision == null || typeof x === "bigint") {
     return String(x);

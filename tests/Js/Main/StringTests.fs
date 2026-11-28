@@ -704,6 +704,20 @@ let tests = testList "Strings" [
         (0.00001234m).ToString("G3", CultureInfo.InvariantCulture) |> equal "1.23E-05"
         (1.50m).ToString("G0", CultureInfo.InvariantCulture) |> equal "1.5"
 
+    testCase "sprintf %g without precision digits prints the shortest digits of a float32" <| fun () ->
+        sprintf "%.0g" 0.1f |> equal "0.1"
+        sprintf "%.0G" 1.5e-5f |> equal "1.5E-05"
+        sprintf "%.0g" 1e10f |> equal "1e+10"
+        sprintf "%.0g" 123456789f |> equal "123456790"
+        sprintf "%.0g" -0.0f |> equal "-0"
+        sprintf "%.9g" 0.1f |> equal "0.100000001"
+        sprintf "%*.0g|%.0g|%.0g" 8 0.1f (float 0.1f) 0.3f |> equal "     0.1|0.10000000149011612|0.3"
+        sprintf "%d %.0g %s %-6.0g|" 1 0.1 "a" 0.1f |> equal "1 0.1 a 0.1   |"
+        let format = sprintf "%+.0g"
+        format 0.3f |> equal "+0.3"
+        $"%.0g{0.1f}" |> equal "0.1"
+        $"%8.0g{0.1f}|%.0g{float 0.1f}" |> equal "     0.1|0.10000000149011612"
+
     testCase "Standard numeric formats don't use an exponent for large floats" <| fun () -> // See #5281
         (1e21).ToString("F2", CultureInfo.InvariantCulture) |> equal "1000000000000000000000.00"
         (-1e21).ToString("F0", CultureInfo.InvariantCulture) |> equal "-1000000000000000000000"

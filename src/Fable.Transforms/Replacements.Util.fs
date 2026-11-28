@@ -482,6 +482,15 @@ let makeStringTemplate
     StringTemplate(tag, parts, values)
 
 
+// A float32 is a double at runtime, and only its type tells that %g without digits prints the shortest float32 digits
+let isShortestSingleFormat (fmtSpec: string) (typ: Type) =
+    match typ with
+    | Number(Float32, _) -> Regex.IsMatch(fmtSpec, @"\.0+[gG]$")
+    | _ -> false
+
+let makeSingleFormatSpecs (indexes: int list) =
+    Value(NewArray(ArrayValues(List.map makeIntConst indexes), Any, MutableArray), None)
+
 // Parses an F# interpolated string format, finds every %P(...) hole (optionally preceded by a
 // printf format specifier), and builds a StringTemplate from the literal parts and the
 // supplied value expressions.
@@ -584,7 +593,15 @@ let makeStringTemplateFromAllowingFormat (com: ICompiler) simpleFormats (values:
             // Wrap value in: String.interpolate("%fmtspec%P()", [| value |])
             let fmtStr = Value(StringConstant(fmtSpec + "%P()"), None)
             let valArr = Value(NewArray(ArrayValues [ value ], Any, MutableArray), None)
-            Helper.LibCall(com, "String", "interpolate", String, [ fmtStr; valArr ]) |> Some
+
+            let singles =
+                match value with
+                | TypeCast(value, Any)
+                | value when isShortestSingleFormat fmtSpec value.Type -> [ makeSingleFormatSpecs [ 0 ] ]
+                | _ -> []
+
+            Helper.LibCall(com, "String", "interpolate", String, [ fmtStr; valArr ] @ singles)
+            |> Some
         )
         values
         strExpr
