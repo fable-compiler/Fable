@@ -1046,19 +1046,14 @@ let tests =
     testCase "emitJsExpr can be used with a single hole interpolation" <| fun () ->
         let intHole (x: int): int = emitJsExpr () $"{x}"
         let floatHole (y: float): float = emitJsExpr () $"{y}"
-#if !NPM_PACKAGE_FABLE_COMPILER_JAVASCRIPT
-        // fable-compiler-js does not wrap a single string hole in `string`, so the hole is not a template
         let stringHole (s: string): string = emitJsExpr () $"{s}"
         let conversionHole (x: int): string = emitJsExpr () $"{string x}"
-#endif
         let charHole (c: char): string = emitJsExpr () $"{c}"
         let operationHole (x: int): int = emitJsExpr () $"{x + 1}"
         intHole 5 |> equal 5
         floatHole 1.5 |> equal 1.5
-#if !NPM_PACKAGE_FABLE_COMPILER_JAVASCRIPT
         stringHole "a" |> equal "a"
         conversionHole 5 |> equal "5"
-#endif
         charHole 'a' |> equal "a"
         operationHole 1 |> equal 2
 

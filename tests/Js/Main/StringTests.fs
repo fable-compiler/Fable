@@ -1788,10 +1788,7 @@ let tests = testList "Strings" [
     testCase "string and interpolated string format the sum of two null strings as empty" <| fun () ->
         let s = nullString ()
         string (s + s) |> equal ""
-#if !NPM_PACKAGE_FABLE_COMPILER_JAVASCRIPT
-        // fable-compiler-js does not wrap a single string hole in `string`
         $"{s + s}" |> equal ""
-#endif
         $"a{s + s}b" |> equal "ab"
 
     testCase "string and interpolated string format a conditional of string constants" <| fun () ->
