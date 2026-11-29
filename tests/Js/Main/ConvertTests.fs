@@ -1883,6 +1883,81 @@ let tests =
         values |> List.map (fun x -> x.ToString()) |> equal expected
         values |> List.map (fun x -> $"{x}") |> equal expected
 
+    testCase "float.ToString() keeps the .NET digits on both sides of the notation thresholds"
+    <| fun () ->
+        let cases =
+            [
+                0.0,                     "0"
+                1e-4,                    "0.0001"
+                -1e-4,                   "-0.0001"
+                9.999999999999999e-5,    "9.999999999999999E-05"
+                0.00010000000000000002,  "0.00010000000000000002"
+                0.1 + 0.2,               "0.30000000000000004"
+                123456789.125,           "123456789.125"
+                -1234.5,                 "-1234.5"
+                2251799813685248.25,     "2251799813685248"
+                9007199254740993.0,      "9007199254740992"
+                1e15,                    "1000000000000000"
+                1e16,                    "10000000000000000"
+                99999999999999984.0,     "99999999999999980"
+                -99999999999999984.0,    "-99999999999999980"
+                1e17,                    "1E+17"
+                1.0000000000000002e17,   "1.0000000000000002E+17"
+                Double.MaxValue,         "1.7976931348623157E+308"
+                2.2250738585072014e-308, "2.2250738585072014E-308"
+                4.94065645841247e-322,   "4.94E-322"
+            ]
+
+        let values, expected = List.unzip cases
+
+        values |> List.map string |> equal expected
+        values |> List.map (fun x -> x.ToString()) |> equal expected
+        values |> List.map (fun x -> $"{x}") |> equal expected
+        values |> List.map (fun x -> String.Format("{0}", x)) |> equal expected
+        values |> List.map (sprintf "%O") |> equal expected
+        [ nan; infinity; -infinity ] |> List.map string |> equal [ "NaN"; "Infinity"; "-Infinity" ]
+
+    testCase "float32.ToString() keeps the .NET digits for integers, short and long values"
+    <| fun () ->
+        let cases =
+            [
+                0f,                     "0"
+                16777215f,              "16777215"
+                16777216f,              "16777216"
+                16777218f,              "16777218"
+                -8388609f,              "-8388609"
+                33554432f,              "33554432"
+                8388608.5f,             "8388608"
+                0.1f,                   "0.1"
+                0.3f,                   "0.3"
+                -1.5f,                  "-1.5"
+                100000f,                "100000"
+                999999f,                "999999"
+                1234567f,               "1234567"
+                123456.7f,              "123456.7"
+                1.0000001f,             "1.0000001"
+                18.0078125f,            "18.007812"
+                -1.00390625f,           "-1.0039062"
+                0.0001f,                "0.0001"
+                9.999999e-5f,           "9.999999E-05"
+                1e-5f,                  "1E-05"
+                999999940f,             "999999940"
+                1e9f,                   "1E+09"
+                1.5474250491067253e26f, "1.5474251E+26"
+                1.262177448353619e-29f, "1.2621775E-29"
+                1.17549435e-38f,        "1.1754944E-38"
+                1.1754942e-38f,         "1.1754942E-38"
+                Single.Epsilon,         "1E-45"
+                Single.MaxValue,        "3.4028235E+38"
+            ]
+
+        let values, expected = List.unzip cases
+
+        values |> List.map string |> equal expected
+        values |> List.map (fun x -> x.ToString()) |> equal expected
+        values |> List.map (fun x -> $"{x}") |> equal expected
+        [ nanf; infinityf; -infinityf ] |> List.map string |> equal [ "NaN"; "Infinity"; "-Infinity" ]
+
     testCase "Negated integer zero is written without a sign"
     <| fun () ->
         let x = List.head [ 0 ]

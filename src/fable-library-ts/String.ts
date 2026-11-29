@@ -415,7 +415,61 @@ function splitExponential(s: string): [string, number] {
   return [s.slice(0, eIdx).replace(".", ""), Number(s.slice(eIdx + 1))];
 }
 
-function shortestSingle(x: number): [string, number] {
+const smallestNormalSingle = 1.1754943508222875e-38;
+const singleContiguousIntegerLimit = 16777216;
+const fixedNotationMin = 1e-4;
+const fixedNotationLimitSingle = 1e9;
+const fixedNotationLimitDouble = 1e17;
+
+function roundTripsAsSingle(value: number, x: number): boolean {
+  return Math.fround(value) === x;
+}
+
+// toExponential rounds a tie away from zero, .NET rounds it to even
+function toExponentialRoundedTieToOdd(x: number, nearest: string, significantDigits: number): boolean {
+  const lastDigitIsOdd = (nearest.charCodeAt(significantDigits) & 1) === 1;
+  return lastDigitIsOdd && x.toExponential(significantDigits)[significantDigits + 1] === "5";
+}
+
+function nextDecimalUp(exponential: string): number {
+  const [digits, exponent] = splitExponential(exponential);
+  return Number((Number(digits) + 1) + "e" + (exponent - digits.length + 1));
+}
+
+function shortestSingleFast(x: number): number | undefined {
+  if (x < smallestNormalSingle) {
+    return undefined;
+  }
+  // A normal float32 has at most one decimal of 6 digits or less in its rounding interval
+  const exponent = Math.floor(Math.log10(x)) - 5;
+  const n = Math.round(x / 10 ** exponent);
+  if (n <= 1000000) {
+    const value = Number(n + "e" + exponent);
+    if (roundTripsAsSingle(value, x)) {
+      return value;
+    }
+  }
+  for (let significantDigits = 6; significantDigits <= 9; significantDigits++) {
+    const nearest = x.toExponential(significantDigits - 1);
+    const value = Number(nearest);
+    if (roundTripsAsSingle(value, x)) {
+      if (significantDigits > 6 && toExponentialRoundedTieToOdd(x, nearest, significantDigits)) {
+        return undefined;
+      }
+      return value;
+    }
+    // Below a power of 2 the rounding interval is half as wide as above it
+    if (value < x) {
+      const up = nextDecimalUp(nearest);
+      if (roundTripsAsSingle(up, x)) {
+        return up;
+      }
+    }
+  }
+  return undefined;
+}
+
+function shortestSingleExact(x: number): number {
   // 100 digits tell where a float32 lies between two candidates, and 9 digits always round-trip
   const [digits, exponent] = splitExponential(x.toExponential(99));
   for (let p = 1; ; p++) {
@@ -424,11 +478,16 @@ function shortestSingle(x: number): [string, number] {
     const half = "5".padEnd(rest.length, "0");
     const roundUp = rest > half || rest === half && down % 2 === 1;
     for (const n of roundUp ? [down + 1, down] : [down, down + 1]) {
-      if (Math.fround(Number(n + "e" + (exponent - p + 1))) === x) {
-        return [String(n), exponent + String(n).length - p];
+      const value = Number(n + "e" + (exponent - p + 1));
+      if (roundTripsAsSingle(value, x)) {
+        return value;
       }
     }
   }
+}
+
+function shortestSingle(x: number): number {
+  return shortestSingleFast(x) ?? shortestSingleExact(x);
 }
 
 // .NET "G" and "R": fixed notation unless the exponent is below -4 or reaches the precision (17 for the shortest digits, 9 for a float32)
@@ -440,8 +499,17 @@ function formatGeneral(x: number, format: string, precision: number | null, isSi
   x = Math.abs(x);
   // R ignores the precision and G0 is G
   const p = format === "r" || format === "R" ? 0 : precision ?? 0;
-  const [significand, exponent] =
-    p > 0 ? splitExponential(toExponentialHalfEven(x, p - 1)) : isSingle ? shortestSingle(x) : splitExponential(x.toExponential());
+  if (p === 0) {
+    // A float32 integer below 2^24 has no shorter decimal in its rounding interval
+    if (isSingle && !(x < singleContiguousIntegerLimit && Number.isInteger(x))) {
+      x = shortestSingle(x);
+    }
+    // String gives the shortest digits of a float64, in fixed notation from 1e-6 to 1e21
+    if (x === 0 || x >= fixedNotationMin && x < (isSingle ? fixedNotationLimitSingle : fixedNotationLimitDouble)) {
+      return sign + String(x);
+    }
+  }
+  const [significand, exponent] = splitExponential(p > 0 ? toExponentialHalfEven(x, p - 1) : x.toExponential());
   const digits = trimEnd(significand, "0") || "0";
   if (exponent < -4 || exponent >= (p > 0 ? p : isSingle ? 9 : 17)) {
     const mantissa = digits.length > 1 ? digits[0] + "." + digits.slice(1) : digits;
