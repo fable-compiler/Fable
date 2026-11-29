@@ -546,7 +546,15 @@ export function equalArraysWith<T>(x: Nullable<ArrayLike<T>>, y: Nullable<ArrayL
 }
 
 export function equalArrays<T>(x: Nullable<ArrayLike<T>>, y: Nullable<ArrayLike<T>>): boolean {
-  return equalArraysWith(x, y, equals);
+  if (x == null) { return y == null; }
+  if (y == null) { return false; }
+  if (x.length !== y.length) { return false; }
+  for (let i = 0; i < x.length; i++) {
+    const a = x[i];
+    const b = y[i];
+    if (a !== b && !equals(a, b)) { return false; }
+  }
+  return true;
 }
 
 function equalObjects(x: { [k: string]: any }, y: { [k: string]: any }): boolean {
@@ -575,6 +583,8 @@ export function equals<T>(x: Nullable<T>, y: Nullable<T>): boolean {
   } else if (x == null) {
     return y == null;
   } else if (y == null) {
+    return false;
+  } else if (typeof x !== "object" && typeof x !== "function") {
     return false;
   } else if (isEquatable(x)) {
     return x.Equals(y);
@@ -628,7 +638,20 @@ export function compareArraysWith<T>(x: ArrayLike<T>, y: ArrayLike<T>, comp: (x:
 }
 
 export function compareArrays<T>(x: ArrayLike<T>, y: ArrayLike<T>): number {
-  return compareArraysWith(x, y, compare);
+  if (x == null) { return y == null ? 0 : 1; }
+  if (y == null) { return -1; }
+  if (x.length !== y.length) {
+    return x.length < y.length ? -1 : 1;
+  }
+  for (let i = 0; i < x.length; i++) {
+    const a = x[i];
+    const b = y[i];
+    if (a !== b) {
+      const j = compare(a, b);
+      if (j !== 0) { return j; }
+    }
+  }
+  return 0;
 }
 
 function compareObjects(x: { [k: string]: any }, y: { [k: string]: any }): number {
@@ -658,6 +681,8 @@ export function compare<T>(x: T, y: T): number {
     return y == null ? 0 : -1;
   } else if (y == null) {
     return 1;
+  } else if (typeof x !== "object" && typeof x !== "function") {
+    return comparePrimitives(x, y);
   } else if (isComparable(x)) {
     return x.CompareTo(y);
   } else if (isArrayLike(x)) {

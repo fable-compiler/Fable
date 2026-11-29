@@ -137,6 +137,21 @@ type FuzzyInt =
             x - 2 <= y && y <= x + 2
         | _ -> false
 
+type ShapeRecordA = { sx: int; sy: string }
+type ShapeRecordB = { sx: int; sy: string }
+type ShapeUnionA = ShapeCaseA of int * string
+type ShapeUnionB = ShapeCaseB of int * string
+type ConstructorRecord = { constructor: int; name: string }
+type FloatRecord = { f: float; s: string }
+type FloatUnion = FloatCase of float | OtherCase of string * int
+type OrderRecord = { zz: int; aa: int; mm: string }
+type DateRecord = { date: DateTime; offset: DateTimeOffset }
+exception Ex2 of code: int * msg: string
+
+let structuralEquals (a: 'T) (b: 'T) : bool = a = b
+
+let structuralCompare (a: 'T) (b: 'T) : int = compare a b
+
 let genericEquals (a: 'T) (b: 'T) : bool =
     let cmp = EqualityComparer<'T>.Default
     cmp.Equals(a, b)
@@ -939,5 +954,172 @@ let tests =
         cmp.Compare(1, 1) |> equal 0
         cmp.Compare(1, 2) |> equal 1
         cmp.Compare(2, 1) |> equal -1
+    testCase "Records and unions of different types with the same shape are not equal" <| fun () ->
+        let ra: ShapeRecordA = { sx = 1; sy = "a" }
+        let rb: ShapeRecordB = { sx = 1; sy = "a" }
+        (box ra).Equals(box rb) |> equal false
+        (box ra).Equals(box { ra with sy = "a" }) |> equal true
+        structuralEquals (box ra) (box rb) |> equal false
+        structuralEquals (box ra) (box { ra with sy = "a" }) |> equal true
+        (box (ShapeCaseA(1, "a"))).Equals(box (ShapeCaseA(1, "a"))) |> equal true
+        structuralEquals (box (ShapeCaseA(1, "a"))) (box (ShapeCaseB(1, "a"))) |> equal false
+        structuralEquals (box (ShapeCaseA(1, "a"))) (box (ShapeCaseA(1, "a"))) |> equal true
+
+    testCase "Record with a field named constructor supports equality and comparison" <| fun () ->
+        let r1 = { constructor = 1; name = "a" }
+        let r2 = { constructor = 1; name = "a" }
+        let r3 = { constructor = 2; name = "a" }
+        equal true (r1 = r2)
+        equal false (r1 = r3)
+        equal 0 (compare r1 r2)
+        equal -1 (compare r1 r3)
+        equal 1 (compare r3 r1)
+        equal (hash r1) (hash r2)
+
+    testCase "Record comparison follows the field declaration order" <| fun () ->
+        compare { zz = 1; aa = 2; mm = "b" } { zz = 2; aa = 1; mm = "a" } |> equal -1
+        compare { zz = 2; aa = 1; mm = "a" } { zz = 1; aa = 2; mm = "b" } |> equal 1
+        compare { zz = 1; aa = 2; mm = "a" } { zz = 1; aa = 1; mm = "b" } |> equal 1
+        compare { zz = 1; aa = 1; mm = "a" } { zz = 1; aa = 1; mm = "b" } |> equal -1
+        compare { zz = 1; aa = 1; mm = "a" } { zz = 1; aa = 1; mm = "a" } |> equal 0
+        equal false ({ zz = 1; aa = 1; mm = "a" } = { zz = 1; aa = 1; mm = "b" })
+
+    testCase "Equality of NaN inside structural values works" <| fun () ->
+        equal false ({ f = nan; s = "a" } = { f = nan; s = "a" })
+        equal false (FloatCase nan = FloatCase nan)
+        equal false ((nan, 1) = (nan, 1))
+        equal false ([| nan |] = [| nan |])
+        equal false ([| box nan |] = [| box nan |])
+        equal false (Some nan = Some nan)
+        equal false (structuralEquals nan nan)
+        equal false (structuralEquals (1, nan) (1, nan))
+
+    testCase "Comparison of NaN inside structural values works" <| fun () ->
+        compare { f = nan; s = "a" } { f = nan; s = "a" } |> equal 0
+        compare { f = nan; s = "a" } { f = 1.; s = "a" } |> equal -1
+        compare { f = 1.; s = "a" } { f = nan; s = "a" } |> equal 1
+        compare (FloatCase nan) (FloatCase nan) |> equal 0
+        compare (FloatCase nan) (FloatCase 1.) |> equal -1
+        compare (FloatCase 1.) (FloatCase nan) |> equal 1
+        compare (1, nan) (1, nan) |> equal 0
+        compare (1, nan) (1, 2.) |> equal -1
+        compare (1, 2.) (1, nan) |> equal 1
+        compare [| nan |] [| nan |] |> equal 0
+        compare [| nan |] [| 1. |] |> equal -1
+        structuralCompare nan nan |> equal 0
+        structuralCompare nan 1. |> equal -1
+        structuralCompare 1. nan |> equal 1
+
+    testCase "Negative zero equals zero inside structural values" <| fun () ->
+        equal true ({ f = -0.0; s = "a" } = { f = 0.0; s = "a" })
+        compare { f = -0.0; s = "a" } { f = 0.0; s = "a" } |> equal 0
+        equal true (FloatCase -0.0 = FloatCase 0.0)
+        compare (FloatCase -0.0) (FloatCase 0.0) |> equal 0
+        equal true ((-0.0, 1) = (0.0, 1))
+        compare (-0.0, 1) (0.0, 1) |> equal 0
+        equal true ([| -0.0 |] = [| 0.0 |])
+        structuralEquals -0.0 0.0 |> equal true
+        structuralCompare -0.0 0.0 |> equal 0
+
+    testCase "Structural equality of primitives works in generic code" <| fun () ->
+        structuralEquals 1 2 |> equal false
+        structuralEquals 1 1 |> equal true
+        structuralEquals "a" "b" |> equal false
+        structuralEquals "a" ("a" + "") |> equal true
+        structuralEquals 'a' 'b' |> equal false
+        structuralEquals true false |> equal false
+        structuralEquals 1L 2L |> equal false
+        structuralEquals 1L 1L |> equal true
+        structuralEquals 1UL UInt64.MaxValue |> equal false
+        structuralEquals 1I 2I |> equal false
+        structuralEquals 12345678901234567890I 12345678901234567890I |> equal true
+        structuralEquals 1.5M 2.5M |> equal false
+        structuralEquals 3.5M 3.50M |> equal true
+        structuralEquals 1.5 2.5 |> equal false
+        structuralEquals (null: string) "a" |> equal false
+        structuralEquals "a" null |> equal false
+        structuralEquals (null: string) null |> equal true
+        structuralEquals (box 1) (box 1L) |> equal false
+        structuralEquals (box "1") (box 1) |> equal false
+        structuralEquals (box 1) (box "1") |> equal false
+        structuralEquals (box 1) (box [| 1 |]) |> equal false
+        structuralEquals () () |> equal true
+        structuralEquals (Some 1) None |> equal false
+        structuralEquals None (Some 1) |> equal false
+        structuralEquals (Some(None: int option)) None |> equal false
+        structuralEquals (1, 3.5M, 2L, "a") (1, 3.50M, 2L, "a") |> equal true
+        structuralEquals (1, 3.5M, 2L, "a") (1, 3.5M, 3L, "a") |> equal false
+
+    testCase "Structural comparison of primitives works in generic code" <| fun () ->
+        structuralCompare 1 2 |> equal -1
+        structuralCompare 2 1 |> equal 1
+        structuralCompare "a" "B" |> sign |> equal 1
+        structuralCompare "B" "a" |> sign |> equal -1
+        structuralCompare "ab" "a" |> sign |> equal 1
+        structuralCompare "a" ("a" + "") |> equal 0
+        structuralCompare (null: string) "a" |> sign |> equal -1
+        structuralCompare "a" null |> sign |> equal 1
+        structuralCompare 'a' 'b' |> sign |> equal -1
+        structuralCompare 'b' 'a' |> sign |> equal 1
+        structuralCompare true false |> equal 1
+        structuralCompare false true |> equal -1
+        structuralCompare 3L 5L |> equal -1
+        structuralCompare UInt64.MaxValue 1UL |> equal 1
+        structuralCompare 3I 5I |> equal -1
+        structuralCompare 3.5M 3.50M |> equal 0
+        structuralCompare 2M 3.5M |> equal -1
+        structuralCompare -1y 1y |> sign |> equal -1
+        structuralCompare 1uy 255uy |> sign |> equal -1
+        structuralCompare infinity nan |> equal 1
+        structuralCompare None (Some 1) |> equal -1
+        structuralCompare (Some 1) None |> equal 1
+        structuralCompare (Some(None: int option)) None |> equal 1
+        structuralCompare () () |> equal 0
+        structuralCompare ("a", 1) ("B", 1) |> sign |> equal 1
+        structuralCompare (1, 3.5M, 2L) (1, 3.50M, 3L) |> equal -1
+        structuralCompare [| 1; 2; 3 |] [| 5 |] |> equal 1
+        structuralCompare [| 5 |] [| 1; 2; 3 |] |> equal -1
+        structuralCompare [| 1uy; 2uy |] [| 1uy; 3uy |] |> sign |> equal -1
+
+    testCase "Custom and reference equality are used inside tuples and arrays" <| fun () ->
+        equal true ((String "A", 1) = (String "AA", 1))
+        equal false ((String "A", 1) = (String "A", 1))
+        equal true ([| String "A" |] = [| String "AA" |])
+        compare (String "A", 1) (String "AA", 1) |> equal 0
+        compare [| String "A" |] [| String "AA" |] |> equal 0
+        let r1 = { a2 = 1; b2 = 2 }
+        let r2 = { a2 = 1; b2 = 2 }
+        equal true ((r1, 1) = (r1, 1))
+        equal false ((r1, 1) = (r2, 1))
+        equal true ([| r1 |] = [| r1 |])
+        equal false ([| r1 |] = [| r2 |])
+        equal true (Some r1 = Some r1)
+        equal false (Some r1 = Some r2)
+
+    testCase "Dates inside structural values are compared by value" <| fun () ->
+        let d1 = DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc)
+        let d2 = DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc)
+        let o1 = DateTimeOffset(2020, 1, 2, 3, 0, 0, TimeSpan.FromHours 1.)
+        let o2 = DateTimeOffset(2020, 1, 2, 2, 0, 0, TimeSpan.Zero)
+        equal true ((d1, 1) = (d2, 1))
+        equal false ((d1, 1) = (d2.AddSeconds 1., 1))
+        compare (d1, 1) (d2, 1) |> equal 0
+        compare (d1, 1) (d2.AddSeconds 1., 1) |> equal -1
+        equal true ((o1, 1) = (o2, 1))
+        compare (o1, 1) (o2, 1) |> equal 0
+        compare (o1, 1) (o2.AddSeconds 1., 1) |> equal -1
+        equal true ([| o1 |] = [| o2 |])
+        equal true ({ date = d1; offset = o1 } = { date = d2; offset = o2 })
+        equal false ({ date = d1; offset = o1 } = { date = d2; offset = o2.AddSeconds 1. })
+        compare { date = d1; offset = o1 } { date = d2; offset = o2 } |> equal 0
+        compare { date = d1.AddSeconds 1.; offset = o1 } { date = d2; offset = o2 } |> equal 1
+        structuralEquals d1 d2 |> equal true
+        structuralCompare o1 (o2.AddSeconds 1.) |> equal -1
+
+    testCase "Exception equality works with several fields" <| fun () ->
+        equal true (Ex2(1, "a") = Ex2(1, "a"))
+        equal false (Ex2(1, "a") = Ex2(1, "b"))
+        equal false (Ex2(2, "a") = Ex2(1, "a"))
+        structuralEquals (box (Ex2(1, "a"))) (box (Ex 1)) |> equal false
 
   ]
