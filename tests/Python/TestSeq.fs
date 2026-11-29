@@ -832,6 +832,12 @@ let ``test Seq.sortBy works`` () =
     |> equal 7.
 
 [<Fact>]
+let ``test Seq.sortBy projects each element once, in order`` () =
+    let projected = ResizeArray()
+    [3; 1; 2] |> Seq.sortBy (fun x -> projected.Add x; -x) |> List.ofSeq |> equal [3; 2; 1]
+    List.ofSeq projected |> equal [3; 1; 2]
+
+[<Fact>]
 let ``test Seq.sortByDescending works`` () =
     let xs = [3.; 1.; 4.; 2.]
     let ys = xs |> Seq.sortByDescending (fun x -> -x)
