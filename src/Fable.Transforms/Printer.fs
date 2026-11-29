@@ -2,7 +2,6 @@
 module Fable.Transforms.Printer
 
 open System
-open System.Text.RegularExpressions
 open Fable
 open Fable.AST
 
@@ -12,15 +11,21 @@ type ParsedXmlDoc =
     }
     // TODO: Parse the whole XML
     static member Parse(xml: string) =
-        let regex = Regex(@"<summary>([\s\S]*?)</summary>", RegexOptions.Compiled)
-        let m = regex.Match(xml)
+        let openTag = "<summary>"
+        let start = xml.IndexOf(openTag, StringComparison.Ordinal)
+
+        let stop =
+            if start < 0 then
+                -1
+            else
+                xml.IndexOf("</summary>", start + openTag.Length, StringComparison.Ordinal)
 
         {
             Summary =
-                if m.Success then
-                    Some(m.Groups.[1].Value.Trim())
-                else
+                if stop < 0 then
                     None
+                else
+                    Some(xml.Substring(start + openTag.Length, stop - start - openTag.Length).Trim())
         }
 
 type Writer =
