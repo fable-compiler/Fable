@@ -962,6 +962,76 @@ let tests =
         r4 |> equal true
         d4.Year |> equal 2014
 
+    testCase "DateTime.ParseExact works with custom formats" <| fun () ->
+        let parse (input: string) (format: string) = DateTime.ParseExact(input, format, CultureInfo.InvariantCulture)
+        let d = parse "2009-06-15 13:45:30.123" "yyyy-MM-dd HH:mm:ss.fff"
+        (d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, d.Millisecond, d.Kind)
+        |> equal (2009, 6, 15, 13, 45, 30, 123, DateTimeKind.Unspecified)
+        parse "15/06/2009 01:45 PM" "dd/MM/yyyy hh:mm tt" |> equal (DateTime(2009, 6, 15, 13, 45, 0))
+        parse "15/06/2009 12:05 AM" "dd/MM/yyyy hh:mm tt" |> equal (DateTime(2009, 6, 15, 0, 5, 0))
+        parse "Monday, 15 june 2009" "dddd, dd MMMM yyyy" |> equal (DateTime(2009, 6, 15))
+        parse "15 Jun 09" "dd MMM yy" |> equal (DateTime(2009, 6, 15))
+        parse "5/6/75" "d/M/yy" |> equal (DateTime(1975, 6, 5))
+        parse "20090615134530" "yyyyMMddHHmmss" |> equal (DateTime(2009, 6, 15, 13, 45, 30))
+        parse "2009-06-15T13:45:30" "yyyy'-'MM'-'dd'T'HH':'mm':'ss" |> equal (DateTime(2009, 6, 15, 13, 45, 30))
+        parse "2009-06-15 13:45:30" "yyyy-MM-dd HH:mm:ss.FFF" |> equal (DateTime(2009, 6, 15, 13, 45, 30))
+        parse "2009" "yyyy" |> equal (DateTime(2009, 1, 1))
+
+    testCase "DateTime.ParseExact works with standard formats" <| fun () ->
+        let parse (input: string) (format: string) = DateTime.ParseExact(input, format, CultureInfo.InvariantCulture)
+        parse "2009-06-15T13:45:30" "s" |> equal (DateTime(2009, 6, 15, 13, 45, 30))
+        parse "2009-06-15 13:45:30Z" "u" |> equal (DateTime(2009, 6, 15, 13, 45, 30))
+        parse "Mon, 15 Jun 2009 20:45:30 GMT" "R" |> equal (DateTime(2009, 6, 15, 20, 45, 30))
+        parse "06/15/2009" "d" |> equal (DateTime(2009, 6, 15))
+        parse "Monday, 15 June 2009 13:45:30" "F" |> equal (DateTime(2009, 6, 15, 13, 45, 30))
+        parse "2009 June" "Y" |> equal (DateTime(2009, 6, 1))
+        let o = parse "2009-06-15T13:45:30.1230000Z" "o"
+        (o.Kind, o.ToUniversalTime()) |> equal (DateTimeKind.Local, DateTime(2009, 6, 15, 13, 45, 30, 123, DateTimeKind.Utc))
+
+    testCase "DateTime.ParseExact reads offsets and DateTimeStyles like .NET" <| fun () ->
+        let parse (input: string) (format: string) styles =
+            DateTime.ParseExact(input, format, CultureInfo.InvariantCulture, styles)
+
+        let adjusted = parse "2009-06-15 13:45:30 +02:00" "yyyy-MM-dd HH:mm:ss zzz" DateTimeStyles.AdjustToUniversal
+        (adjusted, adjusted.Kind) |> equal (DateTime(2009, 6, 15, 11, 45, 30, DateTimeKind.Utc), DateTimeKind.Utc)
+        let local = parse "2009-06-15 13:45:30Z" "yyyy-MM-dd HH:mm:ssK" DateTimeStyles.None
+        (local.Kind, local.ToUniversalTime()) |> equal (DateTimeKind.Local, DateTime(2009, 6, 15, 13, 45, 30, DateTimeKind.Utc))
+        let roundtrip = parse "2009-06-15 13:45:30Z" "yyyy-MM-dd HH:mm:ssK" DateTimeStyles.RoundtripKind
+        (roundtrip, roundtrip.Kind) |> equal (DateTime(2009, 6, 15, 13, 45, 30, DateTimeKind.Utc), DateTimeKind.Utc)
+        let unspecified = parse "2009-06-15 13:45:30" "yyyy-MM-dd HH:mm:ssK" DateTimeStyles.RoundtripKind
+        unspecified.Kind |> equal DateTimeKind.Unspecified
+        let universal =
+            parse "2009-06-15 13:45:30" "yyyy-MM-dd HH:mm:ss" (DateTimeStyles.AssumeUniversal ||| DateTimeStyles.AdjustToUniversal)
+        (universal, universal.Kind) |> equal (DateTime(2009, 6, 15, 13, 45, 30, DateTimeKind.Utc), DateTimeKind.Utc)
+        let assumedLocal = parse "2009-06-15 13:45:30" "yyyy-MM-dd HH:mm:ss" DateTimeStyles.AssumeLocal
+        (assumedLocal, assumedLocal.Kind) |> equal (DateTime(2009, 6, 15, 13, 45, 30), DateTimeKind.Local)
+        parse "13:45" "HH:mm" DateTimeStyles.NoCurrentDateDefault |> equal (DateTime(1, 1, 1, 13, 45, 0))
+        parse "  2009 - 06 - 15  " "yyyy-MM-dd" DateTimeStyles.AllowWhiteSpaces |> equal (DateTime(2009, 6, 15))
+        throwsAnyError (fun () ->
+            parse "2009-06-15" "yyyy-MM-dd" (DateTimeStyles.AssumeLocal ||| DateTimeStyles.AssumeUniversal))
+
+    testCase "DateTime.ParseExact rejects what .NET rejects" <| fun () ->
+        let parse (input: string) (format: string) () = DateTime.ParseExact(input, format, CultureInfo.InvariantCulture)
+        throwsError "String '2009-06-15x' was not recognized as a valid DateTime." (parse "2009-06-15x" "yyyy-MM-dd")
+        throwsError "String '2009-06-15 13:45:30.12' was not recognized as a valid DateTime." (parse "2009-06-15 13:45:30.12" "yyyy-MM-dd HH:mm:ss.fff")
+        throwsError "String '15/06/2009 13:05 PM' was not recognized as a valid DateTime." (parse "15/06/2009 13:05 PM" "dd/MM/yyyy hh:mm tt")
+        throwsError "The DateTime represented by the string '29/02/2023' is not supported in calendar 'System.Globalization.GregorianCalendar'." (parse "29/02/2023" "dd/MM/yyyy")
+        throwsError "String 'Tuesday, 15 June 2009' was not recognized as a valid DateTime because the day of week was incorrect." (parse "Tuesday, 15 June 2009" "D")
+        throwsError "Input string was not in a correct format." (parse "2009" "x")
+
+    testCase "DateTime.TryParseExact works" <| fun () ->
+        let tryParse (input: string) (format: string) =
+            DateTime.TryParseExact(input, format, CultureInfo.InvariantCulture, DateTimeStyles.None)
+        tryParse "2026-11-28T16-38-54" "yyyy-MM-ddTHH-mm-ss" |> equal (true, DateTime(2026, 11, 28, 16, 38, 54))
+        tryParse "29/02/2024" "dd/MM/yyyy" |> equal (true, DateTime(2024, 2, 29))
+        tryParse "29/02/2023" "dd/MM/yyyy" |> fst |> equal false
+        tryParse "2009-06-15" "yyyy-MM-dd'" |> fst |> equal false
+        DateTime.TryParseExact("2009-06-15", [| "yyyy/MM/dd"; "yyyy-MM-dd" |], CultureInfo.InvariantCulture, DateTimeStyles.None)
+        |> equal (true, DateTime(2009, 6, 15))
+        DateTime.TryParseExact("2009-06-15", [| "yyyy/MM/dd"; "MM-dd" |], CultureInfo.InvariantCulture, DateTimeStyles.None)
+        |> fst
+        |> equal false
+
     testCase "DateTime.Today works" <| fun () ->
         let d = DateTime.Today
         equal 0 d.Hour
