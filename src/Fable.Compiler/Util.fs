@@ -620,7 +620,12 @@ module Imports =
                 pathResolver.GetOrAddDeduplicateTargetDir(
                     importDir,
                     fun currentTargetDirs ->
-                        let relDir = getRelativePath projDir importDir |> trimPath
+                        let relDir =
+                            match getRelativePath projDir importDir |> trimPath with
+                            // An ancestor of the project directory trims to "..", which would put its files
+                            // outside outDir, so they go to a folder named after the ancestor
+                            | ".." -> Path.GetFileName importDir
+                            | relDir -> relDir
 
                         Path.Combine(outDir, relDir)
                         |> Naming.preventConflicts currentTargetDirs.Contains

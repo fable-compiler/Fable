@@ -82,4 +82,31 @@ let tests =
             Fable.CompilerExt.expectedVersionMatchesActual "4.0.0" "3.0.0" |> equal false
             Fable.CompilerExt.expectedVersionMatchesActual "4.0.1" "3.0.0" |> equal false
             Fable.CompilerExt.expectedVersionMatchesActual "4.1.0" "3.0.0" |> equal false
+
+        testCase "getTargetAbsolutePath keeps the files of the project's ancestors inside outDir" <| fun _ ->
+            // Deduplicates target directories like the CLI's resolver
+            let targetDirs = Collections.Generic.Dictionary<string, string>()
+
+            let pathResolver =
+                { new Fable.Compiler.Util.PathResolver with
+                    member _.TryPrecompiledOutPath(_sourceDir, _relativePath) = None
+
+                    member _.GetOrAddDeduplicateTargetDir(importDir, addTargetDir) =
+                        match targetDirs.TryGetValue importDir with
+                        | true, targetDir -> targetDir
+                        | false, _ ->
+                            let targetDir = addTargetDir (set targetDirs.Values)
+                            targetDirs[importDir] <- targetDir
+                            targetDir
+                }
+
+            let target path =
+                Fable.Compiler.Util.Imports.getTargetAbsolutePath pathResolver path "/repo/ui/web" "/out"
+                |> IO.Path.GetFullPath
+
+            target "/repo/ui/web/Host.fs" |> equal "/out/Host.fs"
+            target "/repo/ui/Play.fs" |> equal "/out/ui/Play.fs"
+            target "/repo/ui/shared/Render.fs" |> equal "/out/shared/Render.fs"
+            target "/repo/Root.fs" |> equal "/out/repo/Root.fs"
+            target "/repo/src/Library.fs" |> equal "/out/src/Library.fs"
     ]
