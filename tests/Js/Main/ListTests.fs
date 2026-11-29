@@ -384,6 +384,13 @@ let tests =
         ys.Head + ys.Tail.Head
         |> equal 7
 
+    testCase "List.sortBy projects each element once, in order" <| fun () ->
+        let projected = ResizeArray()
+        [3; 1; 2] |> List.sortBy (fun x -> projected.Add x; -x) |> equal [3; 2; 1]
+        List.ofSeq projected |> equal [3; 1; 2]
+        [4] |> List.sortBy (fun x -> projected.Add x; x) |> equal [4]
+        projected.Count |> equal 3
+
     testCase "List.sortWith works" <| fun () ->
         let xs = [3; 4; 1; 2]
         let ys = xs |> List.sortWith (fun x y -> int(x - y))

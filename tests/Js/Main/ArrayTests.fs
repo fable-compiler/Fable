@@ -1211,6 +1211,13 @@ let tests =
         ys.[0] + ys.[1]
         |> equal 7.
 
+    testCase "Array.sortBy projects each element once, in order" <| fun () ->
+        let projected = ResizeArray()
+        [|3; 1; 2|] |> Array.sortBy (fun x -> projected.Add x; -x) |> equal [|3; 2; 1|]
+        List.ofSeq projected |> equal [3; 1; 2]
+        [|4|] |> Array.sortBy (fun x -> projected.Add x; x) |> equal [|4|]
+        projected.Count |> equal 3
+
     testCase "Array.sortByDescending works" <| fun () ->
         let xs = [|3.; 4.; 1.; 2.|]
         let ys = xs |> Array.sortByDescending (fun x -> -x)
@@ -1234,6 +1241,13 @@ let tests =
         Array.sortInPlaceBy (fun x -> -x) xs
         xs.[0] + xs.[1]
         |> equal 14.
+
+    testCase "Array.sortInPlaceBy projects each element once, in order" <| fun () ->
+        let projected = ResizeArray()
+        let xs = [|3; 1; 2|]
+        Array.sortInPlaceBy (fun x -> projected.Add x; -x) xs
+        xs |> equal [|3; 2; 1|]
+        List.ofSeq projected |> equal [3; 1; 2]
 
     testCase "Array.sortInPlaceWith works" <| fun () ->
         let xs = [|3.; 4.; 1.; 2.; 10.|]

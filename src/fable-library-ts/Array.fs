@@ -787,8 +787,24 @@ let setSlice (target: 'T[]) (lower: int option) (upper: int option) (source: 'T[
     for i = 0 to length do
         target.[i + lower] <- source.[i]
 
+// Like .NET, projects each element once, in order, rather than on every comparison, and leaves fewer
+// than two elements unprojected, so a projection with side effects sorts as it does on .NET
 let sortInPlaceBy (projection: 'a -> 'b) (xs: 'a[]) ([<Inject>] comparer: IComparer<'b>) : unit =
-    sortInPlaceWithImpl (fun x y -> comparer.Compare(projection x, projection y)) xs
+    let len = xs.Length
+
+    if len > 1 then
+        let keys: 'b[] = allocateArray len
+        let order: int[] = allocateArray len
+
+        for i = 0 to len - 1 do
+            keys.[i] <- projection xs.[i]
+            order.[i] <- i
+
+        sortInPlaceWithImpl (fun i j -> comparer.Compare(keys.[i], keys.[j])) order
+        let items = copyImpl xs
+
+        for i = 0 to len - 1 do
+            xs.[i] <- items.[order.[i]]
 
 let sortInPlace (xs: 'T[]) ([<Inject>] comparer: IComparer<'T>) =
     sortInPlaceWithImpl (fun x y -> comparer.Compare(x, y)) xs
@@ -801,7 +817,9 @@ let sort (xs: 'T[]) ([<Inject>] comparer: IComparer<'T>) : 'T[] =
     sortInPlaceWith (fun x y -> comparer.Compare(x, y)) (copyImpl xs)
 
 let sortBy (projection: 'a -> 'b) (xs: 'a[]) ([<Inject>] comparer: IComparer<'b>) : 'a[] =
-    sortInPlaceWith (fun x y -> comparer.Compare(projection x, projection y)) (copyImpl xs)
+    let res = copyImpl xs
+    sortInPlaceBy projection res comparer
+    res
 
 let sortDescending (xs: 'T[]) ([<Inject>] comparer: IComparer<'T>) : 'T[] =
     sortInPlaceWith (fun x y -> comparer.Compare(x, y) * -1) (copyImpl xs)

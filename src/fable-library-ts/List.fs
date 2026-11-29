@@ -709,7 +709,9 @@ let sort (xs: 'T list) ([<Inject>] comparer: System.Collections.Generic.ICompare
     sortWith (fun (x: 'T) (y: 'T) -> comparer.Compare(x, y)) xs
 
 let sortBy (projection: 'T -> 'U) (xs: 'T list) ([<Inject>] comparer: System.Collections.Generic.IComparer<'U>) =
-    sortWith (fun x y -> comparer.Compare(projection x, projection y)) xs
+    let arr = toArray xs
+    ArrayModule.sortInPlaceBy projection arr comparer
+    arr |> ofArray
 
 let sortDescending (xs: 'T list) ([<Inject>] comparer: System.Collections.Generic.IComparer<'T>) =
     sortWith (fun (x: 'T) (y: 'T) -> comparer.Compare(x, y) * -1) xs
