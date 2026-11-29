@@ -216,6 +216,8 @@ jobs:
   # at release time and did not actually gate the publish.
   test-fable-library-py:
     timeout-minutes: 30
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -236,17 +238,24 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/fable-library-py
+          key: python-${{ matrix.python-version }}
+
       - name: Set up uv
         uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
 
+      # Without --no-install-project and --no-sync, uv compiles the extension before maturin does.
       - name: Build extension and run tests
         working-directory: ./src/fable-library-py
         run: |
-          uv sync --frozen
-          uv run --frozen maturin develop --release
-          uv run --frozen pytest tests
+          uv sync --frozen --no-install-project
+          uv run --frozen --no-sync maturin develop --release
+          uv run --frozen --no-sync pytest tests
 
   # Separate build job for Rust (will run in parallel)
   build-rust:
