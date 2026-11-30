@@ -537,4 +537,17 @@ let tests =
         b1 |> matchStringWhenStringNotHello |> equal "hello"
         b2 |> matchStringWhenStringNotHello |> equal "not hello"
 
+    testCase "Struct union patterns inside array patterns work" <| fun () ->
+        let describe (shapes: StructShape array) =
+            match shapes with
+            | [| StructShape.Square side |] -> side
+            | [| StructShape.Circle radius |] -> int radius
+            | [| _; StructShape.Square side |] -> side * 2
+            | _ -> -1
+
+        describe [| StructShape.Square 3 |] |> equal 3
+        describe [| StructShape.Circle 4.0 |] |> equal 4
+        describe [| StructShape.Circle 4.0; StructShape.Square 5 |] |> equal 10
+        describe [||] |> equal -1
+
   ]

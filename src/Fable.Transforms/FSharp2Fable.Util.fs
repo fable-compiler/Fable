@@ -1206,6 +1206,15 @@ module Patterns =
         | _ -> expr
 
     [<return: Struct>]
+    let (|ArrayElementAddress|_|) (expr: FSharpExpr) =
+        match expr with
+        | ILAsm(asmCode, [ elementType ], [ arrayExpr; indexExpr ]) when
+            asmCode.StartsWith("[I_ldelema", StringComparison.Ordinal)
+            ->
+            ValueSome(elementType, arrayExpr, indexExpr)
+        | _ -> ValueNone
+
+    [<return: Struct>]
     let (|TypeDefinition|_|) (NonAbbreviatedType t) =
         if t.HasTypeDefinition then
             ValueSome t.TypeDefinition

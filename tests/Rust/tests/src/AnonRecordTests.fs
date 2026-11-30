@@ -51,3 +51,8 @@ let ``Struct anonymous records structural equality works`` () =
     a = b |> equal true
     a = c |> equal false
     b = c |> equal false
+
+[<Fact>]
+let ``Field reads of an anonymous struct record array element work`` () =
+    let sumFirst (xs: struct {| X: int; Y: int |} array) = xs.[0].X + xs.[0].Y
+    sumFirst [| struct {| X = 1; Y = 2 |} |] |> equal 3

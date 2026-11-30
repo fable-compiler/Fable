@@ -146,3 +146,19 @@ let makeRefFromMutableField (com: ICompiler) ctx r t (value: Expr) =
     | Dart -> Dart.Replacements.makeRefFromMutableField com ctx r t value
     | Beam -> Beam.Replacements.makeRefFromMutableField com ctx r t value
     | _ -> JS.Replacements.makeRefFromMutableField com ctx r t value
+
+let getArrayElement (com: ICompiler) ctx r t (arrayExpr: Expr) (indexExpr: Expr) =
+    let info: ReplaceCallInfo =
+        {
+            CompiledName = "GetArray"
+            OverloadSuffix = ""
+            SignatureArgTypes = [ arrayExpr.Type; indexExpr.Type ]
+            HasSpread = false
+            IsModuleValue = false
+            IsInterface = false
+            DeclaringEntityFullName = "Microsoft.FSharp.Core.LanguagePrimitives.IntrinsicFunctions"
+            GenericArgs = [ t ]
+        }
+
+    tryCall com ctx r t info None [ arrayExpr; indexExpr ]
+    |> Option.defaultWith (fun () -> AST.getExpr r t arrayExpr indexExpr)

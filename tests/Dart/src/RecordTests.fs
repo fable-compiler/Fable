@@ -218,3 +218,7 @@ let tests() =
         let mutable a = struct {| X = 1; Y = 2 |}
         let b = {| a with Y = 99 |}
         (b.X, b.Y) |> equal (1, 99)
+
+    testCase "Field reads of an anonymous struct record array element work" <| fun () ->
+        let sumFirst (xs: struct {| X: int; Y: int |} array) = xs.[0].X + xs.[0].Y
+        sumFirst [| struct {| X = 1; Y = 2 |} |] |> equal 3

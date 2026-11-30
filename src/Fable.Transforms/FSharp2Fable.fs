@@ -21,6 +21,17 @@ let private transformExprList com ctx xs =
 let private transformExprOpt com ctx opt =
     trampolineOptionMap (transformExpr com ctx []) opt
 
+let private transformAddressedValue (com: IFableCompiler) (ctx: Context) (fsExpr: FSharpExpr) =
+    trampoline {
+        match fsExpr with
+        | ArrayElementAddress(elementType, arrayExpr, indexExpr) ->
+            let! arrayExpr = transformExpr com ctx [] arrayExpr
+            let! indexExpr = transformExpr com ctx [] indexExpr
+            let typ = makeType ctx.GenericArgs elementType
+            return Replacements.Api.getArrayElement com ctx (makeRangeFrom fsExpr) typ arrayExpr indexExpr
+        | _ -> return! transformExpr com ctx [] fsExpr
+    }
+
 let private transformBaseConsCall
     com
     ctx
@@ -588,7 +599,7 @@ let private transformUnionCaseTest
     (unionCase: FSharpUnionCase)
     =
     trampoline {
-        let! unionExpr = transformExpr com ctx [] unionExpr
+        let! unionExpr = transformAddressedValue com ctx unionExpr
         let unionPattern = getUnionPattern fsType unionCase
 
         match unionPattern with
@@ -1156,6 +1167,11 @@ let private transformExpr (com: IFableCompiler) (ctx: Context) appliedGenArgs fs
                     "This explicit constructor uses a self identifier (`new() as x`), which Fable only supports on JavaScript, TypeScript and Python, in a class with no base class and without [<AttachMembers>]."
                     |> addErrorAndReturnNull com ctx.InlinePath r
 
+        | ArrayElementAddress _ ->
+            return
+                "Taking the address of an array element is not supported"
+                |> addErrorAndReturnNull com ctx.InlinePath (makeRangeFrom fsExpr)
+
         | FSharpExprPatterns.Value var ->
             let r = makeRangeFrom fsExpr
 
@@ -1619,7 +1635,7 @@ let private transformExpr (com: IFableCompiler) (ctx: Context) appliedGenArgs fs
                 | IgnoreAddressOf inner when com.Options.Language <> Rust -> inner
                 | _ -> callee
 
-            let! transformedCallee = transformExpr com ctx [] callee
+            let! transformedCallee = transformAddressedValue com ctx callee
             let callee = derefByRefCallee com ctx r callee calleeType transformedCallee
 
             let fieldName = calleeType.AnonRecordTypeDetails.SortedFieldNames[fieldIndex]
@@ -1679,7 +1695,7 @@ let private transformExpr (com: IFableCompiler) (ctx: Context) appliedGenArgs fs
             match tupleElemValue with
             | Some(Fable.IdentExpr id as e) when not id.IsMutable -> return e
             | _ ->
-                let! tupleExpr = transformExpr com ctx [] tupleExpr
+                let! tupleExpr = transformAddressedValue com ctx tupleExpr
                 //            let typ = makeType ctx.GenericArgs fsExpr.Type // Doesn't always work
                 let typ =
                     Seq.item tupleElemIndex tupleType.GenericArguments |> makeType ctx.GenericArgs
@@ -1690,7 +1706,7 @@ let private transformExpr (com: IFableCompiler) (ctx: Context) appliedGenArgs fs
             let r = makeRangeFrom fsExpr
             // let fieldType = makeType ctx.GenericArgs fsExpr.Type // Doesn't always work
             let fieldType = resolveFieldType ctx unionType field.FieldType
-            let! unionExpr = transformExpr com ctx [] unionExpr
+            let! unionExpr = transformAddressedValue com ctx unionExpr
 
             match getUnionPattern unionType unionCase with
             | ErasedUnionCase ->
