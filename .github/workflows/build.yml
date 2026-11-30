@@ -157,6 +157,9 @@ jobs:
     runs-on: ${{ matrix.platform }}
     env:
       UV_LINK_MODE: copy
+      # Faster build than the Cargo.toml release profile (fat LTO); published packages stay optimized
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
     steps:
       - uses: actions/checkout@v7.0.1
