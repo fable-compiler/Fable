@@ -336,16 +336,12 @@ jobs:
   analyzers:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-
-    strategy:
-      matrix:
-        project:
-          [
-            "src/Fable.AST/Fable.AST.fsproj",
-            "src/Fable.Transforms/Rust/AST/Rust.AST.fsproj",
-            "src/Fable.Transforms/Fable.Transforms.fsproj",
-            "src/Fable.Compiler/Fable.Compiler.fsproj",
-          ]
+    env:
+      ANALYZED_PROJECTS: >-
+        src/Fable.AST/Fable.AST.fsproj
+        src/Fable.Transforms/Rust/AST/Rust.AST.fsproj
+        src/Fable.Transforms/Fable.Transforms.fsproj
+        src/Fable.Compiler/Fable.Compiler.fsproj
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -359,12 +355,40 @@ jobs:
       - name: Build solution
         run: dotnet build -c Release Fable.sln
 
-      - name: Run analyzers for ${{ matrix.project }}
-        run: dotnet msbuild /t:AnalyzeFSharpProject ${{ matrix.project }}
-        continue-on-error: true
+      - name: Run analyzers
+        run: |
+          for p in $ANALYZED_PROJECTS; do
+            dotnet msbuild /t:AnalyzeFSharpProject "$p" || echo "::warning::Analyzers failed for $p"
+          done
 
-      - name: Upload SARIF files
+      # `matrix` must match the former matrix jobs: code scanning keys each analysis on it, so a change opens the existing alerts again
+      - name: Upload SARIF file for src/Fable.AST/Fable.AST.fsproj
         uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: src/reports
-          category: ${{ matrix.project }}
+          sarif_file: src/reports/Fable.AST-netstandard2.0.sarif
+          category: src/Fable.AST/Fable.AST.fsproj
+          matrix: '{"project":"src/Fable.AST/Fable.AST.fsproj"}'
+
+      - name: Upload SARIF file for src/Fable.Transforms/Rust/AST/Rust.AST.fsproj
+        if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: src/reports/Rust.AST-netstandard2.0.sarif
+          category: src/Fable.Transforms/Rust/AST/Rust.AST.fsproj
+          matrix: '{"project":"src/Fable.Transforms/Rust/AST/Rust.AST.fsproj"}'
+
+      - name: Upload SARIF file for src/Fable.Transforms/Fable.Transforms.fsproj
+        if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: src/reports/Fable.Transforms-netstandard2.0.sarif
+          category: src/Fable.Transforms/Fable.Transforms.fsproj
+          matrix: '{"project":"src/Fable.Transforms/Fable.Transforms.fsproj"}'
+
+      - name: Upload SARIF file for src/Fable.Compiler/Fable.Compiler.fsproj
+        if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: src/reports/Fable.Compiler-net10.0.sarif
+          category: src/Fable.Compiler/Fable.Compiler.fsproj
+          matrix: '{"project":"src/Fable.Compiler/Fable.Compiler.fsproj"}'
