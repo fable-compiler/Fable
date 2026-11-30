@@ -54,7 +54,7 @@ let private buildWorker (minify: bool) =
     Shell.copyRecursive (Path.Resolve("temp", "fable-library-js")) fableLibraryDist true
     |> ignore
 
-let build (minify: bool) =
+let compile () =
 
     let fableArgs =
         CmdLine.concat
@@ -74,10 +74,12 @@ let build (minify: bool) =
 
     // Clean destination folders and ensure they exist
     Directory.clean buildDir
-    Directory.clean distDir
 
     // Build standalone bundle
     Command.Fable(fableArgs, workingDirectory = projectDir)
+
+let bundle (minify: bool) =
+    Directory.clean distDir
 
     // Compile project as a library using Vite
     Command.Run(
@@ -105,6 +107,10 @@ let build (minify: bool) =
         |> CmdLine.toString,
         workingDirectory = projectDir
     )
+
+let build (minify: bool) =
+    compile ()
+    bundle minify
 
 let handle (args: string list) =
     let minify = args |> List.contains "--no-minify" |> not

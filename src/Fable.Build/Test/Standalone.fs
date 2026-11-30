@@ -13,12 +13,10 @@ let private mainTestProject =
 
 let private testArgs = "--test-reporter spec --test-timeout 20000 --test Main.js"
 
-let handleStandaloneFast () =
-    let fableCompilerJsDir = Path.Resolve("src", "fable-compiler-js", "src")
-    let fableCompilerJsEntry = Path.Combine(fableCompilerJsDir, "app.fs.js")
-    let standaloneBuildDest = Path.Resolve("temp", "tests", "Standalone")
+let private fableCompilerJsDir = Path.Resolve("src", "fable-compiler-js", "src")
 
-    Command.Fable(CmdLine.appendRaw "--noCache", workingDirectory = Path.Resolve("src", "fable-standalone", "src"))
+let private compileStandalone () =
+    Build.Standalone.compile ()
 
     Command.Fable(
         CmdLine.appendPrefix "--exclude" "Fable.Core"
@@ -26,6 +24,10 @@ let handleStandaloneFast () =
         >> CmdLine.appendRaw "--noCache",
         workingDirectory = fableCompilerJsDir
     )
+
+let private runMainTests () =
+    let fableCompilerJsEntry = Path.Combine(fableCompilerJsDir, "app.fs.js")
+    let standaloneBuildDest = Path.Resolve("temp", "tests", "Standalone")
 
     // Make sure the projects are restored
     // Otherwise, on a first VM run dependencies can be missing
@@ -43,12 +45,23 @@ let handleStandaloneFast () =
 
     Command.Run("node", testArgs, workingDirectory = standaloneBuildDest)
 
-/// The worker is only reachable through the bundles in dist, so they have to be built first
-let private handleWorker (args: string list) =
-    Build.Standalone.handle args
-    Command.Run("node", "test/worker/run.mjs", workingDirectory = Workspace.ProjectDir.fable_standalone)
+let handleStandaloneFast () =
+    compileStandalone ()
+    runMainTests ()
 
 let handle (args: string list) =
+    let minify = args |> List.contains "--no-minify" |> not
+
+    Command.Run("npm", "install", workingDirectory = Workspace.ProjectDir.fable_standalone)
+
     BuildFableLibraryJavaScript().Run()
-    handleStandaloneFast ()
-    handleWorker args
+    compileStandalone ()
+
+    [ async { runMainTests () }; async { Build.Standalone.bundle minify } ]
+    |> Async.Parallel
+    |> Async.RunSynchronously
+    |> ignore
+
+    // The worker is only reachable through the bundles in dist, so they have to be built first
+    WorkerJs.handle args
+    Command.Run("node", "test/worker/run.mjs", workingDirectory = Workspace.ProjectDir.fable_standalone)
