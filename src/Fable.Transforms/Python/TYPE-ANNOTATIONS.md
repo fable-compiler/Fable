@@ -236,12 +236,12 @@ Protocol methods use uncurried types to match runtime behavior. A method paramet
 ### Running Pyright
 
 ```bash
-# Test rebuilding everything (fable-library + fable.library.core + tests)
+# Test rebuilding everything (fable-library + fable-library-core + tests)
 ./build.sh test python --force-fable-library
 # Test rebuilding, but skipping fable-library rebuild (thanks to incremental build)
 ./build.sh test python
-# Test rebuilding tests and fable-library but skipping fable-library-core rebuild
-./build.sh test python --skip-fable-library-core
+# Also rebuild the Rust dependencies of fable-library-core
+rm -rf .build-cache/fable-library-core && ./build.sh test python
 ```
 
 ```bash

@@ -22,7 +22,7 @@ The build system is implemented in F# at `src/Fable.Build/`. All commands go thr
 ./build.sh test javascript --force-fable-library  # Force fable-library rebuild (needed if you modified Fable compiler to fix the generation of `src/fable-library-*/**/*.fs` files)
 
 # Python-specific options
-./build.sh test python --skip-fable-library-core  # Skip slow Rust extension + .pyi rebuild (Python only)
+./build.sh test python --skip-fable-library-core  # Skip the Rust extension build in the fable-library stage; the test stage still installs it (Python only)
 ./build.sh test python --type-check               # Run Pyright type checking on Python output
 
 # Quick iteration (test on a minimal project)
@@ -30,6 +30,8 @@ The build system is implemented in F# at `src/Fable.Build/`. All commands go thr
 ```
 
 In most cases, you should not need to use `--force-fable-library`. Only use it if you modified compiler code that affects how F# files used in `src/fable-library-*/` are generated (e.g., changes to `FSharp2Fable.fs` that affect how F# AST is transformed into Fable AST for library files).
+
+For Python, the Rust extension `fable-library-core` is compiled into `.build-cache/fable-library-core` and Cargo recompiles only what changed. `--force-fable-library` recompiles the extension but keeps its compiled dependencies. To rebuild the dependencies too, delete that directory, then run `./build.sh test python` or `./build.sh quicktest python`.
 
 When running Python tooling directly with `uv` (e.g. `pytest`, `pyright`, `maturin`, ad-hoc scripts) instead of through `build.sh`, always pass `--frozen` (e.g. `uv run --frozen pytest`). Plain `uv run` silently resolves and rewrites `uv.lock` as a side effect of just running a command. If a command fails because the lock is out of date, stop and ask rather than letting `uv` update it.
 
