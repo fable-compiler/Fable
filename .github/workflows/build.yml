@@ -33,6 +33,11 @@ jobs:
       - name: Check F# code
         run: dotnet fantomas . --check --verbosity d
 
+      # Verify that Fable.sln can be restored
+      # See: https://github.com/fable-compiler/Fable/issues/3687
+      - name: Restore project
+        run: dotnet restore Fable.sln
+
       - name: Set up Python 3.13
         uses: actions/setup-python@v7
         with:
@@ -49,21 +54,14 @@ jobs:
       - name: Check Python formatting
         run: uv run --frozen ruff format --check src/fable-library-py
 
-  # Verify that Fable.sln can be restored
-  # See: https://github.com/fable-compiler/Fable/issues/3687
-  restore-project:
-    name: Check that solution can be restored
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
 
-    steps:
-      - uses: actions/checkout@v7.0.1
-
-      - name: Setup .NET
-        uses: ./.github/actions/setup-dotnet
-
-      - name: Restore project
-        run: dotnet restore Fable.sln
+      - name: Check Rust formatting
+        working-directory: ./src/fable-library-py
+        run: cargo fmt --check
 
   # Separate build job for JavaScript
   build-javascript:
@@ -240,25 +238,6 @@ jobs:
           uv sync --frozen
           uv run --frozen maturin develop --release
           uv run --frozen pytest tests
-
-  # Formatting gate for the fable-library-py Rust extension. Deliberately a
-  # separate job rather than a step in test-fable-library-py, so it runs once
-  # instead of once per cell of that job's 3x3 platform/Python matrix.
-  lint-fable-library-py:
-    timeout-minutes: 10
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v7.0.1
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-
-      - name: Check formatting
-        working-directory: ./src/fable-library-py
-        run: cargo fmt --check
 
   # Separate build job for Rust (will run in parallel)
   build-rust:
