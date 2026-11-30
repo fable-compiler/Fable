@@ -25,7 +25,7 @@ let getFableLibDir () : string =
 let getVersion () : string = ".next"
 
 let initFable () : Fable.Standalone.IFableManager =
-    import "init" "../../fable-standalone/src/Main.fs.js"
+    import "init" "../../fable-standalone/temp/Main.js"
 #else
 let getMetadataDir () : string =
     import "getAssembliesDir" "@fable-org/fable-metadata"
