@@ -41,7 +41,6 @@ jobs:
       - name: Install uv
         run: |
           pipx install uv
-          pipx install maturin
 
       - name: Build Python (compile only)
         run: ./build.sh test python --compile-only

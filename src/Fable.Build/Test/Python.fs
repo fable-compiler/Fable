@@ -8,7 +8,6 @@ open SimpleExec
 
 let private buildDir = Path.Resolve("temp", "tests", "Python")
 let private sourceDir = Path.Resolve("tests", "Python")
-let private fableLibraryBuildDir = Path.Resolve("temp", "fable-library-py")
 
 let handle (args: string list) =
     let forceFableLibrary = args |> List.contains "--force-fable-library"
@@ -19,7 +18,7 @@ let handle (args: string list) =
     let runTyping = args |> List.contains "--type-check"
     let runFormat = args |> List.contains "--format"
 
-    BuildFableLibraryPython(skipCore = skipFableLibraryCore).Run(forceFableLibrary)
+    BuildFableLibraryPython(skipCore = (skipFableLibraryCore || forceFableLibrary)).Run(forceFableLibrary)
 
     Directory.clean buildDir
 
@@ -29,9 +28,8 @@ let handle (args: string list) =
 
     Command.Run("uv", "sync")
 
-    // Install local fable-library as editable package for testing
-    // This ensures tests use the locally built version, not PyPI
-    Command.Run("uv", $"pip install -e {fableLibraryBuildDir}")
+    // uv sync removes packages missing from uv.lock, including fable-library
+    BuildFableLibraryPython.InstallInRootVenv(forceCore = forceFableLibrary)
 
     let fableArgs =
         CmdLine.concat

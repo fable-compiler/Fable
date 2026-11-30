@@ -177,9 +177,6 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install maturin
-        run: uv tool install maturin
-
       - name: Fable Library - Python (linux)
         if: matrix.platform == 'ubuntu-latest'
         run: ./build.sh fable-library --python

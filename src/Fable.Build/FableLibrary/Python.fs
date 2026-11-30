@@ -5,7 +5,7 @@ open Fake.IO
 open Build.Utils
 open SimpleExec
 
-type BuildFableLibraryPython(?skipCore: bool, ?postFableBuildStage: unit -> unit) =
+type BuildFableLibraryPython(?skipCore: bool) =
     inherit
         BuildFableLibrary(
             language = "python",
@@ -21,12 +21,53 @@ type BuildFableLibraryPython(?skipCore: bool, ?postFableBuildStage: unit -> unit
                     Path.Combine("src", "fable-library-py", "**", "*.fs")
                     // Rust extension sources, so edits to them trigger a maturin rebuild
                     Path.Combine("src", "fable-library-py", "**", "*.rs")
+                    Path.Combine("src", "fable-library-py", "Cargo.toml")
+                    Path.Combine("src", "fable-library-py", "Cargo.lock")
+                    Path.Combine("src", "fable-library-py", "pyproject.toml")
+                    Path.Combine("src", "fable-library-py", "uv.lock")
                     Path.Combine("src", "fable-library-ts", "**", "*.fs")
                 ]
         )
 
     let skipCore = defaultArg skipCore false
-    let postFableBuildStage = defaultArg postFableBuildStage ignore
+
+    static member InstallInRootVenv(?forceCore: bool) =
+        let crateDir = Path.Combine("temp", "fable-library-py")
+        let manifest = Path.Combine(crateDir, "Cargo.toml")
+        let targetDir = Path.Combine(".build-cache", "fable-library-core")
+
+        let rustInputs =
+            [
+                manifest
+                Path.Combine(crateDir, "Cargo.lock")
+                yield! Directory.GetFiles(Path.Combine(crateDir, "src"), "*.rs", SearchOption.AllDirectories)
+            ]
+
+        // Without --group, maturin installs the `dev` group of fable-library-py
+        let develop () =
+            Command.Run(
+                "uv",
+                $"run maturin develop --release -m {manifest} --target-dir {targetDir} --group pyproject.toml:dev"
+            )
+
+        let mutable developed = false
+
+        // Cargo compares mtimes, and the copy stage keeps the mtime of the source files
+        IncrementalBuild.run
+            "fable-library-core-sources"
+            (defaultArg forceCore false)
+            rustInputs
+            [ targetDir ]
+            (fun () ->
+                for file in rustInputs do
+                    File.SetLastWriteTimeUtc(file, System.DateTime.UtcNow)
+
+                develop ()
+                developed <- true
+            )
+
+        if not developed then
+            develop ()
 
     override this.CopyStage() =
         // Copy all Python/F# files to the build directory
@@ -50,13 +91,10 @@ type BuildFableLibraryPython(?skipCore: bool, ?postFableBuildStage: unit -> unit
         |> Shell.copyFiles (Path.Combine(this.BuildDir, "src"))
 
     override this.PostFableBuildStage() =
-        // Install the python dependencies at the root of the project
-        Command.Run("uv", "sync", this.BuildDir) // Maturin needs a local virtual environment
-
         if skipCore then
             printfn "Skipping fable-library-core (Rust) build"
         else
-            Command.Run("uv", "run maturin develop --release", this.BuildDir)
+            BuildFableLibraryPython.InstallInRootVenv()
 
         // Fix issues with Fable .fsproj not supporting links, so we need to copy the
         // files ourself to the output directory
@@ -71,6 +109,3 @@ type BuildFableLibraryPython(?skipCore: bool, ?postFableBuildStage: unit -> unit
         Command.Run("uv", $"run ruff check --select I,F401 --fix {this.BuildDir}")
         // Run Ruff formatter on all generated files
         Command.Run("uv", $"run ruff format {this.BuildDir}")
-
-        // Run the post fable buil stage if provided (used for quicktest to install the library in editable mode)
-        postFableBuildStage ()
