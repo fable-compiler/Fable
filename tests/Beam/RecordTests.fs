@@ -398,3 +398,8 @@ let ``test copy-and-update of a let mutable anonymous struct record keeps the un
 let ``test field reads through a byref to an anonymous struct record work`` () =
     let mutable a = struct {| AnX = 1; AnY = 2 |}
     sumAnonymousStructRecordByRef &a |> equal 3
+
+[<Fact>]
+let ``test Field reads of an anonymous struct record array element work`` () =
+    let sumFirst (xs: struct {| X: int; Y: int |} array) = xs.[0].X + xs.[0].Y
+    sumFirst [| struct {| X = 1; Y = 2 |} |] |> equal 3

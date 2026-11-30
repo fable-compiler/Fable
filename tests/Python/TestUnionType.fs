@@ -527,3 +527,17 @@ let ``test Match with condition works`` () =
     let b2 = DeepWrappedB "not"
     b1 |> matchStringWhenStringNotHello |> equal "hello"
     b2 |> matchStringWhenStringNotHello |> equal "not hello"
+
+[<Fact>]
+let ``test Struct union patterns inside array patterns work`` () =
+    let describe (shapes: StructShape array) =
+        match shapes with
+        | [| StructShape.Square side |] -> side
+        | [| StructShape.Circle radius |] -> int radius
+        | [| _; StructShape.Square side |] -> side * 2
+        | _ -> -1
+
+    describe [| StructShape.Square 3 |] |> equal 3
+    describe [| StructShape.Circle 4.0 |] |> equal 4
+    describe [| StructShape.Circle 4.0; StructShape.Square 5 |] |> equal 10
+    describe [||] |> equal -1

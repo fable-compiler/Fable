@@ -473,6 +473,20 @@ let ``Struct unions without fields work`` () =
     square.Area |> equal (4.0 * radius * radius)
 
 [<Fact>]
+let ``Struct union patterns inside array patterns work`` () =
+    let describe (shapes: StructShape array) =
+        match shapes with
+        | [| StructShape.Square side |] -> side
+        | [| StructShape.Circle radius |] -> if radius > 3.0 then 4 else 0
+        | [| _; StructShape.Square side |] -> side * 2
+        | _ -> -1
+
+    describe [| StructShape.Square 3 |] |> equal 3
+    describe [| StructShape.Circle 4.0 |] |> equal 4
+    describe [| StructShape.Circle 4.0; StructShape.Square 5 |] |> equal 10
+    describe [||] |> equal -1
+
+[<Fact>]
 let ``Nested union match keeps case-specific field access`` () =
     nestedUnionCaseAccess (NestedA 7) |> equal 0
     nestedUnionCaseAccess (NestedB 11) |> equal -1

@@ -136,3 +136,15 @@ let ``test Struct tuple patterns inside array patterns work`` () =
     firstOfOnly [| struct (4, "a") |] |> equal 4
     firstOfOnly [| struct (4, "abc"); struct (5, "d") |] |> equal 8
     firstOfOnly [||] |> equal -1
+
+[<Fact>]
+let ``test Struct tuple patterns with a guard inside array patterns work`` () =
+    let sumIfOrdered (pairs: struct (int * int) array) =
+        match pairs with
+        | [| struct (a, b) |] when a < b -> a + b
+        | [| struct (a, _) |] -> a
+        | _ -> -1
+
+    sumIfOrdered [| struct (1, 2) |] |> equal 3
+    sumIfOrdered [| struct (5, 2) |] |> equal 5
+    sumIfOrdered [||] |> equal -1

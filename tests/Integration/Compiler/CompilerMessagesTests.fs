@@ -1140,4 +1140,15 @@ bigint.TryParse("1", NumberStyles.AllowBinarySpecifier, CultureInfo.InvariantCul
       compile source
       |> Assert.Code.noWarning "FABLE0103"
       |> ignore
+
+    testCase "Taking the address of an array element results in error" <| fun _ ->
+      let source =
+        """
+let incr (x: byref<int>) = x <- x + 1
+let xs = [| 1 |]
+incr &xs.[0]
+"""
+      compile source
+      |> Assert.Exists.errorWith "Taking the address of an array element is not supported"
+      |> ignore
   ]
