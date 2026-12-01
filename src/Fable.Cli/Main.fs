@@ -416,23 +416,35 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
     /// suppress nothing). Only valid once every file has been compiled, since a directive in one
     /// file can be what suppresses a warning raised while compiling another.
     member _.DirectiveDiagnostics(files: string seq) =
-        warningSuppression.Value.GetDiagnostics(files)
-        |> List.map (fun (file, d) ->
-            let pos: Position =
-                {
-                    line = d.Line
-                    column = 0
-                }
+        files
+        |> Seq.collect (fun file ->
+            try
+                warningSuppression.Value.GetDiagnostics([ file ])
+                |> List.map (fun (file, d) ->
+                    let pos: Position =
+                        {
+                            line = d.Line
+                            column = 0
+                        }
 
-            LogEntry.Make(
-                Severity.Warning,
-                d.Message,
-                fileName = file,
-                range = SourceLocation.Create(pos, pos, file),
-                code = d.Code
-            )
+                    LogEntry.Make(
+                        Severity.Warning,
+                        d.Message,
+                        fileName = file,
+                        range = SourceLocation.Create(pos, pos, file),
+                        code = d.Code
+                    )
+                )
+            with (:? IO.IOException | :? UnauthorizedAccessException) as ex ->
+                [
+                    LogEntry.Make(
+                        Severity.Warning,
+                        $"Could not check the fable-disable directives of this file: {ex.Message}",
+                        fileName = file
+                    )
+                ]
         )
-        |> Array.ofList
+        |> Array.ofSeq
 
     member _.MapSourceFiles(f) =
         ProjectCracked(cliArgs, crackerResponse, Array.map f sourceFiles)
@@ -490,6 +502,36 @@ type FableCompileResult =
             Exception: exn
         |}
      >
+
+exception SourceFileReadError of file: string * error: exn
+
+let private tagSourceReadErrors (sourceReader: string -> int * Lazy<string>) (file: string) =
+    let tag (read: unit -> 'T) =
+        try
+            read ()
+        with
+        | :? IO.IOException
+        | :? UnauthorizedAccessException as ex -> raise (SourceFileReadError(file, ex))
+
+    let hash, source = tag (fun () -> sourceReader file)
+    hash, lazy (tag (fun () -> source.Value))
+
+let private (|SourceReadFailure|_|) (ex: exn) =
+    let pick (ex: exn) =
+        match ex with
+        | SourceFileReadError(file, error) -> Some(file, error)
+        | _ -> None
+
+    match ex with
+    // FCS can parse the files with Array.Parallel.map, which wraps the errors
+    | :? AggregateException as ex ->
+        let errors = ex.Flatten().InnerExceptions |> Seq.map pick |> Seq.toList
+
+        if List.forall Option.isSome errors then
+            List.tryHead errors |> Option.flatten
+        else
+            None
+    | ex -> pick ex
 
 type ReplyChannel = AsyncReplyChannel<Result< (* fsharpLogs *) LogEntry[] * FableCompileResult list, exn>>
 
@@ -596,6 +638,12 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                     (fun () ->
                         let filePaths, sourceReader = Fable.Compiler.File.MakeSourceReader sourceFiles
 
+                        let sourceReader =
+                            if projCracked.CliArgs.IsWatch then
+                                tagSourceReadErrors sourceReader
+                            else
+                                sourceReader
+
                         let filePaths, sourceReader = CodeServices.checkerFileNames filePaths sourceReader
 
                         checker.ParseAndCheckProject(
@@ -668,7 +716,12 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
             let rec loop state =
                 async {
                     match! agent.Receive() with
-                    | UnexpectedError er -> state.ReplyChannel |> Option.iter (fun ch -> Error er |> ch.Reply)
+                    | UnexpectedError er ->
+                        state.ReplyChannel |> Option.iter (fun ch -> Error er |> ch.Reply)
+
+                        match er with
+                        | SourceReadFailure _ -> return! loop state
+                        | _ -> ()
 
                     | GetFableProject channel ->
                         channel.Reply(state.FableProj)
@@ -919,6 +972,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                         Log.always $"{Log.newLine}Fable compilation finished in %i{ms}ms{Log.newLine}"
 
                         results
+                    | Error(SourceReadFailure(file, ex)) -> raise (SourceFileReadError(file, ex))
                     | Error e -> e.Message + Log.newLine + e.StackTrace |> Fable.FableError |> raise
         }
 
@@ -1593,6 +1647,7 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     ErrorLogs = [||]
                     OtherLogs = [||]
                     ExitCode = exitCode
+                    SourceReadFailed = false
                 |}
         else
             // Optimization for watch mode, if files haven't changed run the process as with --runFast
@@ -1649,15 +1704,27 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
 
             setUnfinishedCompilation projCracked true
 
-            let! fsharpLogs, fableResults =
-                fableCompiler.StartCompilation(
-                    projCracked.SourceFiles, // Make sure to pass the up-to-date source files (with cleared hashes for changed files)
-                    filesToCompile,
-                    state.GetPathResolver(?precompiledInfo = projCracked.PrecompiledInfo),
-                    state.SilentCompilation,
-                    (fun f -> state.TriggeredByDependency(f, changes)),
-                    getSignatureDependents
-                )
+            let! sourceReadFailed, (fsharpLogs, fableResults) =
+                async {
+                    try
+                        let! results =
+                            fableCompiler.StartCompilation(
+                                projCracked.SourceFiles, // Make sure to pass the up-to-date source files (with cleared hashes for changed files)
+                                filesToCompile,
+                                state.GetPathResolver(?precompiledInfo = projCracked.PrecompiledInfo),
+                                state.SilentCompilation,
+                                (fun f -> state.TriggeredByDependency(f, changes)),
+                                getSignatureDependents
+                            )
+
+                        return false, results
+                    with SourceFileReadError(file, ex) ->
+                        if Option.isSome state.Watcher then
+                            let msg = $"Fable will try again to read this file: {ex.Message}"
+                            return true, ([| LogEntry.MakeError(msg, fileName = file) |], [])
+                        else
+                            return ex.Message + Log.newLine + ex.StackTrace |> Fable.FableError |> raise
+                }
 
             let logs, watchDependencies, signatureDependencies =
                 ((fsharpLogs, state.WatchDependencies, state.SignatureDependencies), fableResults)
@@ -1683,7 +1750,11 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
             // Every file is compiled by now, so a directive that still hasn't suppressed anything
             // really is unused - checking earlier would flag directives that only ever fire for a
             // warning raised while some later file was being compiled.
-            let logs = Array.append logs (projCracked.DirectiveDiagnostics filesToCompile)
+            let logs =
+                if sourceReadFailed then
+                    logs
+                else
+                    Array.append logs (projCracked.DirectiveDiagnostics filesToCompile)
 
             let state =
                 { state with
@@ -1835,7 +1906,9 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                 { state with
                     ProjectCrackedAndFableCompiler = Some(projCracked, fableCompiler)
                     PendingFiles =
-                        if state.PendingFiles.Length = 0 then
+                        if sourceReadFailed then
+                            Set.toArray filesToCompile
+                        elif state.PendingFiles.Length = 0 then
                             errorLogs |> Array.choose (fun l -> l.FileName) |> Array.distinct
                         else
                             state.PendingFiles
@@ -1847,10 +1920,15 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     ErrorLogs = errorLogs
                     OtherLogs = otherLogs
                     ExitCode = exitCode
+                    SourceReadFailed = sourceReadFailed
                 |}
     }
 
-type FileWatcherMsg = | Changes of timeStamp: DateTime * changes: ISet<string>
+type FileWatcherMsg =
+    | Changes of timeStamp: DateTime * changes: ISet<string>
+    | RetryUnreadFiles of cycle: int
+
+let private unreadFilesRetryDelayMs = 500
 
 let startCompilationAsync state =
     async {
@@ -1869,32 +1947,49 @@ let startCompilationAsync state =
                 | Some watcher ->
                     let agent =
                         MailboxProcessor<FileWatcherMsg>.Start(fun agent ->
-                            let rec loop state =
+                            let rec loop (state: State) (cycle: int) =
                                 async {
-                                    match! agent.Receive() with
-                                    | Changes(timestamp, changes) ->
-                                        match state.Watcher with
+                                    let! msg = agent.Receive()
+
+                                    let changes =
+                                        match msg, state.Watcher with
                                         // Discard changes that may have happened before we restarted the watcher
-                                        | Some w when w.StartedAt < timestamp ->
-                                            // TODO: Get all messages until QueueLength is 0 before starting the compilation cycle?
-                                            if changes.Count > 0 then
-                                                Log.verbose (
-                                                    lazy
-                                                        $"""Changes:{Log.newLine}    {changes |> String.concat $"{Log.newLine}    "}"""
-                                                )
+                                        | Changes(timestamp, changes), Some w when w.StartedAt < timestamp ->
+                                            Some changes
+                                        | RetryUnreadFiles failedCycle, Some _ when failedCycle = cycle ->
+                                            Some(HashSet() :> ISet<_>)
+                                        | _ -> None
 
-                                            let! compilationResult = compilationCycle state changes
+                                    match changes, state.Watcher with
+                                    | Some changes, Some w ->
+                                        // TODO: Get all messages until QueueLength is 0 before starting the compilation cycle?
+                                        if changes.Count > 0 then
+                                            Log.verbose (
+                                                lazy
+                                                    $"""Changes:{Log.newLine}    {changes |> String.concat $"{Log.newLine}    "}"""
+                                            )
 
-                                            Log.always $"Watching {File.relPathToCurDir w.Watcher.BasePath}"
+                                        let! compilationResult = compilationCycle state changes
 
-                                            return! loop compilationResult.State
-                                        | _ -> return! loop state
+                                        Log.always $"Watching {File.relPathToCurDir w.Watcher.BasePath}"
+
+                                        let cycle = cycle + 1
+
+                                        if compilationResult.SourceReadFailed then
+                                            async {
+                                                do! Async.Sleep unreadFilesRetryDelayMs
+                                                agent.Post(RetryUnreadFiles cycle)
+                                            }
+                                            |> Async.Start
+
+                                        return! loop compilationResult.State cycle
+                                    | _ -> return! loop state cycle
                                 }
 
                             let onChange changes =
                                 Changes(DateTime.UtcNow, changes) |> agent.Post
 
-                            loop { state with Watcher = Some { watcher with OnChange = onChange } }
+                            loop { state with Watcher = Some { watcher with OnChange = onChange } } 0
                         )
 
                     // The watcher will remain active so we don't really need the reply channel, but leave loop on fatal errors
