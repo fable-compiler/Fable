@@ -1,4 +1,4 @@
-import { Exception, IComparable, IEquatable, IHashable, combineHashCode, combineHashCodes, compare, compareArrays, equalArrays, equals, sameConstructor, numberHash, structuralHash } from "./Util.ts";
+import { Exception, IComparable, IEquatable, IHashable, combineHashCode, combineHashCodes, compare, compareArrays, equalArrays, equals, numberHash, structuralHash } from "./Util.ts";
 
 // This type is only used internally for .ts files in the library
 // F# Result type is in Choice.fs
@@ -92,7 +92,7 @@ export abstract class Union<Tag extends number, Name extends string> implements 
   public Equals(other: Union<Tag, Name>) {
     if (this === other) {
       return true;
-    } else if (!sameConstructor(this, other)) {
+    } else if (this.constructor !== other.constructor) {
       return false;
     } else if (this.tag === other.tag) {
       return equalArrays(this.fields, other.fields);
@@ -104,7 +104,7 @@ export abstract class Union<Tag extends number, Name extends string> implements 
   public CompareTo(other: Union<Tag, Name>) {
     if (this === other) {
       return 0;
-    } else if (!sameConstructor(this, other)) {
+    } else if (this.constructor !== other.constructor) {
       return -1;
     } else if (this.tag === other.tag) {
       return compareArrays(this.fields, other.fields);
@@ -148,15 +148,21 @@ function recordGetHashCode<T>(self: T) {
   return hash;
 }
 
+const hasOwn = Object.prototype.hasOwnProperty;
+
 function recordEquals<T>(self: T, other: T) {
   if (self === other) {
     return true;
-  } else if (!sameConstructor(self, other)) {
+  } else if ((self as any).constructor !== (other as any).constructor) {
     return false;
   } else {
-    const thisNames = Object.keys(self as any);
-    for (let i = 0; i < thisNames.length; i++) {
-      if (!equals((self as any)[thisNames[i]], (other as any)[thisNames[i]])) {
+    for (const k in self) {
+      if (!hasOwn.call(self, k)) {
+        continue;
+      }
+      const a = (self as any)[k];
+      const b = (other as any)[k];
+      if (a !== b && !equals(a, b)) {
         return false;
       }
     }
@@ -167,14 +173,20 @@ function recordEquals<T>(self: T, other: T) {
 function recordCompareTo<T>(self: T, other: T) {
   if (self === other) {
     return 0;
-  } else if (!sameConstructor(self, other)) {
+  } else if ((self as any).constructor !== (other as any).constructor) {
     return -1;
   } else {
-    const thisNames = Object.keys(self as any);
-    for (let i = 0; i < thisNames.length; i++) {
-      const result = compare((self as any)[thisNames[i]], (other as any)[thisNames[i]]);
-      if (result !== 0) {
-        return result;
+    for (const k in self) {
+      if (!hasOwn.call(self, k)) {
+        continue;
+      }
+      const a = (self as any)[k];
+      const b = (other as any)[k];
+      if (a !== b) {
+        const result = compare(a, b);
+        if (result !== 0) {
+          return result;
+        }
       }
     }
     return 0;
