@@ -357,9 +357,29 @@ type FsWatcher(delayMs: int) =
         |> Observable.throttle delayMs
         |> Observable.map caseInsensitiveSet
 
+exception SourceFileReadError of file: string * error: exn
+
+let private tagSourceReadErrors (sourceReader: string -> int * Lazy<string>) (file: string) =
+    let tag (read: unit -> 'T) =
+        try
+            read ()
+        with
+        | :? IO.IOException
+        | :? UnauthorizedAccessException as ex -> raise (SourceFileReadError(file, ex))
+
+    let hash, source = tag (fun () -> sourceReader file)
+    hash, lazy (tag (fun () -> source.Value))
+
 type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFiles: Fable.Compiler.File array) =
 
-    let sourceReader = lazy (snd (Fable.Compiler.File.MakeSourceReader sourceFiles))
+    let sourceReader =
+        lazy
+            (let sourceReader = snd (Fable.Compiler.File.MakeSourceReader sourceFiles)
+
+             if cliArgs.IsWatch then
+                 tagSourceReadErrors sourceReader
+             else
+                 sourceReader)
 
     // Shared by every file of the project: a warning can point at any file (inlined calls) and
     // files compile in parallel. A new ProjectCracked is built on every watch rebuild, so this
@@ -435,7 +455,9 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
                         code = d.Code
                     )
                 )
-            with (:? IO.IOException | :? UnauthorizedAccessException) as ex ->
+            with
+            | SourceFileReadError(_, ex)
+            | (:? IO.IOException | :? UnauthorizedAccessException as ex) ->
                 [
                     LogEntry.Make(
                         Severity.Warning,
@@ -502,19 +524,6 @@ type FableCompileResult =
             Exception: exn
         |}
      >
-
-exception SourceFileReadError of file: string * error: exn
-
-let private tagSourceReadErrors (sourceReader: string -> int * Lazy<string>) (file: string) =
-    let tag (read: unit -> 'T) =
-        try
-            read ()
-        with
-        | :? IO.IOException
-        | :? UnauthorizedAccessException as ex -> raise (SourceFileReadError(file, ex))
-
-    let hash, source = tag (fun () -> sourceReader file)
-    hash, lazy (tag (fun () -> source.Value))
 
 let private (|SourceReadFailure|_|) (ex: exn) =
     let pick (ex: exn) =
@@ -1704,6 +1713,9 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
 
             setUnfinishedCompilation projCracked true
 
+            let unreadFileLog (file: string) (ex: exn) =
+                LogEntry.MakeError($"Fable will try again to read this file: {ex.Message}", fileName = file)
+
             let! sourceReadFailed, (fsharpLogs, fableResults) =
                 async {
                     try
@@ -1720,8 +1732,7 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                         return false, results
                     with SourceFileReadError(file, ex) ->
                         if Option.isSome state.Watcher then
-                            let msg = $"Fable will try again to read this file: {ex.Message}"
-                            return true, ([| LogEntry.MakeError(msg, fileName = file) |], [])
+                            return true, ([| unreadFileLog file ex |], [])
                         else
                             return ex.Message + Log.newLine + ex.StackTrace |> Fable.FableError |> raise
                 }
@@ -1739,6 +1750,8 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                         let log =
                             match e.Exception with
                             | Fable.FableError msg -> LogEntry.MakeError(msg, fileName = e.File)
+                            | SourceReadFailure(file, ex) when Option.isSome state.Watcher -> unreadFileLog file ex
+                            | SourceReadFailure(_, ex)
                             | ex ->
                                 let msg = ex.Message + Log.newLine + ex.StackTrace
 
@@ -1746,6 +1759,19 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
 
                         Array.append logs [| log |], deps, sigDeps
                 )
+
+            let sourceReadFailed =
+                sourceReadFailed
+                || (Option.isSome state.Watcher
+                    && fableResults
+                       |> List.exists (
+                           function
+                           | Error e ->
+                               match e.Exception with
+                               | SourceReadFailure _ -> true
+                               | _ -> false
+                           | Ok _ -> false
+                       ))
 
             // Every file is compiled by now, so a directive that still hasn't suppressed anything
             // really is unused - checking earlier would flag directives that only ever fire for a
@@ -1907,7 +1933,16 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     ProjectCrackedAndFableCompiler = Some(projCracked, fableCompiler)
                     PendingFiles =
                         if sourceReadFailed then
-                            Set.toArray filesToCompile
+                            fableResults
+                            |> List.choose (
+                                function
+                                | Error e -> Some e.File
+                                | Ok _ -> None
+                            )
+                            |> set
+                            |> Set.union filesToCompile
+                            |> Set.union (errorLogs |> Array.choose (fun l -> l.FileName) |> set)
+                            |> Set.toArray
                         elif state.PendingFiles.Length = 0 then
                             errorLogs |> Array.choose (fun l -> l.FileName) |> Array.distinct
                         else

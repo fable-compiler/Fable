@@ -6,6 +6,7 @@ open System.IO
 open System.Threading
 open Expecto
 open FSharp.Compiler.CodeAnalysis
+open Microsoft.Extensions.Logging
 open Fable
 open Fable.Cli.Main
 open Fable.Compiler.ProjectCracker
@@ -132,6 +133,45 @@ let private waitForValue (value: int) =
     if not (output.Contains expected) then
         failwith $"Timed out waiting for '{expected}' in Program.fs.js, last content:\n{output}"
 
+let private library =
+    "module Library\n\nopen System.Globalization\n\nlet inline startsWithA (s: string) =\n    s.StartsWith(\"a\", true, CultureInfo.InvariantCulture)\n"
+
+let private programWithLibraryWarning (value: int) =
+    program value + "\nLibrary.startsWithA \"abc\" |> ignore\n"
+
+let private libraryWithOverloads =
+    "module Library\n\nopen System.Globalization\n\ntype L =\n    static member inline Check(s: string) =\n        s.StartsWith(\"a\", true, CultureInfo.InvariantCulture)\n\n    static member inline Check(i: int) = i > 0\n"
+
+let private dependency (value: string) = $"module A\n\nlet value = {value}\n"
+
+let private dependentProgram = "module Program\n\nlet value = Library.L.Check A.value\n"
+
+let private dependent (extra: string) = $"module B\n\nlet value = Library.L.Check A.value\n{extra}"
+
+let private typedProgram = "module Program\n\nlet value: int = A.value\n"
+
+type private RecordingLogger() =
+    let messages = Collections.Concurrent.ConcurrentQueue<string>()
+
+    member _.Count(text: string) =
+        messages |> Seq.filter (fun message -> message.Contains text) |> Seq.length
+
+    interface ILogger with
+        member _.BeginScope<'TState>(_state: 'TState) : IDisposable = null
+        member _.IsEnabled(_logLevel: LogLevel) = true
+
+        member _.Log<'TState>(_logLevel: LogLevel, _eventId: EventId, state: 'TState, ex: exn, formatter: Func<'TState, exn, string>) =
+            messages.Enqueue(formatter.Invoke(state, ex))
+
+let private waitFor (what: string) (condition: unit -> bool) =
+    let deadline = DateTime.UtcNow + TimeSpan.FromSeconds 30.0
+
+    while not (condition ()) && DateTime.UtcNow < deadline do
+        Thread.Sleep 100
+
+    if not (condition ()) then
+        failwith $"Timed out waiting for {what}"
+
 let tests =
   testList "Locked source file" [
     testCase "ReadSource waits for a short lock to be released" <| fun _ ->
@@ -205,4 +245,102 @@ let tests =
 
       IO.File.WriteAllText(Compiler.Cached.lockedSourceFile, program 3)
       waitForValue 3
+
+    testCase "Watch compiles a file again when its fable-disable directives cannot be read" <| fun _ ->
+      let libraryFile = Compiler.Cached.lockedDirectivesFile "Library.fs"
+      let programFile = Compiler.Cached.lockedDirectivesFile "Program.fs"
+      let hasValue (value: int) () = Compiler.Cached.lockedDirectivesOutput().Contains $"value = {value}"
+      let logger = RecordingLogger()
+      let retries () = logger.Count "Fable will try again to read this file"
+      Log.setLogger Verbosity.Normal logger
+
+      try
+          IO.File.WriteAllText(libraryFile, library)
+          IO.File.WriteAllText(programFile, program 1)
+
+          // The first cycle has to fail: when it succeeds, it reads the directives of Library.fs.
+          use programLock = lockFile programFile
+          Compiler.Cached.startWatchingLockedDirectives ()
+          waitFor "the first cycle to fail" (fun () -> retries () > 0)
+          programLock.Dispose()
+          waitFor "value = 1 in Program.fs.js" (hasValue 1)
+
+          let retriesBefore = retries ()
+          use libraryLock = lockFile libraryFile
+          IO.File.WriteAllText(programFile, programWithLibraryWarning 2)
+          waitFor "Fable to try again to read Library.fs" (fun () -> retries () > retriesBefore)
+          libraryLock.Dispose()
+          waitFor "value = 2 in Program.fs.js" (hasValue 2)
+      finally
+          Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
+
+    testCase "Watch compiles a dependent file again when its fable-disable directives cannot be read" <| fun _ ->
+      let libraryFile = Compiler.Cached.lockedDependentFile "Library.fs"
+      let dependencyFile = Compiler.Cached.lockedDependentFile "A.fs"
+      let programFile = Compiler.Cached.lockedDependentFile "Program.fs"
+      let hasOutput (text: string) () = Compiler.Cached.lockedDependentOutput().Contains text
+      let logger = RecordingLogger()
+      let retries () = logger.Count "Fable will try again to read this file"
+      Log.setLogger Verbosity.Normal logger
+
+      try
+          IO.File.WriteAllText(libraryFile, libraryWithOverloads)
+          IO.File.WriteAllText(dependencyFile, dependency "1")
+          IO.File.WriteAllText(programFile, dependentProgram)
+
+          // The first cycle has to fail: when it succeeds, it reads the directives of Library.fs.
+          use programLock = lockFile programFile
+          Compiler.Cached.startWatchingLockedDependent ()
+          waitFor "the first cycle to fail" (fun () -> retries () > 0)
+          programLock.Dispose()
+          waitFor "the int overload in Program.fs.js" (hasOutput "> 0")
+
+          let retriesBefore = retries ()
+          use libraryLock = lockFile libraryFile
+          IO.File.WriteAllText(dependencyFile, dependency "\"abc\"")
+          waitFor "Fable to try again to read Library.fs" (fun () -> retries () > retriesBefore)
+          libraryLock.Dispose()
+          waitFor "the string overload in Program.fs.js" (hasOutput "startsWith")
+      finally
+          Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
+
+    testCase "Watch keeps a file with an F# error pending when another file cannot be read" <| fun _ ->
+      let libraryFile = Compiler.Cached.lockedPendingFile "Library.fs"
+      let dependencyFile = Compiler.Cached.lockedPendingFile "A.fs"
+      let dependentFile = Compiler.Cached.lockedPendingFile "B.fs"
+      let programFile = Compiler.Cached.lockedPendingFile "Program.fs"
+      let unfinished = Compiler.Cached.lockedPendingFile "fable_modules/compilation_unfinished"
+      let hasOutput (text: string) () = Compiler.Cached.lockedPendingOutput("B.fs").Contains text
+      let logger = RecordingLogger()
+      let retries () = logger.Count "Fable will try again to read this file"
+      let typeErrors () = logger.Count "error FSHARP"
+      Log.setLogger Verbosity.Normal logger
+
+      try
+          IO.File.WriteAllText(libraryFile, libraryWithOverloads)
+          IO.File.WriteAllText(dependencyFile, dependency "1")
+          IO.File.WriteAllText(dependentFile, dependent "")
+          IO.File.WriteAllText(programFile, typedProgram)
+
+          // The first cycle has to fail: when it succeeds, it reads the directives of Library.fs.
+          use programLock = lockFile programFile
+          Compiler.Cached.startWatchingLockedPending ()
+          waitFor "the first cycle to fail" (fun () -> retries () > 0)
+          programLock.Dispose()
+          waitFor "the first compilation to finish" (fun () -> not (IO.File.Exists unfinished))
+
+          let retriesBefore = retries ()
+          use libraryLock = lockFile libraryFile
+          IO.File.WriteAllText(dependencyFile, dependency "\"abc\"")
+          waitFor "Fable to try again to read Library.fs" (fun () -> retries () > retriesBefore)
+          libraryLock.Dispose()
+          waitFor "the string overload in B.fs.js" (hasOutput "startsWith")
+
+          let typeErrorsBefore = typeErrors ()
+          IO.File.WriteAllText(dependentFile, dependent "\nlet other = 2\n")
+          waitFor "the change in B.fs.js" (hasOutput "other")
+          waitFor "the F# error in Program.fs to be shown again" (fun () -> typeErrors () > typeErrorsBefore)
+          Expect.isTrue (IO.File.Exists unfinished) "The compilation is still unfinished"
+      finally
+          Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
   ]
