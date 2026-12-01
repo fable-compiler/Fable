@@ -146,5 +146,8 @@ module Helpers =
     [<Emit("$1[$0]")>]
     let typedArrayAccessAsOptionImpl (index: int) (array: 'T[]) : 'T option = nativeOnly
 
+    [<Emit("$0[$1]")>]
+    let arrayGetItemImpl (array: 'T[]) (index: int) : 'T = nativeOnly
+
     [<Emit("$0[$1] = $2")>]
     let arraySetItemImpl (array: 'T[]) (index: int) (item: 'T) : unit = nativeOnly

@@ -35,6 +35,22 @@ type MyNumber =
 type MyNumberWrapper =
     { MyNumber: MyNumber }
 
+[<CustomEquality; CustomComparison>]
+type NeverEqualKey =
+    { V: int }
+    override this.Equals(o) = match o with :? NeverEqualKey as k -> k.V = this.V | _ -> false
+    override this.GetHashCode() = this.V
+    interface System.IComparable with
+        member this.CompareTo(o) = if this.V < (o :?> NeverEqualKey).V then -1 else 1
+
+[<CustomEquality; CustomComparison>]
+type NeverEqualDescKey =
+    { W: int }
+    override this.Equals(o) = match o with :? NeverEqualDescKey as k -> k.W = this.W | _ -> false
+    override this.GetHashCode() = this.W
+    interface System.IComparable with
+        member this.CompareTo(o) = if this.W > (o :?> NeverEqualDescKey).W then 1 else -1
+
 module List =
     let filteri f (xs: 'T list) =
         let mutable i = -1
@@ -390,6 +406,12 @@ let tests =
         List.ofSeq projected |> equal [3; 1; 2]
         [4] |> List.sortBy (fun x -> projected.Add x; x) |> equal [4]
         projected.Count |> equal 3
+
+    testCase "List.sortBy keeps the order of keys whose CompareTo never returns 0" <| fun () ->
+        [ 1, "a"; 1, "b"; 1, "c"; 0, "d" ] |> List.sortBy (fun (k, _) -> { V = k }) |> List.map snd |> String.concat "" |> equal "dabc"
+        [ 2, "a"; 1, "b"; 1, "c"; 1, "d"; 0, "e" ] |> List.sortBy (fun (k, _) -> { V = k }) |> List.map snd |> String.concat "" |> equal "ebcda"
+        List.init 10 (fun i -> i % 2, string (char (97 + i))) |> List.sortBy (fun (k, _) -> { V = k }) |> List.map snd |> String.concat "" |> equal "acegibdfhj"
+        [ 0; 1; 2; 3; 4; 5; 6; 7; 7 ] |> List.mapi (fun i k -> k, string (char (97 + i))) |> List.sortBy (fun (k, _) -> { W = k }) |> List.map snd |> String.concat "" |> equal "abcdefgih"
 
     testCase "List.sortWith works" <| fun () ->
         let xs = [3; 4; 1; 2]
