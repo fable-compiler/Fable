@@ -381,6 +381,21 @@ let ``test Array.create picks the storage from the element type`` () =
     xs |> equal [| None; Some 1 |]
 
 [<Fact>]
+let ``test Array.replicate and Array.create with a negative count throw ArgumentException`` () =
+    let raised (f: unit -> int) =
+        try
+            f () |> ignore
+            "none"
+        with
+        | :? System.ArgumentException as e when e.Message.StartsWith("The input must be non-negative.") ->
+            "ArgumentException"
+        | _ -> "other"
+    raised (fun () -> Array.replicate -1 1 |> Array.length) |> equal "ArgumentException"
+    raised (fun () -> Array.replicate -1 "a" |> Array.length) |> equal "ArgumentException"
+    raised (fun () -> Array.create -1 1 |> Array.length) |> equal "ArgumentException"
+    raised (fun () -> Array.create -1 "a" |> Array.length) |> equal "ArgumentException"
+
+[<Fact>]
 let ``test System.Array.ConvertAll works`` () =
     let xs = [| 1.; 2.; 3.; 4. |]
     let ys = System.Array.ConvertAll(xs, System.Converter(fun x -> int x))

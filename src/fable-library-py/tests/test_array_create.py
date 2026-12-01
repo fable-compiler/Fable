@@ -244,3 +244,11 @@ def test_replicate_keeps_bool_storage_with_cons():
     assert xs.storage_type == "Bool"
     xs[0] = False
     assert list(xs) == [False, True]
+
+
+def test_replicate_rejects_negative_count():
+    with pytest.raises(ValueError, match="The input must be non-negative."):
+        array.replicate(-1, 5)
+
+    with pytest.raises(ValueError, match="The input must be non-negative."):
+        array.replicate(-1, 5, array.FSharpCons("Int32"))

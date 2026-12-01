@@ -276,6 +276,17 @@ let tests =
         throwsAnyError (fun () -> Array.create (count ()) "a")
         throwsAnyError (fun () -> Array.create (count ()) 1)
 
+    testCase "Array.replicate with a negative count throws ArgumentException" <| fun () ->
+        let raised (f: unit -> int) =
+            try
+                f () |> ignore
+                "none"
+            with
+            | :? System.ArgumentException -> "ArgumentException"
+            | _ -> "other"
+        raised (fun () -> Array.replicate -1 1 |> Array.length) |> equal "ArgumentException"
+        raised (fun () -> Array.replicate -1 "a" |> Array.length) |> equal "ArgumentException"
+
     testCase "Mapping from values to functions works" <| fun () ->
         let a = [| "a"; "b"; "c" |]
         let b = [| 1; 2; 3 |]
