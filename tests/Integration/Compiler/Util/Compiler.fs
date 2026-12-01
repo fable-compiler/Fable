@@ -163,6 +163,15 @@ module Compiler =
 
     let watchedOutput fileName = watchedProject.ReadOutput fileName
 
+    let private lockedSourceProject = CachedProject("TestProjectLockedSource", isWatch = true, watchDelay = 100, recompileAllFiles = false)
+
+    let lockedSourceFile = IO.Path.Join(lockedSourceProject.ProjDir, "Program.fs")
+
+    let startWatchingLockedSource (source: string) =
+        lockedSourceProject.StartWatching [ "Program.fs", source ]
+
+    let lockedSourceOutput () = lockedSourceProject.ReadOutput "Program.fs"
+
   module Assert =
     open Util.Testing
 
