@@ -2130,7 +2130,14 @@ let arrayModule (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (_: Ex
             Helper.LibCall(com, "array", "zero_create", t, [ count; zeroValue ], ?loc = r)
             |> Some
         | _ -> createArray count None |> Some
-    | ("Create" | "Replicate"), [ count; value ] -> createArray count (Some value) |> Some
+    | ("Create" | "Replicate"), [ _; _ ] ->
+        let args =
+            match i.GenericArgs with
+            | [ Boolean ] -> args @ [ makeImportLib com Any "BoolArrayCons" "array_" ]
+            | genArgs -> injectArg com ctx r "Array" "replicate" genArgs args
+
+        Helper.LibCall(com, "array", "replicate", t, args, i.SignatureArgTypes, ?loc = r)
+        |> Some
     | "Empty", _ ->
         // Use library function to create empty FSharpArray (Rust) instead of raw Python list
         Helper.LibCall(com, "array", "empty", t, [], ?loc = r) |> Some

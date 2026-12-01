@@ -309,6 +309,10 @@ let ``test Array.zeroCreate works with KeyValuePair`` () =
     equal 0. a.[1].Key
     equal false a.[2].Value
 
+let replicateGeneric<'T> (count: int) (value: 'T) = Array.replicate count value
+
+let createGeneric<'T> (count: int) (value: 'T) = Array.create count value
+
 [<Fact>]
 let ``test Array.create works`` () =
     let xs = Array.create 2 5
@@ -321,6 +325,60 @@ let ``test Array.replicate works`` () =
     Array.replicate 2 1.5 |> equal [| 1.5; 1.5 |]
     Array.replicate 2 7uy |> equal [| 7uy; 7uy |]
     Array.replicate 0 1 |> equal [||]
+
+[<Fact>]
+let ``test Array.replicate picks the storage from the element type`` () =
+    let xs = Array.replicate 2 (Some 1)
+    xs.[0] <- None
+    xs |> equal [| None; Some 1 |]
+    let xs = Array.replicate 2 (ValueSome 1)
+    xs.[0] <- ValueNone
+    xs |> equal [| ValueNone; ValueSome 1 |]
+    let xs = Array.replicate 2 (Some 1.5)
+    xs.[1] <- None
+    xs |> equal [| Some 1.5; None |]
+    let xs = Array.replicate 2 (Some true)
+    xs.[1] <- None
+    xs |> equal [| Some true; None |]
+    let xs = Array.replicate 2 (box 1)
+    xs.[0] <- box "x"
+    xs |> equal [| box "x"; box 1 |]
+    let xs = Array.replicate 2 (box 1.5)
+    xs.[0] <- box "x"
+    xs |> equal [| box "x"; box 1.5 |]
+    let xs = Array.replicate 2 1I
+    xs.[0] <- 100000000000000000000I
+    xs |> equal [| 100000000000000000000I; 1I |]
+    let xs = replicateGeneric 2 (Some 1)
+    xs.[0] <- None
+    xs |> equal [| None; Some 1 |]
+
+[<Fact>]
+let ``test Array.create picks the storage from the element type`` () =
+    let xs = Array.create 2 (Some 1)
+    xs.[0] <- None
+    xs |> equal [| None; Some 1 |]
+    let xs = Array.create 2 (ValueSome 1)
+    xs.[0] <- ValueNone
+    xs |> equal [| ValueNone; ValueSome 1 |]
+    let xs = Array.create 2 (Some 1.5)
+    xs.[1] <- None
+    xs |> equal [| Some 1.5; None |]
+    let xs = Array.create 2 (Some true)
+    xs.[1] <- None
+    xs |> equal [| Some true; None |]
+    let xs = Array.create 2 (box 1)
+    xs.[0] <- box "x"
+    xs |> equal [| box "x"; box 1 |]
+    let xs = Array.create 2 (box 1.5)
+    xs.[0] <- box "x"
+    xs |> equal [| box "x"; box 1.5 |]
+    let xs = Array.create 2 1I
+    xs.[0] <- 100000000000000000000I
+    xs |> equal [| 100000000000000000000I; 1I |]
+    let xs = createGeneric 2 (Some 1)
+    xs.[0] <- None
+    xs |> equal [| None; Some 1 |]
 
 [<Fact>]
 let ``test System.Array.ConvertAll works`` () =

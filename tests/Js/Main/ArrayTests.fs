@@ -28,6 +28,10 @@ type SortEnum =
 
 let makeArrayInGenericCode (x: 'T) (y: 'T) (z: 'T) = [| x; y; z |]
 
+let replicateGeneric<'T> (count: int) (value: 'T) = Array.replicate count value
+
+let createGeneric<'T> (count: int) (value: 'T) = Array.create count value
+
 let f (x:obj) (y:obj) (z:obj) = (string x) + (string y) + (string z)
 
 let map f ar = Array.map f ar
@@ -212,6 +216,58 @@ let tests =
             calls
         Array.create (next ()) (string (next ())) |> equal [| "2" |]
         Array.create (next ()) (next ()) |> equal [| 4; 4; 4 |]
+
+    testCase "Array.replicate picks the storage from the element type" <| fun () ->
+        let xs = Array.replicate 2 (Some 1)
+        xs.[0] <- None
+        xs |> equal [| None; Some 1 |]
+        let xs = Array.replicate 2 (ValueSome 1)
+        xs.[0] <- ValueNone
+        xs |> equal [| ValueNone; ValueSome 1 |]
+        let xs = Array.replicate 2 (Some 1.5)
+        xs.[1] <- None
+        xs |> equal [| Some 1.5; None |]
+        let xs = Array.replicate 2 (Some true)
+        xs.[1] <- None
+        xs |> equal [| Some true; None |]
+        let xs = Array.replicate 2 (box 1)
+        xs.[0] <- box "x"
+        xs |> equal [| box "x"; box 1 |]
+        let xs = Array.replicate 2 (box 1.5)
+        xs.[0] <- box "x"
+        xs |> equal [| box "x"; box 1.5 |]
+        let xs = Array.replicate 2 1I
+        xs.[0] <- 100000000000000000000I
+        xs |> equal [| 100000000000000000000I; 1I |]
+        let xs = replicateGeneric 2 (Some 1)
+        xs.[0] <- None
+        xs |> equal [| None; Some 1 |]
+
+    testCase "Array.create picks the storage from the element type" <| fun () ->
+        let xs = Array.create 2 (Some 1)
+        xs.[0] <- None
+        xs |> equal [| None; Some 1 |]
+        let xs = Array.create 2 (ValueSome 1)
+        xs.[0] <- ValueNone
+        xs |> equal [| ValueNone; ValueSome 1 |]
+        let xs = Array.create 2 (Some 1.5)
+        xs.[1] <- None
+        xs |> equal [| Some 1.5; None |]
+        let xs = Array.create 2 (Some true)
+        xs.[1] <- None
+        xs |> equal [| Some true; None |]
+        let xs = Array.create 2 (box 1)
+        xs.[0] <- box "x"
+        xs |> equal [| box "x"; box 1 |]
+        let xs = Array.create 2 (box 1.5)
+        xs.[0] <- box "x"
+        xs |> equal [| box "x"; box 1.5 |]
+        let xs = Array.create 2 1I
+        xs.[0] <- 100000000000000000000I
+        xs |> equal [| 100000000000000000000I; 1I |]
+        let xs = createGeneric 2 (Some 1)
+        xs.[0] <- None
+        xs |> equal [| None; Some 1 |]
 
     testCase "Array.zeroCreate and Array.create throw on negative count" <| fun () ->
         let count () = -1

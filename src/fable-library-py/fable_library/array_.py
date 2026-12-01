@@ -124,6 +124,7 @@ remove_all_in_place = array.remove_all_in_place
 remove_at = array.remove_at
 remove_in_place = array.remove_in_place
 remove_many_at = array.remove_many_at
+replicate = array.replicate
 resize = array.resize
 reverse = array.reverse
 scan = array.scan
@@ -336,6 +337,7 @@ __all__ = [
     "remove_at",
     "remove_in_place",
     "remove_many_at",
+    "replicate",
     "resize",
     "reverse",
     "scan",
