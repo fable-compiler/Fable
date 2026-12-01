@@ -37,6 +37,49 @@ let tests =
         string DateTimeOffset.MinValue |> equal "01/01/0001 00:00:00 +00:00"
         string DateTimeOffset.MaxValue |> equal "12/31/9999 23:59:59 +00:00"
 
+    testCase "printf formats a DateTimeOffset like ToString" <| fun () ->
+        let check (expected: string) (d: DateTimeOffset) =
+            sprintf "%O" d |> equal expected
+            sprintf "%A" d |> equal expected
+            sprintf "%s" (string d) |> equal expected
+            sprintf "%O" (box d) |> equal expected
+            sprintf "[%28O][%-28O]" d d |> equal ("[  " + expected + "][" + expected + "  ]")
+            $"{d}|%O{d}|%A{d}" |> equal (expected + "|" + expected + "|" + expected)
+            Printf.ksprintf id "%O %d" d 3 |> equal (expected + " 3")
+            d.ToString() |> equal expected
+            String.Format("{0}", d) |> equal expected
+
+        DateTimeOffset(2026, 11, 12, 9, 30, 0, TimeSpan.FromHours 2.) |> check "11/12/2026 09:30:00 +02:00"
+        DateTimeOffset(2026, 11, 12, 9, 30, 0, TimeSpan.Zero) |> check "11/12/2026 09:30:00 +00:00"
+        DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan(-5, -30, 0)) |> check "01/02/2026 03:04:05 -05:30"
+        DateTimeOffset(2026, 7, 4, 15, 4, 5, 123, TimeSpan(5, 45, 0)) |> check "07/04/2026 15:04:05 +05:45"
+        DateTimeOffset(2026, 7, 4, 23, 59, 59, TimeSpan.FromHours 14.) |> check "07/04/2026 23:59:59 +14:00"
+        DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours -12.) |> check "01/01/2026 00:00:00 -12:00"
+        DateTimeOffset.MinValue |> check "01/01/0001 00:00:00 +00:00"
+        DateTimeOffset.MaxValue |> check "12/31/9999 23:59:59 +00:00"
+        DateTimeOffset(99, 1, 1, 0, 0, 0, TimeSpan.FromHours -3.) |> check "01/01/0099 00:00:00 -03:00"
+        DateTimeOffset(1899, 12, 31, 23, 59, 59, TimeSpan.FromHours 1.) |> check "12/31/1899 23:59:59 +01:00"
+        DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.FromHours 2.) |> check "12/31/9999 23:59:59 +02:00"
+        DateTimeOffset(DateTime(2024, 3, 15, 10, 30, 5, DateTimeKind.Utc)) |> check "03/15/2024 10:30:05 +00:00"
+
+    testCase "DateTimeOffset.ToString with R and u formats converts to UTC" <| fun () ->
+        let d = DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan(-5, -30, 0))
+        d.ToString("R", CultureInfo.InvariantCulture) |> equal "Fri, 02 Jan 2026 08:34:05 GMT"
+        d.ToString("r", CultureInfo.InvariantCulture) |> equal "Fri, 02 Jan 2026 08:34:05 GMT"
+        d.ToString("u", CultureInfo.InvariantCulture) |> equal "2026-01-02 08:34:05Z"
+        String.Format(CultureInfo.InvariantCulture, "{0:R}|{0:u}", d) |> equal "Fri, 02 Jan 2026 08:34:05 GMT|2026-01-02 08:34:05Z"
+
+    testCase "printf and custom formats of a DateTimeOffset work together" <| fun () ->
+        let d = DateTimeOffset(2026, 7, 4, 15, 4, 5, 123, TimeSpan(5, 45, 0))
+        sprintf "%O" d |> equal "07/04/2026 15:04:05 +05:45"
+        String.Format("{0:yyyy}|{0:d}|{0:s}", d) |> equal "2026|07/04/2026|2026-07-04T15:04:05"
+        d.ToString("yyyy-MM-dd'T'HH:mm:ss.fff") |> equal "2026-07-04T15:04:05.123"
+
+        try
+            failwithf "bad %O and %A" d d
+        with e ->
+            e.Message |> equal "bad 07/04/2026 15:04:05 +05:45 and 07/04/2026 15:04:05 +05:45"
+
     testCase "DateTimeOffset.ToString without separator works" <| fun () -> // See #1131
         DateTimeOffset(2017, 9, 5, 0, 0, 0, TimeSpan.Zero).ToString("yyyyMM")
         |> equal "201709"

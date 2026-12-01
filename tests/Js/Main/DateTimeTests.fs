@@ -1323,6 +1323,48 @@ let tests =
         let utc = DateTime(2020, 2, 20, 20, 20, 20, DateTimeKind.Utc)
         sprintf "%A" local |> equal (sprintf "%A" utc)
 
+    testCase "printf formats a DateTime like ToString" <| fun () ->
+        let check (expected: string) (d: DateTime) =
+            sprintf "%O" d |> equal expected
+            sprintf "%A" d |> equal expected
+            sprintf "%s" (string d) |> equal expected
+            sprintf "%O" (box d) |> equal expected
+            sprintf "[%21O][%-21O]" d d |> equal ("[  " + expected + "][" + expected + "  ]")
+            $"{d}|%O{d}|%A{d}" |> equal (expected + "|" + expected + "|" + expected)
+            Printf.ksprintf id "%O %d" d 3 |> equal (expected + " 3")
+            d.ToString() |> equal expected
+            String.Format("{0}", d) |> equal expected
+
+        DateTime(2024, 3, 15, 10, 30, 5, DateTimeKind.Utc) |> check "03/15/2024 10:30:05"
+        DateTime(2024, 3, 15, 10, 30, 5, DateTimeKind.Local) |> check "03/15/2024 10:30:05"
+        DateTime(2024, 3, 15, 10, 30, 5) |> check "03/15/2024 10:30:05"
+        DateTime(2024, 7, 4, 15, 4, 5, 123, DateTimeKind.Utc) |> check "07/04/2024 15:04:05"
+        DateTime(2024, 12, 31, 23, 59, 59, 999, DateTimeKind.Local) |> check "12/31/2024 23:59:59"
+        DateTime(2024, 1, 2) |> check "01/02/2024 00:00:00"
+        DateTime(2024, 2, 29, 0, 0, 1, DateTimeKind.Local) |> check "02/29/2024 00:00:01"
+        DateTime.MinValue |> check "01/01/0001 00:00:00"
+        DateTime.MaxValue |> check "12/31/9999 23:59:59"
+        DateTime(99, 12, 31, 23, 59, 59, DateTimeKind.Utc) |> check "12/31/0099 23:59:59"
+        DateTime(99, 12, 31, 23, 59, 59, DateTimeKind.Local) |> check "12/31/0099 23:59:59"
+        DateTime(1583, 6, 7, 8, 9, 10) |> check "06/07/1583 08:09:10"
+        DateTime(1899, 12, 31, 23, 59, 59, DateTimeKind.Utc) |> check "12/31/1899 23:59:59"
+        DateTime(1899, 12, 31, 23, 59, 59, DateTimeKind.Local) |> check "12/31/1899 23:59:59"
+        DateTime(9999, 12, 31, 23, 59, 59, DateTimeKind.Utc) |> check "12/31/9999 23:59:59"
+        DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Local) |> check "12/31/9999 00:00:00"
+
+    testCase "printf and custom formats of a DateTime work together" <| fun () ->
+        let d = DateTime(2024, 3, 15, 10, 30, 5, 123, DateTimeKind.Utc)
+        sprintf "%O" d |> equal "03/15/2024 10:30:05"
+        String.Format("{0:yyyy}|{0:yyyy-MM-dd HH:mm:ss.fff}|{0:d}|{0:s}", d)
+        |> equal "2024|2024-03-15 10:30:05.123|03/15/2024|2024-03-15T10:30:05"
+        d.ToString("dddd, dd MMMM yyyy") |> equal "Friday, 15 March 2024"
+        d.ToString("s") |> equal "2024-03-15T10:30:05"
+
+        try
+            failwithf "bad %O and %A" d d
+        with e ->
+            e.Message |> equal "bad 03/15/2024 10:30:05 and 03/15/2024 10:30:05"
+
 // A .NET tick is 100ns, four digits finer than a JS Date can represent, so these
 // only hold where the runtime keeps ticks: on .NET, and on the Temporal
 // representation. The default JS-Date representation truncates to milliseconds.
