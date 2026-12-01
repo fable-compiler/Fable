@@ -1,4 +1,4 @@
-import { toString as dateToString } from "./Date.ts";
+import { toString as dateToString, toStringDefault as dateToStringDefault } from "./Date.ts";
 import { compare as numericCompare, divide, isNumeric, isIntegral, multiply, Numeric, toExponential, toExponentialHalfEven, toFixed, toFixedHalfEven, toHex, toPrecision, toPrecisionHalfEven, toRadix } from "./Numeric.ts";
 import { escape } from "./RegExp.ts";
 import { ArgumentException_$ctor_Z384F8060, ArgumentNullException_$ctor_Z721C83C5, ArgumentOutOfRangeException_$ctor_Z384F8060, ArgumentOutOfRangeException_$ctor_Z721C83C5, FormatException_$ctor_Z721C83C5 } from "./System.ts";
@@ -298,7 +298,7 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
         break;
     }
   } else if (rep instanceof Date || isNetDateFormattable(rep)) {
-    rep = formatDateLike(rep, undefined);
+    rep = rep instanceof Date ? dateToStringDefault(rep) : rep[dateTimeFormattableSymbol]();
   } else if (format === "A" && rep === undefined) {
     rep = "()";
   } else if (format === "A" && typeof rep === "string") {

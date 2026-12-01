@@ -402,11 +402,9 @@ function dateToISOStringWithOffset(dateWithOffset: Date, offset: number) {
   return str.substring(0, str.length - 1) + dateOffsetToString(offset);
 }
 
-function dateToStringWithOffset(date: IDateTimeOffset, format?: string) {
+function dateToStringWithOffset(date: IDateTimeOffset, format: string) {
   const d = DateTime(date.getTime() + (date.offset ?? 0), DateTimeKind.Utc);
-  if (typeof format !== "string") {
-    return dateToString_d(d) + " " + dateToString_T(d) + " " + dateOffsetToString((date.offset ?? 0));
-  } else if (format.length === 1) {
+  if (format.length === 1) {
     switch (format) {
       case "D": return dateToString_D(d);
       case "d": return dateToString_d(d);
@@ -416,17 +414,11 @@ function dateToStringWithOffset(date: IDateTimeOffset, format?: string) {
       case "g": return dateToString_d(d) + " " + dateToString_t(d);
       case "M": case "m": return dateToString_M(d);
       case "O": case "o": return dateToISOStringWithOffset(d, (date.offset ?? 0));
-      case "R": case "r": {
-        const utcDate = DateTime(date.getTime(), DateTimeKind.Utc);
-        return dateToString_R(utcDate);
-      }
+      case "R": case "r": return dateToString_R(date);
       case "s": return dateToString_s(toUniversalTime(d));
       case "T": return dateToString_T(toUniversalTime(d));
       case "t": return dateToString_t(toUniversalTime(d));
-      case "u": {
-        const utcDate = DateTime(date.getTime(), DateTimeKind.Utc);
-        return dateToString_u(utcDate);
-      }
+      case "u": return dateToString_u(date);
       case "U": {
         const utcDate = DateTime(date.getTime(), DateTimeKind.Utc);
         return dateToString_D(utcDate) + " " + dateToString_T(utcDate);
@@ -506,11 +498,9 @@ function dateToString_Y(date: IDateTime) {
   return year(date) + " " + longMonths[month(date) - 1];
 }
 
-function dateToStringWithKind(date: IDateTime, format?: string) {
+function dateToStringWithKind(date: IDateTime, format: string) {
   const utc = date.kind === DateTimeKind.Utc;
-  if (typeof format !== "string") {
-    return dateToString_d(date) + " " + dateToString_T(date);
-  } else if (format.length === 1) {
+  if (format.length === 1) {
     switch (format) {
       case "D": return dateToString_D(date);
       case "d": return dateToString_d(date);
@@ -535,7 +525,19 @@ function dateToStringWithKind(date: IDateTime, format?: string) {
   }
 }
 
+export function toStringDefault(date: IDateTime | IDateTimeOffset) {
+  const offset = (date as IDateTimeOffset).offset;
+  if (offset != null) {
+    const d = DateTime(date.getTime() + offset, DateTimeKind.Utc);
+    return dateToString_d(d) + " " + dateToString_T(d) + " " + dateOffsetToString(offset);
+  }
+  return dateToString_d(date) + " " + dateToString_T(date);
+}
+
 export function toString(date: IDateTime | IDateTimeOffset, format?: string, _provider?: any) {
+  if (typeof format !== "string") {
+    return toStringDefault(date);
+  }
   return (date as IDateTimeOffset).offset != null
     ? dateToStringWithOffset(date, format)
     : dateToStringWithKind(date, format);
