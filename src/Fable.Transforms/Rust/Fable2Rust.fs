@@ -958,6 +958,7 @@ module TypeInfo =
     let getAbstractClassImportName com ctx (entRef: Fable.EntityRef) =
         match entRef.FullName with
         | "System.Text.Encoding" -> getLibraryImportName com ctx "Encoding" "Encoding"
+        | "System.IO.TextWriter" -> getLibraryImportName com ctx "Console" "TextWriter"
         | _ -> getEntityFullName com ctx entRef
 
     let transformAbstractClassType com ctx (entRef: Fable.EntityRef) genArgs : Rust.Ty =

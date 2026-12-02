@@ -552,10 +552,17 @@ let objectHash (com: ICompiler) ctx r t (arg: Expr) =
     | Array _ -> referenceHash com ctx r t arg
     | _ -> getHashCode com ctx r t arg
 
+let private (|TextWriterExpr|_|) (expr: Expr) =
+    match expr with
+    | MaybeCasted(ExprType(DeclaredType(ent, _)) as expr) when ent.FullName = "System.IO.TextWriter" -> Some expr
+    | _ -> None
+
 let referenceEquals (com: ICompiler) ctx r (left: Expr) (right: Expr) =
     match left, right with
     | Value(Null _, _), o
     | o, Value(Null _, _) -> libCall com r Boolean "Native" "is_null" [ makeRef o ]
+    | TextWriterExpr left, TextWriterExpr right ->
+        libCall com r Boolean "Console" "writerEquals" [ makeRef left; makeRef right ]
     | _ ->
         match left.Type with
         | Boolean
@@ -2652,9 +2659,18 @@ let convert (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr option) (
 
 let console (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName with
-    | "get_Out" -> typedObjExpr t [] |> Some // empty object
+    | "get_Out" -> libCall com r t "Console" "getOut" [] |> Some
+    | "get_Error" -> libCall com r t "Console" "getError" [] |> Some
     | "Write" -> "printf!" |> emitFormat com r t args |> Some
     | "WriteLine" -> "printfn!" |> emitFormat com r t args |> Some
+    | _ -> None
+
+let textWriter (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
+    match i.CompiledName, thisArg, args with
+    | "WriteLine", Some writer, [ message ] ->
+        let message = toString com ctx r [ message ]
+        libCall com r t "Console" "writeLine" [ writer; message ] |> Some
+    | "WriteLine", Some writer, [] -> libCall com r t "Console" "writeLineEmpty" [ writer ] |> Some
     | _ -> None
 
 let debug (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
@@ -3699,6 +3715,7 @@ let private replacedModules =
             Types.decimal, decimals
             "System.Convert", convert
             "System.Console", console
+            "System.IO.TextWriter", textWriter
             "System.Diagnostics.Debug", debug
             "System.Diagnostics.Debugger", debug
             Types.datetime, dateTimes
