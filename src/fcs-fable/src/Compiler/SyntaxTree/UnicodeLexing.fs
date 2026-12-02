@@ -23,36 +23,35 @@ type LexBuffer<'Char> with
         | true, data -> Some(data :?> 'T)
         | _ -> None
 
-let StringAsLexbuf (reportLibraryOnlyFeatures, langVersion, strictIndentation, s: string) =
+let StringAsLexbuf (reportLibraryOnlyFeatures, langVersion, s: string) =
 #if FABLE_COMPILER
-    LexBuffer<LexBufferChar>.FromString(reportLibraryOnlyFeatures, langVersion, strictIndentation, s)
+    LexBuffer<LexBufferChar>.FromString(reportLibraryOnlyFeatures, langVersion, s)
 #else
-    LexBuffer<char>.FromChars(reportLibraryOnlyFeatures, langVersion, strictIndentation, s.ToCharArray())
+    LexBuffer<char>.FromChars(reportLibraryOnlyFeatures, langVersion, s.ToCharArray())
 #endif
 
-let FunctionAsLexbuf (reportLibraryOnlyFeatures, langVersion, strictIndentation, bufferFiller) =
+let FunctionAsLexbuf (reportLibraryOnlyFeatures, langVersion, bufferFiller) =
 #if FABLE_COMPILER
-    LexBuffer<LexBufferChar>.FromFunction(reportLibraryOnlyFeatures, langVersion, strictIndentation, bufferFiller)
+    LexBuffer<LexBufferChar>.FromFunction(reportLibraryOnlyFeatures, langVersion, bufferFiller)
 #else
-    LexBuffer<char>.FromFunction(reportLibraryOnlyFeatures, langVersion, strictIndentation, bufferFiller)
+    LexBuffer<char>.FromFunction(reportLibraryOnlyFeatures, langVersion, bufferFiller)
 #endif
 
-let SourceTextAsLexbuf (reportLibraryOnlyFeatures, langVersion, strictIndentation, sourceText) =
+let SourceTextAsLexbuf (reportLibraryOnlyFeatures, langVersion, sourceText) =
 #if FABLE_COMPILER
-    LexBuffer<LexBufferChar>.FromSourceText(reportLibraryOnlyFeatures, langVersion, strictIndentation, sourceText)
+    LexBuffer<LexBufferChar>.FromSourceText(reportLibraryOnlyFeatures, langVersion, sourceText)
 #else
-    LexBuffer<char>.FromSourceText(reportLibraryOnlyFeatures, langVersion, strictIndentation, sourceText)
+    LexBuffer<char>.FromSourceText(reportLibraryOnlyFeatures, langVersion, sourceText)
 #endif
 
 #if !FABLE_COMPILER
 
-let StreamReaderAsLexbuf (reportLibraryOnlyFeatures, langVersion, strictIndentation, reader: StreamReader) =
+let StreamReaderAsLexbuf (reportLibraryOnlyFeatures, langVersion, reader: StreamReader) =
     let mutable isFinished = false
 
     FunctionAsLexbuf(
         reportLibraryOnlyFeatures,
         langVersion,
-        strictIndentation,
         fun (chars, start, length) ->
             if isFinished then
                 0

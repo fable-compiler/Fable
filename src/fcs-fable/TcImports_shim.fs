@@ -196,6 +196,7 @@ module TcImports =
                     TryGetILModuleDef = (fun () -> Some ilModule)
                     TypeForwarders = Import.ImportILAssemblyTypeForwarders(tcImports.GetImportMap, m, GetRawTypeForwarders ilModule)
                     XmlDocumentationInfo = None
+                    CSharpStyleExtensionMembersCache = System.Collections.Concurrent.ConcurrentDictionary(1, 0)
                   }
 
             let optdata = InterruptibleLazy(fun _ ->
@@ -285,7 +286,6 @@ module TcImports =
                 ilGlobals,
                 fslibCcu,
                 tcConfig.implicitIncludeDir,
-                tcConfig.mlCompatibility,
                 tcConfig.isInteractive,
                 tcConfig.checkNullness,
                 tcConfig.useReflectionFreeCodeGen,

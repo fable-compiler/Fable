@@ -7,11 +7,11 @@ type token =
   | HASH_IF of (range * string * ParseHelpers.LexerContinuation)
   | HASH_ELSE of (range * string * ParseHelpers.LexerContinuation)
   | HASH_ENDIF of (range * string * ParseHelpers.LexerContinuation)
+  | HASH_ELIF of (range * string * ParseHelpers.LexerContinuation)
   | WARN_DIRECTIVE of (range * string * ParseHelpers.LexerContinuation)
   | COMMENT of (ParseHelpers.LexerContinuation)
   | WHITESPACE of (ParseHelpers.LexerContinuation)
   | HASH_LINE of (ParseHelpers.LexerContinuation)
-  | HASH_LIGHT of (ParseHelpers.LexerContinuation)
   | INACTIVECODE of (ParseHelpers.LexerContinuation)
   | LINE_COMMENT of (ParseHelpers.LexerContinuation)
   | STRING_TEXT of (ParseHelpers.LexerContinuation)
@@ -24,7 +24,7 @@ type token =
   | OBLOCKEND_IS_HERE
   | OBLOCKEND of (range)
   | ORIGHT_BLOCK_END of (range)
-  | ODECLEND of (range)
+  | ODECLEND of (range * bool)
   | OEND
   | OBLOCKSEP
   | OBLOCKBEGIN
@@ -150,6 +150,7 @@ type token =
   | ELSE
   | ELIF
   | END
+  | DOT_DOT_DOT
   | DOT_DOT
   | DOT_DOT_HAT
   | BAR_BAR
@@ -215,11 +216,11 @@ type tokenId =
     | TOKEN_HASH_IF
     | TOKEN_HASH_ELSE
     | TOKEN_HASH_ENDIF
+    | TOKEN_HASH_ELIF
     | TOKEN_WARN_DIRECTIVE
     | TOKEN_COMMENT
     | TOKEN_WHITESPACE
     | TOKEN_HASH_LINE
-    | TOKEN_HASH_LIGHT
     | TOKEN_INACTIVECODE
     | TOKEN_LINE_COMMENT
     | TOKEN_STRING_TEXT
@@ -358,6 +359,7 @@ type tokenId =
     | TOKEN_ELSE
     | TOKEN_ELIF
     | TOKEN_END
+    | TOKEN_DOT_DOT_DOT
     | TOKEN_DOT_DOT
     | TOKEN_DOT_DOT_HAT
     | TOKEN_BAR_BAR
@@ -509,6 +511,7 @@ type nonTerminalId =
     | NONTERM_valDefnDecl
     | NONTERM_autoPropsDefnDecl
     | NONTERM_opt_typ
+    | NONTERM_underscoreLongIdentPat
     | NONTERM_atomicPatternLongIdent
     | NONTERM_opt_access
     | NONTERM_access
@@ -693,10 +696,8 @@ type nonTerminalId =
     | NONTERM_appTypeNullableInParens
     | NONTERM_appTypeWithoutNull
     | NONTERM_arrayTypeSuffix
-    | NONTERM_appTypePrefixArguments
     | NONTERM_typeArgListElements
     | NONTERM_powerType
-    | NONTERM_atomTypeNonAtomicDeprecated
     | NONTERM_atomTypeOrAnonRecdType
     | NONTERM_atomType
     | NONTERM_typeArgsNoHpaDeprecated
@@ -735,9 +736,6 @@ type nonTerminalId =
     | NONTERM_opt_mutable
     | NONTERM_doToken
     | NONTERM_doneDeclEnd
-    | NONTERM_structOrBegin
-    | NONTERM_sigOrBegin
-    | NONTERM_colonOrEquals
     | NONTERM_string
     | NONTERM_sourceIdentifier
     | NONTERM_interpolatedStringFill

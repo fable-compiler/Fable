@@ -59,7 +59,7 @@ let tokenizeLine (args: string[]) lineStr =
         )
         |> Seq.toList
 
-    let sourceTokenizer = FSharpSourceTokenizer(defines, Some "/tmp.fsx", None, None)
+    let sourceTokenizer = FSharpSourceTokenizer(defines, Some "/tmp.fsx", None)
 
     let lineTokenizer = sourceTokenizer.CreateLineTokenizer lineStr
 

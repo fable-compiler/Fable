@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.  All Rights Reserved.  See License.txt in the project root for license information.
 
 //----------------------------------------------------------------------------
-// Open up the compiler as an incremental service for parsing, 
+// Open up the compiler as an incremental service for parsing,
 // type checking and intellisense-like environment-reporting.
 //--------------------------------------------------------------------------
 
@@ -62,6 +62,8 @@ module ExtendedData =
             | ContextInfo.FollowingPatternMatchClause _ -> FollowingPatternMatchClause
             | ContextInfo.PatternMatchGuard _ -> PatternMatchGuard
             | ContextInfo.SequenceExpression _ -> SequenceExpression
+            | ContextInfo.NullnessCheckOfCapturedArg _ -> NoContext
+            | ContextInfo.MemberAccessOnNullable _ -> NoContext
 
     type IFSharpDiagnosticExtendedData =
         interface end
@@ -77,7 +79,7 @@ module ExtendedData =
 
         member this.DiagnosticId: string option = diagnosticId
         member this.UrlFormat: string option = urlFormat
-    
+
     type TypeMismatchDiagnosticExtendedData internal (symbolEnv: SymbolEnv, dispEnv: DisplayEnv, expectedType: TType, actualType: TType,
             context: DiagnosticContextInfo) =
         interface IFSharpDiagnosticExtendedData
@@ -120,7 +122,7 @@ module ExtendedData =
         member x.ImplementationName = implArg.idText
         member x.SignatureRange = sigArg.idRange
         member x.ImplementationRange = implArg.idRange
-        
+
     type DefinitionsInSigAndImplNotCompatibleAbbreviationsDifferExtendedData internal (signatureType: Tycon, implementationType: Tycon) =
         interface IFSharpDiagnosticExtendedData
 
@@ -129,11 +131,12 @@ module ExtendedData =
 
 open ExtendedData
 
-type FSharpDiagnostic(m: range, severity: FSharpDiagnosticSeverity, message: string, subcategory: string, errorNum: int,
-        numberPrefix: string, extendedData: IFSharpDiagnosticExtendedData option) =
+type FSharpDiagnostic(m: range, severity: FSharpDiagnosticSeverity, defaultSeverity: FSharpDiagnosticSeverity, message: RichText, subcategory: string, errorNum: int, numberPrefix: string, extendedData: IFSharpDiagnosticExtendedData option) =
     member _.Range = m
     member _.Severity = severity
-    member _.Message = message
+    member _.DefaultSeverity = defaultSeverity
+    member _.Message = message.Text
+    member _.RichMessage = message
     member _.Subcategory = subcategory
     member _.ErrorNumber = errorNum
     member _.ErrorNumberPrefix = numberPrefix
@@ -150,26 +153,26 @@ type FSharpDiagnostic(m: range, severity: FSharpDiagnosticSeverity, message: str
 
     member _.WithStart newStart =
         let m = mkFileIndexRange m.FileIndex newStart m.End
-        FSharpDiagnostic(m, severity, message, subcategory, errorNum, numberPrefix, extendedData)
+        FSharpDiagnostic(m, severity, defaultSeverity, message, subcategory, errorNum, numberPrefix, extendedData)
 
     member _.WithEnd newEnd =
         let m = mkFileIndexRange m.FileIndex m.Start newEnd
-        FSharpDiagnostic(m, severity, message, subcategory, errorNum, numberPrefix, extendedData)
+        FSharpDiagnostic(m, severity, defaultSeverity, message, subcategory, errorNum, numberPrefix, extendedData)
 
     override _.ToString() =
         let fileName = m.FileName
         let s = m.Start
         let e = m.End
-        let severity = 
+        let severity =
             match severity with
             | FSharpDiagnosticSeverity.Warning -> "warning"
             | FSharpDiagnosticSeverity.Error -> "error"
             | FSharpDiagnosticSeverity.Info -> "info"
             | FSharpDiagnosticSeverity.Hidden -> "hidden"
-        sprintf "%s (%d,%d)-(%d,%d) %s %s %s" fileName s.Line (s.Column + 1) e.Line (e.Column + 1) subcategory severity message
+        sprintf "%s (%d,%d)-(%d,%d) %s %s %s" fileName s.Line (s.Column + 1) e.Line (e.Column + 1) subcategory severity message.Text
 
     /// Decompose a warning or error into parts: position, severity, message, error number
-    static member CreateFromException(diagnostic: PhasedDiagnostic, severity, suggestNames: bool, flatErrors: bool, symbolEnv: SymbolEnv option) =
+    static member CreateFromException(diagnostic: PhasedDiagnostic, suggestNames: bool, flatErrors: bool, symbolEnv: SymbolEnv option) =
         let extendedData: IFSharpDiagnosticExtendedData option =
             match symbolEnv with
             | None -> None
@@ -215,7 +218,7 @@ type FSharpDiagnostic(m: range, severity: FSharpDiagnosticSeverity, message: str
 
             | ObsoleteDiagnostic(diagnosticId = diagnosticId; urlFormat = urlFormat) ->
                 Some(ObsoleteDiagnosticExtendedData(diagnosticId, urlFormat))
-                
+
             | Experimental(diagnosticId = diagnosticId; urlFormat = urlFormat) ->
                 Some(ExperimentalExtendedData(diagnosticId, urlFormat))
 
@@ -226,80 +229,85 @@ type FSharpDiagnostic(m: range, severity: FSharpDiagnosticSeverity, message: str
 
         let msg =
 #if FABLE_COMPILER
-            diagnostic.FormatCore(flatErrors, suggestNames)
+            diagnostic.FormatRichCore(flatErrors, suggestNames)
 #else
              match diagnostic.Exception.Data["CachedFormatCore"] with
-             | :? string as message -> message
-             | _ -> diagnostic.FormatCore(flatErrors, suggestNames)
+             | :? RichText as message -> message
+             | _ -> diagnostic.FormatRichCore(flatErrors, suggestNames)
 #endif
 
         let errorNum = diagnostic.Number
         let m = match diagnostic.Range with Some m -> m.ApplyLineDirectives() | None -> range0
-        FSharpDiagnostic(m, severity, msg, diagnostic.Subcategory(), errorNum, "FS", extendedData)
+        FSharpDiagnostic(m, diagnostic.Severity, diagnostic.DefaultSeverity, msg, diagnostic.Subcategory(), errorNum, "FS", extendedData)
 
     static member NewlineifyErrorString(message) = NewlineifyErrorString(message)
 
     static member NormalizeErrorString(text) = NormalizeErrorString(text)
-    
-    static member Create(severity, message, number, range, ?numberPrefix, ?subcategory) =
+
+    static member Create(severity, message: string, number, range, ?numberPrefix, ?subcategory) =
         let subcategory = defaultArg subcategory BuildPhaseSubcategory.TypeCheck
         let numberPrefix = defaultArg numberPrefix "FS"
-        FSharpDiagnostic(range, severity, message, subcategory, number, numberPrefix, None)
+        FSharpDiagnostic(range, severity, severity, RichText.mkText message, subcategory, number, numberPrefix, None)
 
-/// Use to reset error and warning handlers            
+    static member Create(severity, message: RichText, number, range, ?numberPrefix, ?subcategory) =
+        let subcategory = defaultArg subcategory BuildPhaseSubcategory.TypeCheck
+        let numberPrefix = defaultArg numberPrefix "FS"
+        FSharpDiagnostic(range, severity, severity, message, subcategory, number, numberPrefix, None)
+
+/// Use to reset error and warning handlers
 [<Sealed>]
-type DiagnosticsScope(flatErrors: bool)  = 
-    let mutable diags = [] 
+type DiagnosticsScope(flatErrors: bool)  =
+    let mutable diags = []
     let unwindBP = UseBuildPhase BuildPhase.TypeCheck
-    let unwindEL =        
-        UseDiagnosticsLogger 
-            { new DiagnosticsLogger("DiagnosticsScope") with 
+    let unwindEL =
+        UseDiagnosticsLogger
+            { new DiagnosticsLogger("DiagnosticsScope") with
 
-                member _.DiagnosticSink(diagnostic, severity) = 
-                    let diagnostic = FSharpDiagnostic.CreateFromException(diagnostic, severity, false, flatErrors, None)
+                member _.DiagnosticSink(diagnostic) =
+                    let diagnostic = FSharpDiagnostic.CreateFromException(diagnostic, false, flatErrors, None)
                     diags <- diagnostic :: diags
 
                 member _.ErrorCount = diags.Length }
-        
+
     member _.Errors = diags |> List.filter (fun error -> error.Severity = FSharpDiagnosticSeverity.Error)
 
     member _.Diagnostics = diags
 
     member x.TryGetFirstErrorText() =
-        match x.Errors with 
+        match x.Errors with
         | error :: _ -> Some error.Message
         | [] -> None
-    
+
     interface IDisposable with
-        member _.Dispose() = 
+        member _.Dispose() =
             unwindEL.Dispose()
             unwindBP.Dispose()
 
     /// Used at entry points to FSharp.Compiler.Service (service.fsi) which manipulate symbols and
-    /// perform other operations which might expose us to either bona-fide F# error messages such 
-    /// "missing assembly" (for incomplete assembly reference sets), or, if there is a compiler bug, 
+    /// perform other operations which might expose us to either bona-fide F# error messages such
+    /// "missing assembly" (for incomplete assembly reference sets), or, if there is a compiler bug,
     /// may hit internal compiler failures.
     ///
     /// In some calling cases, we get a chance to report the error as part of user text. For example
     /// if there is a "missing assembly" error while formatting the text of the description of an
     /// autocomplete, then the error message is shown in replacement of the text (rather than crashing Visual
     /// Studio, or swallowing the exception completely)
-    static member Protect<'a> (m: range) (f: unit->'a) (err: string->'a): 'a = 
+    static member Protect<'a> (m: range) (f: unit->'a) (err: string->'a): 'a =
         use diagnosticsScope = new DiagnosticsScope(false)
-        let res = 
-            try 
+        let res =
+            try
                 Some (f())
-            with e -> 
+            with e ->
                 // Here we only call errorRecovery to save the error message for later use by TryGetFirstErrorText.
-                try 
+                try
                     errorRecovery e m
-                with RecoverableException _ -> 
+                with RecoverableException _ ->
                     ()
                 None
-        match res with 
+        match res with
         | Some res -> res
-        | None -> 
-            match diagnosticsScope.TryGetFirstErrorText() with 
+        | None ->
+            match diagnosticsScope.TryGetFirstErrorText() with
             | Some text -> err text
             | None -> err ""
 
@@ -307,43 +315,43 @@ type DiagnosticsScope(flatErrors: bool)  =
 type internal CompilationDiagnosticLogger(debugName: string, options: FSharpDiagnosticOptions, ?preprocess:
                                               PhasedDiagnostic -> PhasedDiagnostic) =
     inherit DiagnosticsLogger("CompilationDiagnosticLogger("+debugName+")")
-            
+
     let mutable errorCount = 0
     let diagnostics = ResizeArray<_>()
 
-    override _.DiagnosticSink(diagnostic, severity) = 
+    override _.DiagnosticSink(diagnostic) =
         let diagnostic =
             match preprocess with
             | Some f -> f diagnostic
             | None -> diagnostic
 
-        match diagnostic.AdjustSeverity(options, severity) with
+        match diagnostic.AdjustSeverity(options) with
         | FSharpDiagnosticSeverity.Error ->
-            diagnostics.Add(diagnostic, FSharpDiagnosticSeverity.Error)
+            diagnostics.Add({ diagnostic with Severity = FSharpDiagnosticSeverity.Error })
             errorCount <- errorCount + 1
         | FSharpDiagnosticSeverity.Hidden -> ()
-        | sev -> diagnostics.Add(diagnostic, sev)
+        | sev -> diagnostics.Add({ diagnostic with Severity = sev })
 
     override _.ErrorCount = errorCount
 
     member _.GetDiagnostics() = diagnostics.ToArray()
 
-module DiagnosticHelpers =                            
+module DiagnosticHelpers =
 
-    let ReportDiagnostic (options: FSharpDiagnosticOptions, allErrors, mainInputFileName, diagnostic: PhasedDiagnostic, severity, suggestNames, flatErrors, symbolEnv) =
-        match diagnostic.AdjustSeverity(options, severity) with
+    let ReportDiagnostic (options: FSharpDiagnosticOptions, allErrors, mainInputFileName, diagnostic: PhasedDiagnostic, suggestNames, flatErrors, symbolEnv) =
+        match diagnostic.AdjustSeverity(options) with
         | FSharpDiagnosticSeverity.Hidden -> []
         | adjustedSeverity ->
-
-            let fileName = 
+            let diagnostic = { diagnostic with Severity = adjustedSeverity }
+            let fileName =
                 match diagnostic.Range with
                 | Some r -> r.FileName
                 | None -> TcGlobals.DummyFileNameForRangesWithoutASpecificLocation
-            let fDiagnostic = FSharpDiagnostic.CreateFromException (diagnostic, adjustedSeverity, suggestNames, flatErrors, symbolEnv)
+            let fDiagnostic = FSharpDiagnostic.CreateFromException (diagnostic, suggestNames, flatErrors, symbolEnv)
             if allErrors || fileName = mainInputFileName || fileName = TcGlobals.DummyFileNameForRangesWithoutASpecificLocation then
                 [fDiagnostic]
             else []
 
     let CreateDiagnostics (options, allErrors, mainInputFileName, diagnostics, suggestNames, flatErrors, symbolEnv) =
-        [| for diagnostic, severity in diagnostics do 
-              yield! ReportDiagnostic (options, allErrors, mainInputFileName, diagnostic, severity, suggestNames, flatErrors, symbolEnv) |]
+        [| for diagnostic in diagnostics do
+              yield! ReportDiagnostic (options, allErrors, mainInputFileName, diagnostic, suggestNames, flatErrors, symbolEnv) |]

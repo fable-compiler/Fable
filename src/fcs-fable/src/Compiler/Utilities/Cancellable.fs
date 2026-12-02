@@ -184,7 +184,7 @@ type CancellableBuilder() =
 #if FABLE_COMPILER
     member inline _.Using(resource: ('R :> IDisposable), [<InlineIfLambda>] comp) =
 #else
-    member inline _.Using(resource: _ MaybeNull, [<InlineIfLambda>] comp) =
+    member inline _.Using(resource: (_ | null), [<InlineIfLambda>] comp) =
 #endif
         Cancellable(fun ct ->
 
@@ -192,7 +192,11 @@ type CancellableBuilder() =
             __debugPoint ""
 #endif
 
+#if FABLE_COMPILER
             let body = comp resource
+#else
+            let body = comp (!!resource)
+#endif
 
             let compRes =
                 try
