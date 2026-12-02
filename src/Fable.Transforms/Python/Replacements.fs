@@ -808,6 +808,7 @@ let tryEntityIdent (com: Compiler) entFullName =
     | "System.Diagnostics.Stopwatch" -> makeImportLib com Any "StopWatch" "diagnostics" |> Some
     // | "System.Collections.Generic.KeyNotFoundException" ->
     //     makeImportLib com Any "KeyNotFoundException" "System.Collections.Generic" |> Some
+    | "System.ObjectDisposedException" -> makeImportLib com Any "ObjectDisposedException" "System" |> Some
     | BuiltinSystemException entName -> makeImportLib com Any entName "System" |> Some
     // | Naming.EndsWith "Exception" _ -> makeIdentExpr "Exception" |> Some
     | _ -> None
@@ -2960,6 +2961,7 @@ let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr 
             Helper.LibCall(com, "async_builder", "TaskCanceledError", t, args, isConstructor = true, ?loc = r)
             |> Some
         // | "System.Collections.Generic.KeyNotFoundException"
+        | "System.ObjectDisposedException"
         | BuiltinSystemException _ -> bclType com ctx r t i thisArg args
         | _ ->
             let e = makeImportLib com Any "ExceptionBase" "exception_bases"
@@ -2970,7 +2972,7 @@ let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr 
         // Caught exceptions are typed as Python's built-in Exception, which lacks this attribute.
         Helper.GlobalCall("getattr", t, [ e; makeStrConst "inner_exception" ], ?loc = r)
         |> Some
-    | "get_ParamName", Some _ -> bclType com ctx r t i thisArg args
+    | ("get_ParamName" | "get_ObjectName"), Some _ -> bclType com ctx r t i thisArg args
     | _ -> None
 
 let unchecked (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr option) (args: Expr list) =
