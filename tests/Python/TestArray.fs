@@ -474,6 +474,40 @@ let ``test Array.concat works with strings`` () =
     |> List.ofArray
     |> equal [ "One"; "Two" ]
 
+let private genericAppend (xs: 'T[]) (ys: 'T[]) = Array.append xs ys
+let private genericInit (count: int) (f: int -> 'T) : 'T[] = Array.init count f
+let private genericConcat (xss: 'T[] list) : 'T[] = Array.concat xss
+
+[<Fact>]
+let ``test Array.append works with arrays built in generic code`` () =
+    genericAppend [| 1; 2 |] (genericInit 2 id) |> List.ofArray |> equal [ 1; 2; 0; 1 ]
+    genericAppend (genericInit 2 id) [| 1; 2 |] |> List.ofArray |> equal [ 0; 1; 1; 2 ]
+    genericAppend [| 1uy; 2uy |] (genericInit 2 byte) |> List.ofArray |> equal [ 1uy; 2uy; 0uy; 1uy ]
+    genericAppend (genericInit 2 float32) [| 1.5f |] |> List.ofArray |> equal [ 0.f; 1.f; 1.5f ]
+    genericAppend (genericInit 2 int64) [| 5L |] |> List.ofArray |> equal [ 0L; 1L; 5L ]
+    genericAppend (genericInit 2 float) [| 1.5 |] |> List.ofArray |> equal [ 0.; 1.; 1.5 ]
+    Array.append [| 1; 2 |] (genericInit 2 id) |> List.ofArray |> equal [ 1; 2; 0; 1 ]
+    Array.append (genericInit 2 byte) [| 1uy |] |> List.ofArray |> equal [ 0uy; 1uy; 1uy ]
+    Array.append (genericInit 2 byte) (genericInit 1 byte) |> List.ofArray |> equal [ 0uy; 1uy; 0uy ]
+    genericAppend (genericInit 2 id) [| 1; 2 |] |> equal [| 0; 1; 1; 2 |]
+
+[<Fact>]
+let ``test Array.concat works with arrays built in generic code`` () =
+    genericConcat [ [| 1; 2 |]; genericInit 2 id ] |> List.ofArray |> equal [ 1; 2; 0; 1 ]
+    genericConcat [ genericInit 2 byte; [| 1uy |] ] |> List.ofArray |> equal [ 0uy; 1uy; 1uy ]
+    Array.concat [ genericInit 2 float32; [| 1.5f |] ] |> List.ofArray |> equal [ 0.f; 1.f; 1.5f ]
+    Array.concat [ genericInit 2 int16; genericInit 1 int16 ] |> List.ofArray |> equal [ 0s; 1s; 0s ]
+
+[<Fact>]
+let ``test Array functions work with typed arrays built in generic code`` () =
+    Array.skip 1 (genericInit 3 byte) |> List.ofArray |> equal [ 1uy; 2uy ]
+    Array.take 1 (genericInit 2 byte) |> List.ofArray |> equal [ 0uy ]
+    Array.insertAt 1 9uy (genericInit 2 byte) |> List.ofArray |> equal [ 0uy; 9uy; 1uy ]
+    Array.insertManyAt 1 [ 9uy; 8uy ] (genericInit 2 byte) |> List.ofArray |> equal [ 0uy; 9uy; 8uy; 1uy ]
+    let mutable xs = genericInit 2 byte
+    System.Array.Resize(&xs, 3)
+    xs |> List.ofArray |> equal [ 0uy; 1uy; 0uy ]
+
 [<Fact>]
 let ``test Array.exists works`` () =
     let xs = [|1u; 2u; 3u; 4u|]

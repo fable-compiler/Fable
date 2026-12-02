@@ -825,7 +825,7 @@ impl FSharpArray {
 
         // Add each element from the slice range
         for i in 0..slice_len {
-            builder.push_from_storage(&self.storage, start + i, py);
+            builder.push_from_storage(&self.storage, start + i, py)?;
         }
 
         // Create the result array
@@ -1055,7 +1055,7 @@ impl FSharpArray {
         // Copy all elements except the one at the specified index
         for i in 0..len {
             if i as isize != index {
-                builder.push_from_storage(&self.storage, i, py);
+                builder.push_from_storage(&self.storage, i, py)?;
             }
         }
 
@@ -1084,7 +1084,7 @@ impl FSharpArray {
         // Copy all elements except the ones at the specified indices
         for i in 0..len {
             if i < index as usize || i >= index as usize + count {
-                builder.push_from_storage(&self.storage, i, py);
+                builder.push_from_storage(&self.storage, i, py)?;
             }
         }
 
@@ -1215,7 +1215,7 @@ impl FSharpArray {
             // straight from storage by index, so no extra clone is needed.
             let item = self.storage.get(py, i)?;
             if predicate.call1((item,))?.is_truthy()? {
-                results.push_from_storage(&self.storage, i, py);
+                results.push_from_storage(&self.storage, i, py)?;
             }
         }
 
@@ -1256,7 +1256,7 @@ impl FSharpArray {
 
         // Add the remaining elements (after skipping)
         for i in count..len {
-            results.push_from_storage(&self.storage, i, py);
+            results.push_from_storage(&self.storage, i, py)?;
         }
 
         // Construct the result array
@@ -1338,7 +1338,7 @@ impl FSharpArray {
 
             // Fill the chunk with elements from the source array
             for i in start..end {
-                chunk.push_from_storage(&self.storage, i, py);
+                chunk.push_from_storage(&self.storage, i, py)?;
             }
 
             // Add the chunk to results
@@ -1494,7 +1494,7 @@ impl FSharpArray {
 
             // Copy existing elements from current storage to new storage
             for i in 0..current_len {
-                new_storage.push_from_storage(&self.storage, i, py);
+                new_storage.push_from_storage(&self.storage, i, py)?;
             }
 
             // Fill remaining space with zero value
@@ -1926,7 +1926,7 @@ impl FSharpArray {
 
             // Copy elements for this chunk
             for j in 0..chunk_size {
-                chunk.push_from_storage(&self.storage, start + j, py);
+                chunk.push_from_storage(&self.storage, start + j, py)?;
             }
 
             // Add the chunk to results
@@ -2507,7 +2507,7 @@ impl FSharpArray {
 
         // Copy elements before the insertion point
         for i in 0..index {
-            target.storage.push_from_storage(&self.storage, i, py);
+            target.storage.push_from_storage(&self.storage, i, py)?;
         }
 
         // Insert the new value
@@ -2515,7 +2515,7 @@ impl FSharpArray {
 
         // Copy elements after the insertion point
         for i in index..len {
-            target.storage.push_from_storage(&self.storage, i, py);
+            target.storage.push_from_storage(&self.storage, i, py)?;
         }
 
         Ok(target)
@@ -2547,7 +2547,7 @@ impl FSharpArray {
         // Copy elements before the insertion point
         if index > 0 {
             for i in 0..index {
-                target.storage.push_from_storage(&self.storage, i, py);
+                target.storage.push_from_storage(&self.storage, i, py)?;
             }
         }
 
@@ -2559,7 +2559,7 @@ impl FSharpArray {
         // Copy elements after the insertion point
         if index < len {
             for i in index..len {
-                target.storage.push_from_storage(&self.storage, i, py);
+                target.storage.push_from_storage(&self.storage, i, py)?;
             }
         }
 
@@ -2641,30 +2641,34 @@ impl FSharpArray {
     ) -> PyResult<FSharpArray> {
         let array2 = ensure_array(py, array2)?;
 
-        // Verify that both arrays have the same type
-        if self.storage.get_type() != array2.storage.get_type() {
-            return Err(PyErr::new::<exceptions::PyValueError, _>(format!(
-                "Cannot append arrays of different types: {:?} and {:?}",
-                self.storage.get_type(),
-                array2.storage.get_type()
-            )));
-        }
+        // A `'T[]` built in generic code has generic storage even when `'T` has a typed storage.
+        let default_type = match (self.storage.get_type(), array2.storage.get_type()) {
+            (type1, type2) if type1 == type2 => type1,
+            (ArrayType::Generic, type2) => type2,
+            (type1, ArrayType::Generic) => type1,
+            (type1, type2) => {
+                return Err(PyErr::new::<exceptions::PyValueError, _>(format!(
+                    "Cannot append arrays of different types: {:?} and {:?}",
+                    type1, type2
+                )));
+            }
+        };
 
         let len1 = self.storage.len();
         let len2 = array2.storage.len();
 
         // Get constructor from cons parameter or use default
-        let fs_cons = FSharpCons::extract(cons, self.storage.get_type());
+        let fs_cons = FSharpCons::extract(cons, default_type);
         let mut builder = fs_cons.create(len1 + len2);
 
         // Copy elements from first array
         for i in 0..len1 {
-            builder.push_from_storage(&self.storage, i, py);
+            builder.push_from_storage(&self.storage, i, py)?;
         }
 
         // Copy elements from second array
         for i in 0..len2 {
-            builder.push_from_storage(&array2.storage, i, py);
+            builder.push_from_storage(&array2.storage, i, py)?;
         }
 
         // Create the final array
@@ -2904,7 +2908,7 @@ impl FSharpArray {
 
         // Copy elements from source array to new array
         for i in 0..count {
-            builder.push_from_storage(&self.storage, start_index as usize + i, py);
+            builder.push_from_storage(&self.storage, start_index as usize + i, py)?;
         }
 
         Ok(FSharpArray { storage: builder })
@@ -4832,16 +4836,13 @@ pub fn concat(
         return fs_cons.allocate(py, 0);
     }
 
-    // Determine the target type from cons or first array
-    let target_type = if let Some(cons) = cons {
-        if let Ok(fs_cons) = cons.extract::<PyRef<'_, FSharpCons>>() {
-            fs_cons.array_type.clone()
-        } else {
-            collected_arrays[0].storage.get_type().clone()
-        }
-    } else {
-        collected_arrays[0].storage.get_type().clone()
-    };
+    // A `'T[]` built in generic code has generic storage even when `'T` has a typed storage.
+    let default_type = collected_arrays
+        .iter()
+        .map(|array| array.storage.get_type())
+        .find(|array_type| **array_type != ArrayType::Generic)
+        .unwrap_or(&ArrayType::Generic);
+    let target_type = FSharpCons::extract(cons, default_type).array_type;
 
     // Allocate result array with exact capacity needed
     let mut result_storage = NativeArray::new(&target_type, Some(total_len));
@@ -4849,7 +4850,7 @@ pub fn concat(
     // Copy all elements from all arrays in a single pass
     for array in &collected_arrays {
         for i in 0..array.__len__() {
-            result_storage.push_from_storage(&array.storage, i, py);
+            result_storage.push_from_storage(&array.storage, i, py)?;
         }
     }
 

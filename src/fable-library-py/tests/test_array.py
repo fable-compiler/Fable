@@ -1107,6 +1107,28 @@ def test_array_append() -> None:
     assert result_string[4] == "e"
 
 
+def test_array_append_typed_and_generic_storage() -> None:
+    """Test appending a typed array and an array with generic storage."""
+    typed_arr: Array[byte] = Array[byte]([byte(1), byte(2)])
+    generic_arr: Array[Any] = Array[Any]([byte(3)])
+    assert list(array.append(typed_arr, generic_arr)) == [1, 2, 3]
+    assert list(array.append(generic_arr, typed_arr)) == [3, 1, 2]
+    assert list(array.append(generic_arr, generic_arr, array.FSharpCons[byte]("UInt8"))) == [3, 3]
+
+    int32_arr: Array[int32] = Array[int32]([1, 2])
+    with pytest.raises(ValueError):
+        array.append(typed_arr, int32_arr)
+
+
+def test_array_concat_typed_and_generic_storage() -> None:
+    """Test concatenating typed arrays and arrays with generic storage."""
+    typed_arr: Array[byte] = Array[byte]([byte(1), byte(2)])
+    generic_arr: Array[Any] = Array[Any]([byte(3)])
+    assert list(array.concat([typed_arr, generic_arr])) == [1, 2, 3]
+    assert list(array.concat([generic_arr, typed_arr])) == [3, 1, 2]
+    assert list(array.concat([generic_arr, generic_arr], array.FSharpCons[byte]("UInt8"))) == [3, 3]
+
+
 def test_array_error_handling() -> None:
     """Test error handling in array operations."""
     # Test index out of range
