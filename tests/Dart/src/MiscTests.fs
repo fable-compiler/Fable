@@ -74,7 +74,26 @@ type GenericNameRecord<'a> =
 
     static member Stringify v = string v
 
+type FailurePatternError(msg: string) =
+    inherit exn(msg)
+
+let failureMessage (error: exn) =
+    match error with
+    | Failure message -> Some message
+    | _ -> None
+
 let tests() =
+    testCase "Failure pattern matches exceptions of type System.Exception" <| fun () ->
+        (try failwith "plain" with e -> e) |> failureMessage |> equal (Some "plain")
+        Failure "ctor" |> failureMessage |> equal (Some "ctor")
+        Exception "direct" |> failureMessage |> equal (Some "direct")
+
+    testCase "Failure pattern doesn't match other exception types" <| fun () ->
+        ArgumentException "bad" |> failureMessage |> equal None
+        InvalidOperationException "nope" |> failureMessage |> equal None
+        FailurePatternError "class" |> failureMessage |> equal None
+        (try invalidOp "op" with e -> e) |> failureMessage |> equal None
+
     testCase "Compiler-generated generic names do not clash with the type's own" <| fun () ->
         GenericNameRecord<string>.Stringify 456 |> equal "456"
         { Value = "x" }.Value |> equal "x"

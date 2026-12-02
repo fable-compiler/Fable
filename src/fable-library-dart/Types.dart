@@ -14,6 +14,11 @@ class ExceptionBase implements Exception {
   String toString() => this.message;
 }
 
+Some<String>? failurePattern(Object? e) =>
+    e is ExceptionBase && e.runtimeType == ExceptionBase
+        ? Some(e.message)
+        : null;
+
 T value<T>(Some<T>? option) => option!.value;
 
 Some<T>? toOption<T>(T? value) => value != null ? Some(value) : null;
