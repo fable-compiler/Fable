@@ -1,5 +1,5 @@
 pub mod Console_ {
-    use crate::Native_::{LrcPtr, NullableRef, eprint, print};
+    use crate::Native_::{Func1, LrcPtr, NullableRef, eprint, print};
     use crate::String_::string;
 
     #[derive(Clone, Debug)]
@@ -75,4 +75,12 @@ pub mod Console_ {
 
     #[cfg(feature = "no_std")]
     pub fn flush(_writer: LrcPtr<TextWriter>) {}
+
+    pub fn fprintf(writer: LrcPtr<TextWriter>) -> Func1<string, ()> {
+        Func1::new(move |s: string| write(writer.clone(), s))
+    }
+
+    pub fn fprintfn(writer: LrcPtr<TextWriter>) -> Func1<string, ()> {
+        Func1::new(move |s: string| writeLine(writer.clone(), s))
+    }
 }

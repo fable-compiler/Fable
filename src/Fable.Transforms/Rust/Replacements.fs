@@ -1220,11 +1220,18 @@ let fsFormat (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr op
     | "PrintFormat", None, _ -> "printf!" |> emitFormat com r t args |> Some
     | "PrintFormatLine", None, [ StringConst fmt ] -> "printfn!" |> makeRustFormatExpr com r t fmt [] |> Some
     | "PrintFormatLine", None, _ -> "printfn!" |> emitFormat com r t args |> Some
-    | "PrintFormatToTextWriter", None, [ StringConst fmt ] -> "printf!" |> makeRustFormatExpr com r t fmt [] |> Some
-    | "PrintFormatToTextWriter", None, _ -> "printf!" |> emitFormat com r t args |> Some
-    | "PrintFormatLineToTextWriter", None, [ StringConst fmt ] ->
-        "printfn!" |> makeRustFormatExpr com r t fmt [] |> Some
-    | "PrintFormatLineToTextWriter", None, _ -> "printfn!" |> emitFormat com r t args |> Some
+    | ("PrintFormatToTextWriter" | "PrintFormatLineToTextWriter" as meth), None, [ writer; fmt ] ->
+        let contName =
+            if meth = "PrintFormatLineToTextWriter" then
+                "fprintfn"
+            else
+                "fprintf"
+
+        let cont = libCall com r t "Console" contName [ writer ]
+
+        match fmt with
+        | StringConst fmt -> "kprintf!" |> makeRustFormatExpr com r t fmt [ cont ] |> Some
+        | MaybeCasted template -> Helper.Application(cont, t, [ template ], ?loc = r) |> Some
     | "PrintFormatToStringThenFail", None, [ StringConst fmt ] ->
         "failwithf!" |> makeRustFormatExpr com r t fmt [] |> Some
     | "PrintFormatToStringThenFail", None, _ -> "failwithf!" |> emitFormat com r t args |> Some
@@ -1312,8 +1319,10 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
     | "op_ComposeRight", [ f1; f2 ] -> compose com ctx r t f1 f2 |> Some
     | "op_ComposeLeft", [ f2; f1 ] -> compose com ctx r t f1 f2 |> Some
     // Strings
-    | ("PrintFormatToString" | "PrintFormatToStringThen" | "PrintFormat" | "PrintFormatLine" | "PrintFormatToError" | "PrintFormatLineToError" | "PrintFormatThen" | "PrintFormatToStringThenFail" | "PrintFormatToStringBuilder" | "PrintFormatToStringBuilderThen"), // Printf.kbprintf
+    | ("PrintFormatToString" | "PrintFormatToStringThen" | "PrintFormat" | "PrintFormatLine" | "PrintFormatToError" | "PrintFormatLineToError" | "PrintFormatToTextWriter" | "PrintFormatLineToTextWriter" | "PrintFormatThen" | "PrintFormatToStringThenFail" | "PrintFormatToStringBuilder" | "PrintFormatToStringBuilderThen"), // Printf.kbprintf
       _ -> fsFormat com ctx r t i thisArg args
+    | "ConsoleOut", _ -> libCall com r t "Console" "getOut" [] |> Some
+    | "ConsoleError", _ -> libCall com r t "Console" "getError" [] |> Some
     | ("Failure" | "FailurePattern" | "LazyPattern" | "NullArg" | "Using"), _ -> fsharpModule com ctx r t i thisArg args
     | "Lock", _ -> libCallThis com r t i "Monitor" "lock" thisArg args |> Some
     | ("IsNull" | "IsNotNull" | "IsNullV" | "NonNull" | "NonNullV" | "NullMatchPattern" | "NullValueMatchPattern" | "NonNullQuickPattern" | "NonNullQuickValuePattern" | "WithNull" | "WithNullV" | "NullV" | "NullArgCheck"),

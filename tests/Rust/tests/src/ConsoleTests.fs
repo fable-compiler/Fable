@@ -96,3 +96,21 @@ let ``TextWriter.Write and Flush work`` () =
     Console.Out.WriteLine()
     Console.Out.Flush()
     Console.Error.Flush()
+
+[<Fact>]
+let ``stdout and stderr work`` () =
+    obj.ReferenceEquals(stdout, Console.Out) |> equal true
+    obj.ReferenceEquals(stderr, Console.Error) |> equal true
+    obj.ReferenceEquals(stdout, stderr) |> equal false
+    stderr.WriteLine("stderr.WriteLine")
+    stdout.WriteLine("stdout.WriteLine")
+
+[<Fact>]
+let ``fprintf and fprintfn work`` () =
+    fprintfn stderr "fprintfn stderr %d" 1
+    fprintfn Console.Error "fprintfn Console.Error %d" 2
+    fprintfn stdout "fprintfn stdout %d" 3
+    fprintf stderr "fprintf stderr %s" "4"
+    fprintfn stderr ""
+    fprintf Console.Out "fprintf Console.Out %s" "5"
+    fprintfn Console.Out ""
