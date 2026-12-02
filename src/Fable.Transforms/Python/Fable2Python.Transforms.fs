@@ -4694,7 +4694,13 @@ let transformClassWithPrimaryConstructor
             // Don't generate exposed constructor for abstract classes since they can't be instantiated
             []
         else
-            let argExprs = consArgs.Args |> List.map (fun p -> Expression.identifier p.Arg)
+            let argExprs =
+                let argExprs = consArgs.Args |> List.map (fun p -> Expression.identifier p.Arg)
+
+                match consArgs.VarArg with
+                | Some varArg -> argExprs @ [ Expression.starred (Expression.identifier varArg.Arg) ]
+                | None -> argExprs
+
             let exposedConsBody = Expression.call (classIdent, argExprs)
             let name = com.GetIdentifier(ctx, cons.Name)
 

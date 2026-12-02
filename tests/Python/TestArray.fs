@@ -8,6 +8,22 @@ type ParamArrayTest =
 
 let add (xs: int[]) = ParamArrayTest.Add(xs)
 
+type ParamArrayCtor([<System.ParamArray>] xs: int[]) =
+    member _.Length = xs.Length
+    member _.Sum = Array.sum xs
+
+type ParamArrayCtorWithArg(name: string, [<System.ParamArray>] xs: int[]) =
+    member _.Name = name
+    member _.Length = xs.Length
+    member _.Sum = Array.sum xs
+
+type ParamArrayCtorDerived([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayCtor(ys)
+    member _.DerivedLength = ys.Length
+
+type ParamArrayCtorGeneric<'T>([<System.ParamArray>] xs: 'T[]) =
+    member _.Items = xs
+
 #if FABLE_COMPILER
 open Fable.Core
 
@@ -192,6 +208,46 @@ let ``test Can spread a complex expression`` () =
     let sideEffect (ar: int[]) = ar.[1] <- 5
     ParamArrayTest.Add(let ar = [|1;2;3|] in sideEffect ar; ar)
     |> equal 9
+
+[<Fact>]
+let ``test ParamArrayAttribute works in a primary constructor`` () =
+    ParamArrayCtor().Length |> equal 0
+    ParamArrayCtor(7).Length |> equal 1
+    ParamArrayCtor(1, 2, 3).Length |> equal 3
+    ParamArrayCtor(1, 2, 3).Sum |> equal 6
+
+[<Fact>]
+let ``test Passing an array to ParamArrayAttribute works in a primary constructor`` () =
+    let xs = [| 4; 5 |]
+    ParamArrayCtor([| 1; 2; 3 |]).Length |> equal 3
+    ParamArrayCtor(xs).Length |> equal 2
+    ParamArrayCtor(xs).Sum |> equal 9
+
+[<Fact>]
+let ``test ParamArrayAttribute works in a primary constructor with other arguments`` () =
+    ParamArrayCtorWithArg("a").Length |> equal 0
+    ParamArrayCtorWithArg("a", 7).Length |> equal 1
+    ParamArrayCtorWithArg("a", 1, 2, 3).Length |> equal 3
+    ParamArrayCtorWithArg("a", [| 1; 2; 3 |]).Sum |> equal 6
+    ParamArrayCtorWithArg("a", 1, 2, 3).Name |> equal "a"
+
+[<Fact>]
+let ``test ParamArrayAttribute works in the primary constructor of a derived class`` () =
+    let d = ParamArrayCtorDerived(1, 2)
+    d.Length |> equal 2
+    d.DerivedLength |> equal 2
+    d.Sum |> equal 3
+    ParamArrayCtorDerived().Length |> equal 0
+
+[<Fact>]
+let ``test ParamArrayAttribute works in a generic primary constructor`` () =
+    ParamArrayCtorGeneric<int>().Items.Length |> equal 0
+    ParamArrayCtorGeneric("a", "b").Items |> equal [| "a"; "b" |]
+
+[<Fact>]
+let ``test ParamArrayAttribute works in a constructor called from a lambda`` () =
+    let f = fun x -> ParamArrayCtorWithArg("q", x, x, x)
+    [ 1; 2 ] |> List.sumBy (fun x -> (f x).Sum) |> equal 9
 
 [<Fact>]
 let ``test Mapping from values to functions works`` () =
