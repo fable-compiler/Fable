@@ -52,6 +52,11 @@ class TimeoutErrorBase(ExceptionBase, TimeoutError):
     """A timeout error with .NET message and inner-exception support."""
 
 
+def failure_pattern(error: BaseException) -> str | None:
+    """Return the message when the exact type is the one ``failwith`` or ``System.Exception`` creates."""
+    return str(error) if type(error) in (Exception, ExceptionBase) else None
+
+
 __all__ = [
     "ExceptionBase",
     "IndexErrorBase",
@@ -62,4 +67,5 @@ __all__ = [
     "TimeoutErrorBase",
     "ValueErrorBase",
     "ZeroDivisionErrorBase",
+    "failure_pattern",
 ]

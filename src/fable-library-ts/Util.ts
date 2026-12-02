@@ -104,6 +104,11 @@ export function isException(x: any) {
   return x instanceof Exception || x instanceof Error;
 }
 
+export function failurePattern(x: any): string | undefined {
+  const ctor = x?.constructor;
+  return ctor === Exception || ctor === Error ? x.message : undefined;
+}
+
 export function isPromise(x: any) {
   return x instanceof Promise;
 }
