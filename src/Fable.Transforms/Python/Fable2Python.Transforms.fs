@@ -104,10 +104,13 @@ let getMemberArgsAndBody (com: IPythonCompiler) ctx kind hasSpread (args: Fable.
     let ctx =
         { ctx with ScopedTypeParams = Set.union ctx.ScopedTypeParams genTypeParams }
 
+    let fableArgs, fableBody = args, body
+
     let args, body, returnType, _typeParams =
         Annotation.transformFunctionWithAnnotations com ctx funcName args body
 
     let args = adjustArgsForSpread hasSpread args
+    let body = convertVarArgToArray com ctx fableArgs fableBody args body
 
     args, body, returnType
 

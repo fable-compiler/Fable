@@ -25,6 +25,16 @@ type ParamArrayCtorDerived([<System.ParamArray>] ys: int[]) =
 type ParamArrayCtorGeneric<'T>([<System.ParamArray>] xs: 'T[]) =
     member _.Items = xs
 
+type ParamArrayMutable([<System.ParamArray>] xs: int[]) =
+    new(name: string, [<System.ParamArray>] xs: int[]) = ParamArrayMutable(Array.append xs [| name.Length |])
+    member _.Items = xs
+    member _.Set(i, v) = xs.[i] <- v
+    static member Append([<System.ParamArray>] xs: int[]) = Array.append xs [| 9 |]
+
+    static member SetFirst([<System.ParamArray>] xs: int[]) =
+        xs.[0] <- 7
+        xs
+
 #if FABLE_COMPILER
 open Fable.Core
 
@@ -159,6 +169,17 @@ let tests =
     testCase "ParamArrayAttribute works in a constructor called from a lambda" <| fun () ->
         let f = fun x -> ParamArrayCtorWithArg("q", x, x, x)
         [ 1; 2 ] |> List.sumBy (fun x -> (f x).Sum) |> equal 9
+
+    testCase "ParamArrayAttribute argument is an array in a method" <| fun () ->
+        ParamArrayMutable.Append(1, 2) |> equal [| 1; 2; 9 |]
+        ParamArrayMutable.SetFirst(1, 2) |> equal [| 7; 2 |]
+
+    testCase "ParamArrayAttribute argument is an array in a constructor" <| fun () ->
+        let m = ParamArrayMutable(1, 2, 3)
+        m.Set(0, 5)
+        m.Items |> equal [| 5; 2; 3 |]
+        Array.append m.Items [| 1 |] |> equal [| 5; 2; 3; 1 |]
+        ParamArrayMutable("ab", 1, 2).Items |> equal [| 1; 2; 2 |]
 
 #if FABLE_COMPILER_JAVASCRIPT
     testCase "Typed Arrays work" <| fun () ->
