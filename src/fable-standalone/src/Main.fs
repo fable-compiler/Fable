@@ -319,8 +319,8 @@ let private toTextTag (tag: FcsTextTag) =
     | FcsTextTag.UnknownType -> TextTag.UnknownType
     | FcsTextTag.UnknownEntity -> TextTag.UnknownEntity
 
-let private toTaggedText (tts: FSharp.Compiler.Text.TaggedText[]) : TaggedText[] =
-    tts
+let private toTaggedText (richText: FSharp.Compiler.Text.RichText) : TaggedText[] =
+    richText.Parts
     |> Array.map (fun x ->
         {
             Tag = toTextTag x.Tag
@@ -439,7 +439,7 @@ let private toTokenColor (color: FSharpTokenColorKind) =
     | _ -> TokenColor.Default
 
 let tokenize (source: string) (defines: string[]) : Token[][] =
-    let tokenizer = FSharpSourceTokenizer(List.ofArray defines, None, None, None)
+    let tokenizer = FSharpSourceTokenizer(List.ofArray defines, None, None)
 
     let tokenizeLine (state: FSharpTokenizerLexState) (line: string) =
         let lineTokenizer = tokenizer.CreateLineTokenizer(line.TrimEnd('\r'))

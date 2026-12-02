@@ -31,5 +31,3 @@ val stringInComment: n: int -> m: range -> args: LexArgs -> skip: bool -> lexbuf
 val verbatimStringInComment: n: int -> m: range -> args: LexArgs -> skip: bool -> lexbuf: LexBuffer<char> -> token
 /// Rule tripleQuoteStringInComment
 val tripleQuoteStringInComment: n: int -> m: range -> args: LexArgs -> skip: bool -> lexbuf: LexBuffer<char> -> token
-/// Rule mlOnly
-val mlOnly: m: range -> args: LexArgs -> skip: bool -> lexbuf: LexBuffer<char> -> token
