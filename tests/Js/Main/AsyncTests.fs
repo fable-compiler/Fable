@@ -1047,6 +1047,71 @@ let tests =
             equal false replied
         }
 
+    testCaseAsync "MailboxProcessor.Start with isThrowExceptionAfterDisposed works" <| fun () ->
+        async {
+            let log = ResizeArray<int>()
+            let agent = MailboxProcessor<int>.Start((fun inbox -> async {
+                while true do
+                    let! msg = inbox.Receive()
+                    log.Add msg }), true)
+            agent.Post 1
+            do! Async.Sleep 200
+            equal [|1|] (log.ToArray())
+            agent.Dispose()
+            agent.Dispose()
+            let thrown = try agent.Post 2; false with :? ObjectDisposedException -> true
+            equal true thrown
+            do! Async.Sleep 100
+            equal [|1|] (log.ToArray())
+        }
+
+    testCaseAsync "MailboxProcessor constructor with isThrowExceptionAfterDisposed works" <| fun () ->
+        async {
+            let log = ResizeArray<int>()
+            let agent = new MailboxProcessor<int>((fun inbox -> async {
+                while true do
+                    let! msg = inbox.Receive()
+                    log.Add msg }), false)
+            agent.Start()
+            agent.Post 1
+            do! Async.Sleep 200
+            agent.Dispose()
+            agent.Post 2
+            do! Async.Sleep 100
+            equal [|1|] (log.ToArray())
+            let throwing = new MailboxProcessor<AsyncReplyChannel<int>>((fun _ -> async.Zero()), true)
+            throwing.Dispose()
+            let thrown = try throwing.PostAndAsyncReply id |> ignore; false with :? ObjectDisposedException -> true
+            equal true thrown
+        }
+
+    testCaseAsync "MailboxProcessor with isThrowExceptionAfterDisposed and a cancellation token works" <| fun () ->
+        async {
+            let log = ResizeArray<int>()
+            use cts = new Threading.CancellationTokenSource()
+            let body (inbox: MailboxProcessor<int>) = async {
+                while true do
+                    let! msg = inbox.Receive()
+                    log.Add msg }
+            let started = MailboxProcessor<int>.Start(body, true, cts.Token)
+            let created = new MailboxProcessor<int>(body, true, cts.Token)
+            created.Start()
+            started.Post 1
+            do! Async.Sleep 100
+            created.Post 2
+            do! Async.Sleep 100
+            equal [|1; 2|] (log.ToArray())
+            cts.Cancel()
+            started.Post 3
+            created.Post 4
+            do! Async.Sleep 100
+            equal [|1; 2|] (log.ToArray())
+            started.Dispose()
+            created.Dispose()
+            let thrown (agent: MailboxProcessor<int>) = try agent.Post 5; false with :? ObjectDisposedException -> true
+            equal (true, true) (thrown started, thrown created)
+        }
+
     testCaseAsync "MailboxProcessor.postAndAsyncReply works" <| fun () ->
         async {
             let formatString = "Msg: {0} - {1}"

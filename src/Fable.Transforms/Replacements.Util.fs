@@ -378,6 +378,18 @@ let (|BuiltinSystemException|_|) (ent: string) =
         Some entName
     | _ -> None
 
+// isThrowExceptionAfterDisposed follows cancellationToken in the library signatures
+let mailboxArgs (i: CallInfo) (args: Expr list) =
+    match args, i.SignatureArgTypes with
+    | body :: isThrow :: rest, bodyType :: (Boolean as isThrowType) :: restTypes ->
+        let token, tokenType =
+            match rest, restTypes with
+            | token :: _, tokenType :: _ -> token, tokenType
+            | _ -> Value(NewOption(None, Any, false), None), Option(Any, false)
+
+        [ body; token; isThrow ], [ bodyType; tokenType; isThrowType ]
+    | _ -> args, i.SignatureArgTypes
+
 let getElementType =
     function
     | Array(t, _) -> t

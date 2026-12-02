@@ -5117,30 +5117,14 @@ let observable (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (_: Exp
 let mailbox (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match thisArg with
     | None ->
+        let args, argTypes = mailboxArgs i args
+
         match i.CompiledName with
         | ".ctor" ->
-            Helper.LibCall(
-                com,
-                "MailboxProcessor",
-                "default",
-                t,
-                args,
-                i.SignatureArgTypes,
-                isConstructor = true,
-                ?loc = r
-            )
+            Helper.LibCall(com, "MailboxProcessor", "default", t, args, argTypes, isConstructor = true, ?loc = r)
             |> Some
         | "Start" ->
-            Helper.LibCall(
-                com,
-                "MailboxProcessor",
-                "start",
-                t,
-                args,
-                i.SignatureArgTypes,
-                genArgs = i.GenericArgs,
-                ?loc = r
-            )
+            Helper.LibCall(com, "MailboxProcessor", "start", t, args, argTypes, genArgs = i.GenericArgs, ?loc = r)
             |> Some
         | _ -> None
     | Some callee ->

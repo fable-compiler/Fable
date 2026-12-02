@@ -16,7 +16,7 @@ from .async_builder import (
     protected_cont,
 )
 from .option import erase, some
-from .system import TimeoutException__ctor_Z721C83C5
+from .system import ObjectDisposedException__ctor_Z721C83C5, TimeoutException__ctor_Z721C83C5
 
 
 class AsyncReplyChannel[Reply]:
@@ -32,6 +32,7 @@ class MailboxProcessor[Msg]:
         self,
         body: Callable[[MailboxProcessor[Msg]], Async[None]],
         cancellation_token: CancellationToken | None = None,
+        is_throw_exception_after_disposed: bool = False,
     ):
         self.messages: SimpleQueue[Msg] = SimpleQueue()
         self.token = cancellation_token or CancellationToken()
@@ -41,6 +42,7 @@ class MailboxProcessor[Msg]:
         # Holds the continuation i.e the `done` callback of Async.from_continuations returned by `receive`.
         self.continuation: Continuations[Any] | None = None
         self.is_disposed = False
+        self.is_throw_exception_after_disposed = is_throw_exception_after_disposed
 
     def post(self, msg: Msg) -> None:
         """Post a message synchronously to the mailbox processor.
@@ -228,6 +230,8 @@ class MailboxProcessor[Msg]:
     def __enqueue(self, msg: Msg) -> None:
         with self.lock:
             if self.is_disposed:
+                if self.is_throw_exception_after_disposed:
+                    raise ObjectDisposedException__ctor_Z721C83C5("Mailbox")
                 return
             self.messages.put(msg)
 
@@ -242,8 +246,9 @@ class MailboxProcessor[Msg]:
         cls,
         body: Callable[[MailboxProcessor[Msg]], Async[None]],
         cancellation_token: CancellationToken | None = None,
+        is_throw_exception_after_disposed: bool = False,
     ) -> MailboxProcessor[Msg]:
-        mbox: MailboxProcessor[Msg] = MailboxProcessor(body, cancellation_token)
+        mbox: MailboxProcessor[Msg] = MailboxProcessor(body, cancellation_token, is_throw_exception_after_disposed)
         start_immediate(body(mbox), mbox.token)
         return mbox
 
@@ -274,8 +279,9 @@ def start_instance(mbox: MailboxProcessor[Any]) -> None:
 def start[Msg](
     body: Callable[[MailboxProcessor[Msg]], Async[None]],
     cancellationToken: CancellationToken | None = None,
+    is_throw_exception_after_disposed: bool = False,
 ) -> MailboxProcessor[Msg]:
-    mbox = MailboxProcessor(body, cancellationToken)
+    mbox = MailboxProcessor(body, cancellationToken, is_throw_exception_after_disposed)
     start_instance(mbox)
     return mbox
 
