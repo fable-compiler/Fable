@@ -40,6 +40,7 @@ class MailboxProcessor[Msg]:
 
         # Holds the continuation i.e the `done` callback of Async.from_continuations returned by `receive`.
         self.continuation: Continuations[Any] | None = None
+        self.is_disposed = False
 
     def post(self, msg: Msg) -> None:
         """Post a message synchronously to the mailbox processor.
@@ -54,7 +55,7 @@ class MailboxProcessor[Msg]:
         Returns:
             None
         """
-        self.messages.put(msg)
+        self.__enqueue(msg)
         self.__process_events()
 
     def post_and_async_reply[Reply](self, build_message: Callable[[AsyncReplyChannel[Reply]], Msg]) -> Async[Reply]:
@@ -102,7 +103,7 @@ class MailboxProcessor[Msg]:
             check_completion()
 
         reply_channel: AsyncReplyChannel[Reply] = AsyncReplyChannel(reply_callback)
-        self.messages.put(build_message(reply_channel))
+        self.__enqueue(build_message(reply_channel))
         self.__process_events()
 
         def callback(conts: Continuations[Any]) -> None:
@@ -224,11 +225,17 @@ class MailboxProcessor[Msg]:
         if cont:
             cont[0](msg)
 
-    def Dispose(self) -> None:
-        """Like .NET, disposing neither stops the agent nor drops its messages.
+    def __enqueue(self, msg: Msg) -> None:
+        with self.lock:
+            if self.is_disposed:
+                return
+            self.messages.put(msg)
 
-        .NET only releases a wait handle, which has no counterpart here.
-        """
+    def Dispose(self) -> None:
+        """Drop the queued messages and ignore the messages posted from now on."""
+        with self.lock:
+            self.messages = SimpleQueue()
+            self.is_disposed = True
 
     @classmethod
     def start(

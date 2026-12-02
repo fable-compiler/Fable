@@ -59,6 +59,7 @@ export class MailboxProcessor<Msg> implements IDisposable {
   public messages: MailboxQueue<Msg>;
 
   public continuation?: Continuation<Msg>;
+  public isDisposed = false;
 
   constructor(body: MailboxBody<Msg>, cancellationToken?: CancellationToken) {
     this.body = body;
@@ -66,8 +67,16 @@ export class MailboxProcessor<Msg> implements IDisposable {
     this.messages = new MailboxQueue<Msg>();
   }
 
-  // decision: like .NET, disposing neither stops the agent nor drops its messages; .NET only releases a wait handle
-  public Dispose() { /* Nothing to release. */ }
+  public Dispose() {
+    this.messages = new MailboxQueue<Msg>();
+    this.isDisposed = true;
+  }
+}
+
+function __enqueue<Msg>($this: MailboxProcessor<Msg>, message: Msg) {
+  if (!$this.isDisposed) {
+    $this.messages.add(message);
+  }
 }
 
 function __processEvents<Msg>($this: MailboxProcessor<Msg>) {
@@ -143,7 +152,7 @@ export function tryReceive<Msg>($this: MailboxProcessor<Msg>, timeout?: number):
 }
 
 export function post<Msg>($this: MailboxProcessor<Msg>, message: Msg) {
-  $this.messages.add(message);
+  __enqueue($this, message);
   __processEvents($this);
 }
 
@@ -170,7 +179,7 @@ export function postAndAsyncReply<Reply, Msg>(
       checkCompletion();
     },
   };
-  $this.messages.add(buildMessage(reply));
+  __enqueue($this, buildMessage(reply));
   __processEvents($this);
   return fromContinuations((conts: Continuations<Reply>) => {
     continuation = conts[0];
