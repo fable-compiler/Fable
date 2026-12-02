@@ -2666,8 +2666,8 @@ let console (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
     match i.CompiledName with
     | "get_Out" -> libCall com r t "Console" "getOut" [] |> Some
     | "get_Error" -> libCall com r t "Console" "getError" [] |> Some
-    | "Write" -> "printf!" |> emitFormat com r t args |> Some
-    | "WriteLine" -> "printfn!" |> emitFormat com r t args |> Some
+    | "Write" -> "printf!" |> emitFormat com r t (consoleArgs com args) |> Some
+    | "WriteLine" -> "printfn!" |> emitFormat com r t (consoleArgs com args) |> Some
     | _ -> None
 
 let textWriter (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =

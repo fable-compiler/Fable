@@ -81,6 +81,12 @@ let ``TextWriter.WriteLine overloads work`` () =
     Console.Error.WriteLine((null: string))
 
 [<Fact>]
+let ``Console.WriteLine works with a char array`` () =
+    Console.WriteLine([| 'a'; 'b' |])
+    Console.Write([| 'c'; 'd' |])
+    Console.WriteLine()
+
+[<Fact>]
 let ``TextWriter.Write and Flush work`` () =
     Console.Error.Write("stderr ")
     Console.Error.Write(1)
