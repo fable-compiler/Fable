@@ -13,6 +13,7 @@ from typing import (
 
 from .array_ import Array
 from .core import FSharpRef
+from .exception_bases import KeyNotFoundException
 from .protocols import IEnumerable_1
 from .union import Union
 from .util import to_iterable
@@ -198,7 +199,7 @@ def get_item_from_dict(map: Mapping[_K, _V], key: _K) -> _V:
     if key in map:
         return map[key]
     else:
-        raise Exception(f"The given key '{key}' was not present in the dictionary.")
+        raise KeyNotFoundException(f"The given key '{key}' was not present in the dictionary.")
 
 
 def contains_value(v: _V, map: Mapping[Any, _V]) -> bool:

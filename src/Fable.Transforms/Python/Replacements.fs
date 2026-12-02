@@ -806,8 +806,8 @@ let tryEntityIdent (com: Compiler) entFullName =
     | "System.Threading.Tasks.TaskCanceledException" ->
         makeImportLib com Any "TaskCanceledError" "async_builder" |> Some
     | "System.Diagnostics.Stopwatch" -> makeImportLib com Any "StopWatch" "diagnostics" |> Some
-    // | "System.Collections.Generic.KeyNotFoundException" ->
-    //     makeImportLib com Any "KeyNotFoundException" "System.Collections.Generic" |> Some
+    | "System.Collections.Generic.KeyNotFoundException" ->
+        makeImportLib com Any "KeyNotFoundException" "exception_bases" |> Some
     | "System.ObjectDisposedException" -> makeImportLib com Any "ObjectDisposedException" "System" |> Some
     | BuiltinSystemException entName -> makeImportLib com Any entName "System" |> Some
     // | Naming.EndsWith "Exception" _ -> makeIdentExpr "Exception" |> Some
@@ -2970,7 +2970,9 @@ let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr 
         | "System.Threading.Tasks.TaskCanceledException" ->
             Helper.LibCall(com, "async_builder", "TaskCanceledError", t, args, isConstructor = true, ?loc = r)
             |> Some
-        // | "System.Collections.Generic.KeyNotFoundException"
+        | "System.Collections.Generic.KeyNotFoundException" ->
+            Helper.LibCall(com, "exception_bases", "KeyNotFoundException", t, args, isConstructor = true, ?loc = r)
+            |> Some
         | "System.ObjectDisposedException"
         | BuiltinSystemException _ -> bclType com ctx r t i thisArg args
         | _ ->
