@@ -48,7 +48,166 @@ let ``test MailboxProcessor.post works`` () =
         equal (Some 2) res
         agent.Post(3)
         equal (Some 2) res  // Mailbox has finished
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
+
+[<Fact>]
+let ``test MailboxProcessor can be disposed`` () =
+    async {
+        let mutable res = None
+        do! async {
+            use agent = MailboxProcessor<int>.Start(fun inbox -> async {
+                let! msg = inbox.Receive()
+                res <- Some msg
+            })
+            agent.Post(1)
+            do! Async.Sleep 200
+        }
+        equal (Some 1) res
+        let agent = new MailboxProcessor<int>(fun _ -> async.Zero())
+        (agent :> IDisposable).Dispose()
+        agent.Dispose()
+    } |> Async.RunSynchronously
+
+[<Fact>]
+let ``test MailboxProcessor.Dispose drops the queued messages`` () =
+    async {
+        let log = ResizeArray<int>()
+        let agent = MailboxProcessor<int>.Start(fun inbox -> async {
+            do! Async.Sleep 50
+            while true do
+                let! msg = inbox.Receive()
+                log.Add msg })
+        agent.Post 1
+        agent.Post 2
+        agent.Dispose()
+        agent.Post 3
+        (agent :> IDisposable).Dispose()
+        agent.Post 4
+        do! Async.Sleep 200
+        equal [||] (log.ToArray())
+    } |> Async.RunSynchronously
+
+[<Fact>]
+let ``test MailboxProcessor.Post is ignored after Dispose`` () =
+    async {
+        let log = ResizeArray<int>()
+        let agent = MailboxProcessor<int>.Start(fun inbox -> async {
+            while true do
+                let! msg = inbox.Receive()
+                log.Add msg })
+        agent.Post 1
+        do! Async.Sleep 200
+        equal [|1|] (log.ToArray())
+        agent.Dispose()
+        agent.Post 2
+        do! Async.Sleep 100
+        equal [|1|] (log.ToArray())
+    } |> Async.RunSynchronously
+
+[<Fact>]
+let ``test MailboxProcessor disposed before Start receives nothing`` () =
+    async {
+        let log = ResizeArray<int>()
+        let agent = new MailboxProcessor<int>(fun inbox -> async {
+            while true do
+                let! msg = inbox.Receive()
+                log.Add msg })
+        agent.Post 1
+        agent.Dispose()
+        agent.Post 2
+        agent.Start()
+        agent.Post 3
+        do! Async.Sleep 100
+        equal [||] (log.ToArray())
+    } |> Async.RunSynchronously
+
+[<Fact>]
+let ``test MailboxProcessor.PostAndAsyncReply never completes after Dispose`` () =
+    async {
+        let agent = MailboxProcessor<AsyncReplyChannel<int>>.Start(fun inbox -> async {
+            while true do
+                let! channel = inbox.Receive()
+                channel.Reply 7 })
+        let! reply = agent.PostAndAsyncReply id
+        equal 7 reply
+        agent.Dispose()
+        let mutable built = false
+        let mutable replied = false
+        async {
+            let! _ = agent.PostAndAsyncReply(fun channel -> built <- true; channel)
+            replied <- true } |> Async.StartImmediate
+        do! Async.Sleep 100
+        equal true built
+        equal false replied
+    } |> Async.RunSynchronously
+
+[<Fact>]
+let ``test MailboxProcessor.Start with isThrowExceptionAfterDisposed works`` () =
+    async {
+        let log = ResizeArray<int>()
+        let agent = MailboxProcessor<int>.Start((fun inbox -> async {
+            while true do
+                let! msg = inbox.Receive()
+                log.Add msg }), true)
+        agent.Post 1
+        do! Async.Sleep 200
+        equal [|1|] (log.ToArray())
+        agent.Dispose()
+        agent.Dispose()
+        let thrown = try agent.Post 2; false with :? ObjectDisposedException -> true
+        equal true thrown
+        do! Async.Sleep 100
+        equal [|1|] (log.ToArray())
+    } |> Async.RunSynchronously
+
+[<Fact>]
+let ``test MailboxProcessor constructor with isThrowExceptionAfterDisposed works`` () =
+    async {
+        let log = ResizeArray<int>()
+        let agent = new MailboxProcessor<int>((fun inbox -> async {
+            while true do
+                let! msg = inbox.Receive()
+                log.Add msg }), false)
+        agent.Start()
+        agent.Post 1
+        do! Async.Sleep 200
+        agent.Dispose()
+        agent.Post 2
+        do! Async.Sleep 100
+        equal [|1|] (log.ToArray())
+        let throwing = new MailboxProcessor<AsyncReplyChannel<int>>((fun _ -> async.Zero()), true)
+        throwing.Dispose()
+        let thrown = try throwing.PostAndAsyncReply id |> ignore; false with :? ObjectDisposedException -> true
+        equal true thrown
+    } |> Async.RunSynchronously
+
+[<Fact>]
+let ``test MailboxProcessor with isThrowExceptionAfterDisposed and a cancellation token works`` () =
+    async {
+        let log = ResizeArray<int>()
+        use cts = new Threading.CancellationTokenSource()
+        let body (inbox: MailboxProcessor<int>) = async {
+            while true do
+                let! msg = inbox.Receive()
+                log.Add msg }
+        let started = MailboxProcessor<int>.Start(body, true, cts.Token)
+        let created = new MailboxProcessor<int>(body, true, cts.Token)
+        created.Start()
+        started.Post 1
+        do! Async.Sleep 100
+        created.Post 2
+        do! Async.Sleep 100
+        equal [|1; 2|] (log.ToArray())
+        cts.Cancel()
+        started.Post 3
+        created.Post 4
+        do! Async.Sleep 100
+        equal [|1; 2|] (log.ToArray())
+        started.Dispose()
+        created.Dispose()
+        let thrown (agent: MailboxProcessor<int>) = try agent.Post 5; false with :? ObjectDisposedException -> true
+        equal (true, true) (thrown started, thrown created)
+    } |> Async.RunSynchronously
 
 // PostAndAsyncReply
 
@@ -67,7 +226,7 @@ let ``test MailboxProcessor.postAndAsyncReply works`` () =
         equal "Msg: 0 - Hi" resp
         let! resp = agent.PostAndAsyncReply(fun replyChannel -> "Bye", replyChannel)
         equal "Msg: 1 - Bye" resp
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 [<Fact>]
 let ``test MailboxProcessor.postAndAsyncReply works with falsy values`` () =
@@ -89,7 +248,7 @@ let ``test MailboxProcessor.postAndAsyncReply works with falsy values`` () =
         equal 1 resp
         let! resp = agent.PostAndAsyncReply(GetZero)
         equal 0 resp
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 [<Fact>]
 let ``test MailboxProcessor.postAndAsyncReply completes with unit reply`` () =
@@ -105,7 +264,7 @@ let ``test MailboxProcessor.postAndAsyncReply completes with unit reply`` () =
         do! agent.PostAndAsyncReply(fun ch -> ch)
         ran <- true
         equal true ran
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 // Message ordering
 
@@ -127,7 +286,7 @@ let ``test MailboxProcessor processes messages in FIFO order`` () =
         agent.Post(0) // Sentinel to stop
         do! Async.Sleep 200
         equal [1; 2; 3; 0] received
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 // State accumulation
 
@@ -152,7 +311,7 @@ let ``test MailboxProcessor maintains state across messages`` () =
         agent.Post(Decrement)
         let! count = agent.PostAndAsyncReply(GetCount)
         equal 2 count
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 // Start methods
 
@@ -167,7 +326,7 @@ let ``test MailboxProcessor.Start static method works`` () =
         agent.Post(42)
         do! Async.Sleep 200
         equal 42 res
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 [<Fact>]
 let ``test MailboxProcessor instance Start works`` () =
@@ -182,7 +341,7 @@ let ``test MailboxProcessor instance Start works`` () =
         agent.Start()
         do! Async.Sleep 200
         equal 99 res
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 // Buffering: messages posted before start are queued
 
@@ -206,7 +365,7 @@ let ``test MailboxProcessor buffers messages posted before start`` () =
         agent.Start()
         do! Async.Sleep 200
         equal [1; 2; 3; 0] received
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 // Error handling
 
@@ -226,7 +385,7 @@ let ``test MailboxProcessor error in body does not crash`` () =
         // The error may or may not be caught synchronously depending on implementation,
         // but the agent should not hang
         equal true true
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 // Cancellation
 
@@ -252,7 +411,7 @@ let ``test MailboxProcessor cancellation works`` () =
         agent.Post(3) // Should not be processed
         do! Async.Sleep 200
         equal [1; 2] received
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 #endif
 
 // Multiple PostAndAsyncReply calls maintain correct pairing
@@ -274,7 +433,7 @@ let ``test MailboxProcessor multiple PostAndAsyncReply calls pair correctly`` ()
         equal "HELLO" r1
         equal "WORLD" r2
         equal "FABLE" r3
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 // Recursive message loop with deep recursion
 
@@ -295,7 +454,7 @@ let ``test MailboxProcessor recursive loop does not stack overflow`` () =
             agent.Post(i)
         do! Async.Sleep 500
         equal 1001 count
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 // PostAndAsyncReply with computed replies
 
@@ -321,7 +480,7 @@ let ``test MailboxProcessor postAndAsyncReply can compute reply from state`` () 
         agent.Post(Add 5)
         let! sum = agent.PostAndAsyncReply(GetSum)
         equal 65 sum
-    } |> Async.StartImmediate
+    } |> Async.RunSynchronously
 
 [<Fact>]
 let ``test MailboxProcessor second Reply is ignored`` () =

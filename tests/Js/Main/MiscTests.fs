@@ -1652,6 +1652,47 @@ let tests =
         paramName (fun () -> List.take -1 [ 1 ] |> ignore) |> equal "count"
         paramName (fun () -> List.reduce (+) ([]: int list) |> ignore) |> equal "list"
 
+    testCase "ObjectDisposedException works" <| fun () ->
+        let disposed = ObjectDisposedException("Mailbox")
+        equal "Cannot access a disposed object.\nObject name: 'Mailbox'." (disposed.Message.Replace("\r", ""))
+        equal "Mailbox" disposed.ObjectName
+        equal "Custom\nObject name: 'Mailbox'." (ObjectDisposedException("Mailbox", "Custom").Message.Replace("\r", ""))
+        let caught =
+            try raise disposed
+            with
+            | :? ObjectDisposedException as e -> e.ObjectName
+            | _ -> ""
+        equal "Mailbox" caught
+        let isInvalidOperation =
+            try raise disposed
+            with
+            | :? InvalidOperationException -> true
+            | _ -> false
+        equal true isInvalidOperation
+
+    testCase "ObjectDisposedException with an inner exception works" <| fun () ->
+        let inner = Exception("inner")
+        let disposed = ObjectDisposedException("msg", inner)
+        equal "msg" disposed.Message
+        equal "inner" disposed.InnerException.Message
+        equal true (isNull (ObjectDisposedException("x").InnerException))
+
+    testCase "ObjectDisposedException with a null message works" <| fun () ->
+        let disposed = ObjectDisposedException("x", (null: string))
+        equal "Cannot access a disposed object.\nObject name: 'x'." (disposed.Message.Replace("\r", ""))
+        equal "x" disposed.ObjectName
+        equal "Cannot access a disposed object." (ObjectDisposedException((null: string), Exception("inner")).Message)
+
+    testCase "ObjectDisposedException.ObjectName is never null" <| fun () ->
+        let nullName = ObjectDisposedException(null: string)
+        equal "Cannot access a disposed object." nullName.Message
+        equal "" nullName.ObjectName
+        let nullNameWithMessage = ObjectDisposedException(null, "msg")
+        equal "msg" nullNameWithMessage.Message
+        equal "" nullNameWithMessage.ObjectName
+        equal "" (ObjectDisposedException("msg", Exception("inner")).ObjectName)
+        equal "" (ObjectDisposedException("").ObjectName)
+
     testCase "invalidOp raises InvalidOperationException" <| fun () ->
         let caught =
             try

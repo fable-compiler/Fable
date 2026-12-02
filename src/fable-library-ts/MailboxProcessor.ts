@@ -6,8 +6,8 @@ import { Continuation, Continuations } from "./AsyncBuilder.ts";
 import { CancellationToken } from "./AsyncBuilder.ts";
 import type { Option } from "./Option.ts";
 import { some } from "./Option.ts";
-import { TimeoutException_$ctor_Z721C83C5 } from "./System.ts";
-import { Exception } from "./Util.ts";
+import { ObjectDisposedException_$ctor_Z721C83C5, TimeoutException_$ctor_Z721C83C5 } from "./System.ts";
+import { Exception, IDisposable } from "./Util.ts";
 
 class QueueCell<Msg> {
   public value: Msg;
@@ -53,17 +53,33 @@ export interface AsyncReplyChannel<Reply> {
   reply: (r: Reply) => void;
 }
 
-export class MailboxProcessor<Msg> {
+export class MailboxProcessor<Msg> implements IDisposable {
   public body: MailboxBody<Msg>;
   public cancellationToken: CancellationToken;
   public messages: MailboxQueue<Msg>;
 
   public continuation?: Continuation<Msg>;
+  public isDisposed = false;
+  public isThrowExceptionAfterDisposed: boolean;
 
-  constructor(body: MailboxBody<Msg>, cancellationToken?: CancellationToken) {
+  constructor(body: MailboxBody<Msg>, cancellationToken?: CancellationToken, isThrowExceptionAfterDisposed = false) {
     this.body = body;
     this.cancellationToken = cancellationToken || defaultCancellationToken;
+    this.isThrowExceptionAfterDisposed = isThrowExceptionAfterDisposed;
     this.messages = new MailboxQueue<Msg>();
+  }
+
+  public Dispose() {
+    this.messages = new MailboxQueue<Msg>();
+    this.isDisposed = true;
+  }
+}
+
+function __enqueue<Msg>($this: MailboxProcessor<Msg>, message: Msg) {
+  if (!$this.isDisposed) {
+    $this.messages.add(message);
+  } else if ($this.isThrowExceptionAfterDisposed) {
+    throw ObjectDisposedException_$ctor_Z721C83C5("Mailbox");
   }
 }
 
@@ -140,7 +156,7 @@ export function tryReceive<Msg>($this: MailboxProcessor<Msg>, timeout?: number):
 }
 
 export function post<Msg>($this: MailboxProcessor<Msg>, message: Msg) {
-  $this.messages.add(message);
+  __enqueue($this, message);
   __processEvents($this);
 }
 
@@ -167,7 +183,7 @@ export function postAndAsyncReply<Reply, Msg>(
       checkCompletion();
     },
   };
-  $this.messages.add(buildMessage(reply));
+  __enqueue($this, buildMessage(reply));
   __processEvents($this);
   return fromContinuations((conts: Continuations<Reply>) => {
     continuation = conts[0];
@@ -175,8 +191,12 @@ export function postAndAsyncReply<Reply, Msg>(
   });
 }
 
-export function start<Msg>(body: MailboxBody<Msg>, cancellationToken?: CancellationToken) {
-  const mbox = new MailboxProcessor(body, cancellationToken);
+export function start<Msg>(
+  body: MailboxBody<Msg>,
+  cancellationToken?: CancellationToken,
+  isThrowExceptionAfterDisposed = false,
+) {
+  const mbox = new MailboxProcessor(body, cancellationToken, isThrowExceptionAfterDisposed);
   startInstance(mbox);
   return mbox;
 }

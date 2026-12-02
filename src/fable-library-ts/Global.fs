@@ -42,6 +42,8 @@ module SR =
         "Specified argument was out of the range of valid values."
 
     let ArgumentNull_Generic = "Value cannot be null."
+    let ObjectDisposed_Generic = "Cannot access a disposed object."
+    let ObjectDisposed_ObjectName_Name = "Object name: '"
     let Arg_ParamName_Name = " (Parameter '"
     let Arg_ArithmeticException = "Overflow or underflow in the arithmetic operation."
     let Arg_DivideByZero = "Attempted to divide by zero."

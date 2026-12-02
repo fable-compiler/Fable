@@ -15,8 +15,8 @@ type IndexErrorBase(message: string) =
     inherit System.Exception(message)
 
 [<Import("RuntimeErrorBase", "fable_library.exception_bases")>]
-type RuntimeErrorBase(message: string) =
-    inherit System.Exception(message)
+type RuntimeErrorBase(message: string, innerException: exn | null) =
+    inherit System.Exception(message, innerException)
 
 [<Import("ZeroDivisionErrorBase", "fable_library.exception_bases")>]
 type ZeroDivisionErrorBase(message: string) =

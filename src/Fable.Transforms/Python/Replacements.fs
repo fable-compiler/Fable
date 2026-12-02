@@ -808,6 +808,7 @@ let tryEntityIdent (com: Compiler) entFullName =
     | "System.Diagnostics.Stopwatch" -> makeImportLib com Any "StopWatch" "diagnostics" |> Some
     // | "System.Collections.Generic.KeyNotFoundException" ->
     //     makeImportLib com Any "KeyNotFoundException" "System.Collections.Generic" |> Some
+    | "System.ObjectDisposedException" -> makeImportLib com Any "ObjectDisposedException" "System" |> Some
     | BuiltinSystemException entName -> makeImportLib com Any entName "System" |> Some
     // | Naming.EndsWith "Exception" _ -> makeIdentExpr "Exception" |> Some
     | _ -> None
@@ -2960,6 +2961,7 @@ let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr 
             Helper.LibCall(com, "async_builder", "TaskCanceledError", t, args, isConstructor = true, ?loc = r)
             |> Some
         // | "System.Collections.Generic.KeyNotFoundException"
+        | "System.ObjectDisposedException"
         | BuiltinSystemException _ -> bclType com ctx r t i thisArg args
         | _ ->
             let e = makeImportLib com Any "ExceptionBase" "exception_bases"
@@ -2970,7 +2972,7 @@ let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr 
         // Caught exceptions are typed as Python's built-in Exception, which lacks this attribute.
         Helper.GlobalCall("getattr", t, [ e; makeStrConst "inner_exception" ], ?loc = r)
         |> Some
-    | "get_ParamName", Some _ -> bclType com ctx r t i thisArg args
+    | ("get_ParamName" | "get_ObjectName"), Some _ -> bclType com ctx r t i thisArg args
     | _ -> None
 
 let unchecked (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr option) (args: Expr list) =
@@ -3827,6 +3829,8 @@ let observable (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (_: Exp
 let mailbox (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match thisArg with
     | None ->
+        let args, argTypes = mailboxArgs i args
+
         match i.CompiledName with
         | ".ctor" ->
             Helper.LibCall(
@@ -3835,13 +3839,13 @@ let mailbox (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
                 "MailboxProcessor",
                 t,
                 args,
-                i.SignatureArgTypes,
+                argTypes,
                 isConstructor = true,
                 ?loc = r
             )
             |> Some
         | "Start" ->
-            Helper.LibCall(com, "mailbox_processor", "start", t, args, i.SignatureArgTypes, ?loc = r)
+            Helper.LibCall(com, "mailbox_processor", "start", t, args, argTypes, ?loc = r)
             |> Some
         | _ -> None
     | Some callee ->
@@ -3863,6 +3867,7 @@ let mailbox (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
         | "Reply" ->
             Helper.InstanceCall(callee, "reply", t, args, i.SignatureArgTypes, ?loc = r)
             |> Some
+        | "Dispose" -> Helper.InstanceCall(callee, "Dispose", t, [], ?loc = r) |> Some
         | _ -> None
 
 let asyncBuilder (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =

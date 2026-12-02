@@ -26,9 +26,38 @@ type IndexOutOfRangeException(message: string) =
     inherit Native.IndexErrorBase(message)
     new() = IndexOutOfRangeException(SR.Arg_IndexOutOfRangeException)
 
-type InvalidOperationException(message: string) =
-    inherit Native.RuntimeErrorBase(message)
-    new() = InvalidOperationException(SR.Arg_InvalidOperationException)
+type InvalidOperationException(message: string, innerException: exn | null) =
+    inherit Native.RuntimeErrorBase(message, innerException)
+    new() = InvalidOperationException(SR.Arg_InvalidOperationException, Unchecked.defaultof<exn>)
+    new(message: string) = InvalidOperationException(message, Unchecked.defaultof<exn>)
+
+type ObjectDisposedException(objectName: string | null, message: string | null, innerException: exn | null) =
+    inherit
+        InvalidOperationException(
+            (match message with
+             | null -> SR.ObjectDisposed_Generic
+             | message -> message)
+            + (
+                match objectName with
+                | null
+                | "" -> ""
+                | objectName -> "\n" + SR.ObjectDisposed_ObjectName_Name + objectName + "'."
+            ),
+            innerException
+        )
+
+    new(objectName: string) = ObjectDisposedException(objectName, SR.ObjectDisposed_Generic, Unchecked.defaultof<exn>)
+
+    new(objectName: string, message: string) = ObjectDisposedException(objectName, message, Unchecked.defaultof<exn>)
+
+    new(message: string, innerException: exn | null)
+        =
+        ObjectDisposedException(Unchecked.defaultof<string>, message, innerException)
+
+    member _.ObjectName =
+        match objectName with
+        | null -> ""
+        | objectName -> objectName
 
 type NotFiniteNumberException(message: string) =
     inherit Exception(message)
