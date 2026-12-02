@@ -65,6 +65,7 @@ let ``test MailboxProcessor can be disposed`` () =
         equal (Some 1) res
         let agent = new MailboxProcessor<int>(fun _ -> async.Zero())
         (agent :> IDisposable).Dispose()
+        agent.Dispose()
     } |> Async.RunSynchronously
 
 // PostAndAsyncReply

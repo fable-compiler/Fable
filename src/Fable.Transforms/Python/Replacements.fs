@@ -3863,6 +3863,7 @@ let mailbox (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
         | "Reply" ->
             Helper.InstanceCall(callee, "reply", t, args, i.SignatureArgTypes, ?loc = r)
             |> Some
+        | "Dispose" -> Helper.InstanceCall(callee, "Dispose", t, [], ?loc = r) |> Some
         | _ -> None
 
 let asyncBuilder (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
