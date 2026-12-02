@@ -15,6 +15,29 @@ type ExitReason =
 exception ExitError of ExitReason
 exception NamedNumericError of message: int
 
+type MyClassError(msg: string) =
+    inherit exn(msg)
+
+let failureMessage (error: exn) =
+    match error with
+    | Failure message -> Some message
+    | _ -> None
+
+[<Fact>]
+let ``test Failure pattern matches exceptions of type System.Exception`` () =
+    (try failwith "plain" with e -> e) |> failureMessage |> equal (Some "plain")
+    (try failwithf "format %d" 1 with e -> e) |> failureMessage |> equal (Some "format 1")
+    Failure "ctor" |> failureMessage |> equal (Some "ctor")
+    System.Exception "direct" |> failureMessage |> equal (Some "direct")
+
+[<Fact>]
+let ``test Failure pattern doesn't match other exception types`` () =
+    MyError "custom" |> failureMessage |> equal None
+    System.ArgumentException "bad" |> failureMessage |> equal None
+    System.InvalidOperationException "nope" |> failureMessage |> equal None
+    MyClassError "class" |> failureMessage |> equal None
+    (try invalidOp "op" with e -> e) |> failureMessage |> equal None
+
 [<Fact>]
 let ``test custom exception can be raised and caught`` () =
     let result =

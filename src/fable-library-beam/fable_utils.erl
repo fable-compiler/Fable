@@ -29,6 +29,7 @@
     argument_exception_message/2,
     exception_message/1,
     is_exception_type/2,
+    failure_pattern/1,
     new_byte_array/1,
     new_byte_array_zeroed/1,
     new_byte_array_filled/2,
@@ -73,6 +74,7 @@
 -spec argument_exception_message(binary(), binary() | undefined) -> binary().
 -spec exception_message(term()) -> binary().
 -spec is_exception_type(term(), atom()) -> boolean().
+-spec failure_pattern(term()) -> term().
 -spec new_byte_array(list() | binary() | tuple()) -> tuple().
 -spec new_byte_array_zeroed(non_neg_integer()) -> tuple().
 -spec new_byte_array_filled(non_neg_integer(), non_neg_integer()) -> tuple().
@@ -508,6 +510,12 @@ is_exception_type(#{message := _}, exception) ->
     true;
 is_exception_type(_, _) ->
     false.
+
+%% invariant: failwith and wrapped native errors are maps without exn_type; exn subclasses are references
+failure_pattern(#{exn_type := exception, message := Message}) -> Message;
+failure_pattern(#{exn_type := _}) -> undefined;
+failure_pattern(#{message := Message}) -> Message;
+failure_pattern(_) -> undefined.
 
 exception_type_is(Type, Type) -> true;
 exception_type_is(_, exception) -> true;

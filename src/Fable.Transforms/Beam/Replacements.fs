@@ -427,7 +427,9 @@ let private operators
         |> Some
     // Failure — create exception from message
     | "Failure", [ msg ] -> emitExpr r _t [ msg ] "#{message => $0}" |> Some
-    | "FailurePattern", [ exn ] -> emitExpr r _t [ exn ] "maps:get(message, $0, $0)" |> Some
+    | "FailurePattern", [ exn ] ->
+        Helper.LibCall(com, "fable_utils", "failure_pattern", _t, [ exn ], ?loc = r)
+        |> Some
     // LazyPattern — force a lazy value
     | "LazyPattern", [ arg ] -> Helper.LibCall(com, "fable_utils", "force_lazy", _t, [ arg ], ?loc = r) |> Some
     | "Hash", [ arg ] -> Helper.LibCall(com, "fable_comparison", "hash", _t, [ arg ], ?loc = r) |> Some
