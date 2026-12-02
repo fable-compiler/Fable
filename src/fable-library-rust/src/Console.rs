@@ -50,6 +50,13 @@ pub mod Console_ {
         }
     }
 
+    pub fn write(writer: LrcPtr<TextWriter>, message: string) {
+        match as_writer(&writer) {
+            TextWriter::Out => print!("{}", as_text(&message)),
+            TextWriter::Error => eprint!("{}", as_text(&message)),
+        }
+    }
+
     pub fn writeLine(writer: LrcPtr<TextWriter>, message: string) {
         match as_writer(&writer) {
             TextWriter::Out => print!("{}\n", as_text(&message)),
@@ -57,7 +64,15 @@ pub mod Console_ {
         }
     }
 
-    pub fn writeLineEmpty(writer: LrcPtr<TextWriter>) {
-        writeLine(writer, string(""));
+    #[cfg(not(feature = "no_std"))]
+    pub fn flush(writer: LrcPtr<TextWriter>) {
+        use std::io::Write;
+        let _ = match as_writer(&writer) {
+            TextWriter::Out => std::io::stdout().flush(),
+            TextWriter::Error => std::io::stderr().flush(),
+        };
     }
+
+    #[cfg(feature = "no_std")]
+    pub fn flush(_writer: LrcPtr<TextWriter>) {}
 }

@@ -2657,6 +2657,11 @@ let convert (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr option) (
         libCall com r t "Convert" (Naming.lowerFirst i.CompiledName) args |> Some
     | _ -> None
 
+let private consoleArgs (com: ICompiler) (args: Expr list) =
+    match args with
+    | [ ExprType(Array(Char, _)) as chars ] -> [ libCall com None String "String" "fromChars" [ chars ] ]
+    | _ -> args
+
 let console (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName with
     | "get_Out" -> libCall com r t "Console" "getOut" [] |> Some
@@ -2666,11 +2671,17 @@ let console (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
     | _ -> None
 
 let textWriter (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
-    match i.CompiledName, thisArg, args with
-    | "WriteLine", Some writer, [ message ] ->
-        let message = toString com ctx r [ message ]
-        libCall com r t "Console" "writeLine" [ writer; message ] |> Some
-    | "WriteLine", Some writer, [] -> libCall com r t "Console" "writeLineEmpty" [ writer ] |> Some
+    match i.CompiledName, thisArg with
+    | ("Write" | "WriteLine" as meth), Some writer ->
+        let message =
+            match consoleArgs com args with
+            | [] -> makeStrConst ""
+            | [ ExprType String as message ] -> message
+            | [ arg ] -> toString com ctx r (FSharp2Fable.Util.unboxBoxedArgs [ arg ])
+            | args -> "sprintf!" |> emitFormat com None String args
+
+        libCall com r t "Console" (Naming.lowerFirst meth) [ writer; message ] |> Some
+    | "Flush", Some writer -> libCall com r t "Console" "flush" [ writer ] |> Some
     | _ -> None
 
 let debug (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =

@@ -64,3 +64,29 @@ let ``TextWriter can be used as a type`` () =
     writer <- Console.Error
     sameWriter writer Console.Error |> equal true
     writer.WriteLine("TextWriter mutable stderr")
+
+[<Fact>]
+let ``TextWriter.WriteLine overloads work`` () =
+    Console.Error.WriteLine(42)
+    Console.Error.WriteLine(3.5)
+    Console.Error.WriteLine(true)
+    Console.Error.WriteLine('c')
+    Console.Error.WriteLine(box 7)
+    Console.Out.WriteLine(box "boxed")
+    Console.Error.WriteLine([| 'a'; 'b' |])
+    Console.Out.WriteLine([| 'c'; 'd' |])
+    Console.Error.WriteLine("fmt {0} {1}", 1, "x")
+    Console.Out.WriteLine("fmt {0}", 2)
+    Console.Error.WriteLine("a {0} {} b")
+    Console.Error.WriteLine((null: string))
+
+[<Fact>]
+let ``TextWriter.Write and Flush work`` () =
+    Console.Error.Write("stderr ")
+    Console.Error.Write(1)
+    Console.Error.WriteLine()
+    Console.Out.Write("stdout ")
+    Console.Out.Write(2)
+    Console.Out.WriteLine()
+    Console.Out.Flush()
+    Console.Error.Flush()
