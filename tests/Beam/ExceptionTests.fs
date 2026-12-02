@@ -39,6 +39,44 @@ let ``test Failure pattern doesn't match other exception types`` () =
     (try invalidOp "op" with e -> e) |> failureMessage |> equal None
 
 [<Fact>]
+let ``test Failure pattern matches failwith in Async.StartWithContinuations error continuation`` () =
+    let result = ref None
+    let message = ref ""
+
+    Async.StartWithContinuations(
+        async { return failwith "a" },
+        ignore,
+        (fun e ->
+            result.Value <- failureMessage e
+            message.Value <- e.Message),
+        ignore
+    )
+
+    equal (Some "a") result.Value
+    equal "a" message.Value
+
+    Async.StartWithContinuations(
+        async {
+            let! () = async.Return()
+            return failwith "b"
+        },
+        ignore,
+        (fun e -> result.Value <- failureMessage e),
+        ignore
+    )
+
+    equal (Some "b") result.Value
+
+    Async.StartWithContinuations(
+        async { return invalidOp "op" },
+        ignore,
+        (fun e -> result.Value <- failureMessage e),
+        ignore
+    )
+
+    equal None result.Value
+
+[<Fact>]
 let ``test custom exception can be raised and caught`` () =
     let result =
         try
