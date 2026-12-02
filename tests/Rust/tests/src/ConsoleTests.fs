@@ -1,0 +1,66 @@
+module Fable.Tests.ConsoleTests
+
+open Util.Testing
+open System
+open System.IO
+
+let private writeLineTo (writer: TextWriter) (s: string) = writer.WriteLine(s)
+
+let private sameWriter (a: TextWriter) (b: TextWriter) = obj.ReferenceEquals(a, b)
+
+let private equalWriter (a: TextWriter) (b: TextWriter) = a = b
+
+[<Fact>]
+let ``Console.Out and Console.Error WriteLine work`` () =
+    Console.Error.WriteLine("Rust stderr")
+    Console.Out.WriteLine("Rust stdout")
+    Console.Error.WriteLine()
+    Console.Out.WriteLine()
+
+[<Fact>]
+let ``Console.Out and Console.Error are singletons`` () =
+    obj.ReferenceEquals(Console.Out, Console.Out) |> equal true
+    obj.ReferenceEquals(Console.Error, Console.Error) |> equal true
+    obj.ReferenceEquals(Console.Out, Console.Error) |> equal false
+    (Console.Out = Console.Out) |> equal true
+    (Console.Error = Console.Error) |> equal true
+    (Console.Out = Console.Error) |> equal false
+    sameWriter Console.Out Console.Out |> equal true
+    sameWriter Console.Out Console.Error |> equal false
+
+[<Fact>]
+let ``TextWriter equality is reference equality`` () =
+    let nullWriter: TextWriter = null
+    sameWriter nullWriter Console.Out |> equal false
+    sameWriter Console.Out nullWriter |> equal false
+    sameWriter nullWriter Console.Error |> equal false
+    sameWriter Console.Error nullWriter |> equal false
+    sameWriter nullWriter nullWriter |> equal true
+    sameWriter Console.Out Console.Out |> equal true
+    sameWriter Console.Error Console.Error |> equal true
+    sameWriter Console.Out Console.Error |> equal false
+    sameWriter Console.Error Console.Out |> equal false
+    equalWriter nullWriter Console.Out |> equal false
+    equalWriter Console.Out nullWriter |> equal false
+    equalWriter nullWriter Console.Error |> equal false
+    equalWriter Console.Error nullWriter |> equal false
+    equalWriter nullWriter nullWriter |> equal true
+    equalWriter Console.Out Console.Out |> equal true
+    equalWriter Console.Error Console.Error |> equal true
+    equalWriter Console.Out Console.Error |> equal false
+    (nullWriter, 1) = (Console.Out, 1) |> equal false
+    (Console.Error, 1) = (nullWriter, 1) |> equal false
+    (nullWriter, 1) = (nullWriter, 1) |> equal true
+    (Console.Out, 1) = (Console.Out, 1) |> equal true
+    (Console.Out, 1) = (Console.Error, 1) |> equal false
+
+[<Fact>]
+let ``TextWriter can be used as a type`` () =
+    writeLineTo Console.Error "TextWriter parameter stderr"
+    writeLineTo Console.Out "TextWriter parameter stdout"
+    let mutable writer = Console.Out
+    sameWriter writer Console.Out |> equal true
+    writer.WriteLine("TextWriter mutable stdout")
+    writer <- Console.Error
+    sameWriter writer Console.Error |> equal true
+    writer.WriteLine("TextWriter mutable stderr")

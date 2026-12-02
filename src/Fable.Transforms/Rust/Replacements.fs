@@ -494,10 +494,17 @@ let objectHash (com: ICompiler) ctx r (arg: Expr) =
     | Array _ -> referenceHash com ctx r arg
     | _ -> getHashCode com ctx r arg
 
+let private (|TextWriterExpr|_|) (expr: Expr) =
+    match expr with
+    | MaybeCasted(ExprType(DeclaredType(ent, _)) as expr) when ent.FullName = "System.IO.TextWriter" -> Some expr
+    | _ -> None
+
 let referenceEquals (com: ICompiler) ctx r (left: Expr) (right: Expr) =
     match left, right with
     | Value(Null _, _), o
     | o, Value(Null _, _) -> libCall com r Boolean "Native" "is_null" [ makeRef o ]
+    | TextWriterExpr left, TextWriterExpr right ->
+        libCall com r Boolean "Console" "writerEquals" [ makeRef left; makeRef right ]
     | _ ->
         match left.Type with
         | Boolean

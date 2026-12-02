@@ -1,31 +1,63 @@
-#[cfg(not(feature = "no_std"))]
 pub mod Console_ {
-    use crate::Native_::{Any, LrcPtr, box_};
+    use crate::Native_::{LrcPtr, NullableRef, eprint, print};
     use crate::String_::string;
 
-    #[derive(Clone, Copy)]
-    enum Writer {
+    #[derive(Clone, Debug)]
+    pub enum TextWriter {
         Out,
         Error,
     }
 
-    pub fn getOut() -> LrcPtr<dyn Any> {
-        box_(Writer::Out)
-    }
-
-    pub fn getError() -> LrcPtr<dyn Any> {
-        box_(Writer::Error)
-    }
-
-    pub fn writeLine(writer: LrcPtr<dyn Any>, message: string) {
-        match writer.downcast_ref::<Writer>() {
-            Some(Writer::Out) => println!("{}", message.as_str()),
-            Some(Writer::Error) => eprintln!("{}", message.as_str()),
-            None => panic!("Unsupported TextWriter"),
+    impl PartialEq for TextWriter {
+        fn eq(&self, other: &Self) -> bool {
+            core::ptr::eq(self, other)
         }
     }
 
-    pub fn writeLineEmpty(writer: LrcPtr<dyn Any>) {
+    #[cfg(not(feature = "threaded"))]
+    type WriterCell = crate::Native_::OnceInit<LrcPtr<TextWriter>>;
+    #[cfg(feature = "threaded")]
+    type WriterCell = std::sync::OnceLock<LrcPtr<TextWriter>>;
+
+    static OUT: WriterCell = WriterCell::new();
+    static ERROR: WriterCell = WriterCell::new();
+
+    pub fn getOut() -> LrcPtr<TextWriter> {
+        OUT.get_or_init(|| LrcPtr::new(TextWriter::Out)).clone()
+    }
+
+    pub fn getError() -> LrcPtr<TextWriter> {
+        ERROR.get_or_init(|| LrcPtr::new(TextWriter::Error)).clone()
+    }
+
+    fn as_writer(writer: &LrcPtr<TextWriter>) -> &TextWriter {
+        writer
+    }
+
+    pub fn writerEquals(left: &LrcPtr<TextWriter>, right: &LrcPtr<TextWriter>) -> bool {
+        match (left.is_null(), right.is_null()) {
+            (true, true) => true,
+            (false, false) => core::ptr::eq(as_writer(left), as_writer(right)),
+            _ => false,
+        }
+    }
+
+    fn as_text(message: &string) -> &str {
+        if message.is_null() {
+            ""
+        } else {
+            message.as_str()
+        }
+    }
+
+    pub fn writeLine(writer: LrcPtr<TextWriter>, message: string) {
+        match as_writer(&writer) {
+            TextWriter::Out => print!("{}\n", as_text(&message)),
+            TextWriter::Error => eprint!("{}\n", as_text(&message)),
+        }
+    }
+
+    pub fn writeLineEmpty(writer: LrcPtr<TextWriter>) {
         writeLine(writer, string(""));
     }
 }
