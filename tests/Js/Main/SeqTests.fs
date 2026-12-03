@@ -317,7 +317,7 @@ let tests =
         Seq.isEmpty xs |> equal false
         Seq.isEmpty [] |> equal true
 
-    #if (FABLE_COMPILER || NET9_0_OR_GREATER) && !NPM_PACKAGE_FABLE_COMPILER_JAVASCRIPT
+    #if FABLE_COMPILER || NET9_0_OR_GREATER
     testCase "seq {} works" <| fun () ->
         let xs : obj seq = seq { }
         Seq.isEmpty xs |> equal true

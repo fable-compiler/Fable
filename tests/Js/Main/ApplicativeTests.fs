@@ -1865,7 +1865,6 @@ module DiscriminatedUnionIsGenerated =
                 equal true testValue.IsValue
         ]
 
-#if !NPM_PACKAGE_FABLE_COMPILER_JAVASCRIPT
 module PartialActivePatternsCanReturnBool =
 
     let (|CaseInsensitive|_|) (pattern: string) (value: string) =
@@ -1882,7 +1881,6 @@ module PartialActivePatternsCanReturnBool =
                 let result = isFoo "FOO"
                 equal true result
         ]
-#endif
 
 let tests =
     testList "Applicative" (
@@ -1899,7 +1897,5 @@ let tests =
         @ MultipleInlines.tests
         @ AccessorFunctionShorthand.tests
         @ DiscriminatedUnionIsGenerated.tests
-        #if !NPM_PACKAGE_FABLE_COMPILER_JAVASCRIPT
         @ PartialActivePatternsCanReturnBool.tests
-        #endif
     )
