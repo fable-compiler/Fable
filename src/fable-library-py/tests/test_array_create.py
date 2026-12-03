@@ -216,3 +216,39 @@ def test_fill_and_insert_accept_plain_values():
     ys.fill(0, 2, 1.5)
     assert list(ys) == [1.5, 1.5]
     assert ys.storage_type == "Float64"
+
+
+def test_replicate_picks_storage_from_cons():
+    assert array.replicate(3, 5, array.FSharpCons("Int32")).storage_type == "Int32"
+    assert array.replicate(3, byte(5), array.FSharpCons("UInt8")).storage_type == "UInt8"
+    assert array.replicate(3, 2.5, array.FSharpCons("Float64")).storage_type == "Float64"
+    assert list(array.replicate(3, 5, array.FSharpCons("Int64"))) == [int64(5)] * 3
+
+
+def test_replicate_without_cons_uses_generic_storage():
+    xs = array.replicate(2, 5)
+    assert xs.storage_type == "Generic"
+    xs[0] = None
+    assert list(xs) == [None, 5]
+
+    xs = array.replicate(2, 2.5, None)
+    assert xs.storage_type == "Generic"
+    xs[1] = "x"
+    assert list(xs) == [2.5, "x"]
+
+    assert len(array.replicate(0, 5)) == 0
+
+
+def test_replicate_keeps_bool_storage_with_cons():
+    xs = array.replicate(2, True, array.FSharpCons("Bool"))
+    assert xs.storage_type == "Bool"
+    xs[0] = False
+    assert list(xs) == [False, True]
+
+
+def test_replicate_rejects_negative_count():
+    with pytest.raises(ValueError, match="The input must be non-negative."):
+        array.replicate(-1, 5)
+
+    with pytest.raises(ValueError, match="The input must be non-negative."):
+        array.replicate(-1, 5, array.FSharpCons("Int32"))

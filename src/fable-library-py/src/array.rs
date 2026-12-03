@@ -3672,6 +3672,49 @@ pub fn create(py: Python<'_>, count: usize, value: &Bound<'_, PyAny>) -> PyResul
     FSharpArray::create(py, count, value)
 }
 
+const NEGATIVE_COUNT_MESSAGE: &str = "The input must be non-negative.";
+
+fn negative_count_error(py: Python<'_>) -> PyErr {
+    let exception = py
+        .import("fable_library.system")
+        .and_then(|module| module.getattr("ArgumentException"))
+        .and_then(|class| class.call1((NEGATIVE_COUNT_MESSAGE, "count", py.None())));
+
+    match exception {
+        Ok(exception) => PyErr::from_value(exception),
+        Err(_) => PyErr::new::<exceptions::PyValueError, _>(NEGATIVE_COUNT_MESSAGE),
+    }
+}
+
+#[pyfunction]
+#[pyo3(signature = (count, initial, cons=None))]
+pub fn replicate(
+    py: Python<'_>,
+    count: isize,
+    initial: &Bound<'_, PyAny>,
+    cons: Option<&Bound<'_, PyAny>>,
+) -> PyResult<FSharpArray> {
+    let Ok(count) = usize::try_from(count) else {
+        return Err(negative_count_error(py));
+    };
+
+    let fs_cons = FSharpCons::extract(cons, &ArrayType::Generic);
+
+    if fs_cons.array_type != ArrayType::Generic {
+        let array = FSharpArray::create(py, count, initial)?;
+        if *array.storage.get_type() == fs_cons.array_type {
+            return Ok(array);
+        }
+    }
+
+    let mut results = fs_cons.create(count);
+    for _ in 0..count {
+        results.push_value(initial, py)?;
+    }
+
+    Ok(FSharpArray { storage: results })
+}
+
 #[pyfunction]
 pub fn zero_create(
     py: Python<'_>,
@@ -5737,6 +5780,7 @@ pub fn register_array_module(parent_module: &Bound<'_, PyModule>) -> PyResult<()
     m.add_function(wrap_pyfunction!(copy, &m)?)?;
     m.add_function(wrap_pyfunction!(copy_to, &m)?)?;
     m.add_function(wrap_pyfunction!(create, &m)?)?;
+    m.add_function(wrap_pyfunction!(replicate, &m)?)?;
     m.add_function(wrap_pyfunction!(zero_create, &m)?)?;
     m.add_function(wrap_pyfunction!(empty, &m)?)?;
     m.add_function(wrap_pyfunction!(equals_with, &m)?)?;
