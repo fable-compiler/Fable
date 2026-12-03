@@ -524,6 +524,11 @@ let ``test Array.append with an empty typed array keeps the element type`` () =
     genericAppend (emptyBytes ()) (emptyBytes ()) |> Array.length |> equal 0
 
 [<Fact>]
+let ``test Array.concat works with arrays from Encoding.GetBytes`` () =
+    genericConcat [ System.Text.Encoding.UTF8.GetBytes "ab"; [| 7uy |] ] |> List.ofArray |> equal [ 97uy; 98uy; 7uy ]
+    genericConcat [ [| 7uy |]; System.Text.Encoding.UTF8.GetBytes "ab" ] |> List.ofArray |> equal [ 7uy; 97uy; 98uy ]
+
+[<Fact>]
 let ``test Array functions work with typed arrays built in generic code`` () =
     Array.skip 1 (genericInit 3 byte) |> List.ofArray |> equal [ 1uy; 2uy ]
     Array.take 1 (genericInit 2 byte) |> List.ofArray |> equal [ 0uy ]

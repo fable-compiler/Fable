@@ -1147,6 +1147,14 @@ def test_array_concat_empty_typed_and_generic_storage() -> None:
     assert repr(array.concat([empty_typed, Array[Any]([])])) == "UInt8([||])"
 
 
+def test_array_concat_accepts_iterables() -> None:
+    """Test that concat accepts the same inputs as append."""
+    typed_arr: Array[byte] = Array[byte]([byte(7)])
+    assert list(array.concat([b"ab", typed_arr])) == [97, 98, 7]
+    assert list(array.concat([typed_arr, b"ab"])) == [7, 97, 98]
+    assert list(array.concat([[1, 2], (3,)])) == [1, 2, 3]
+
+
 def test_array_error_handling() -> None:
     """Test error handling in array operations."""
     # Test index out of range

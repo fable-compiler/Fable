@@ -4827,15 +4827,21 @@ pub fn concat(
 ) -> PyResult<FSharpArray> {
     // First pass: collect all arrays and calculate total length
     // Supports both Python Iterable and F# IEnumerable
-    let mut collected_arrays: Vec<FSharpArray> = Vec::new();
-    let mut total_len = 0usize;
+    let mut items: Vec<Bound<'_, PyAny>> = Vec::new();
 
     for_each_element(arrays, |item| {
-        let array = item.extract::<FSharpArray>()?;
-        total_len += array.__len__();
-        collected_arrays.push(array);
+        items.push(item);
         Ok(())
     })?;
+
+    let collected_arrays = items
+        .iter()
+        .map(|item| ensure_array(py, item))
+        .collect::<PyResult<Vec<ArrayRef<'_>>>>()?;
+    let total_len: usize = collected_arrays
+        .iter()
+        .map(|array| array.storage.len())
+        .sum();
 
     // Handle empty input
     if collected_arrays.is_empty() {
