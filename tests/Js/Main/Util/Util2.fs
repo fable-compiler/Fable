@@ -20,5 +20,5 @@ type H = Helper3
 
 module Extensions =
     type String with
-        member inline x.StartsWithIgnoreCase(value) =
+        member inline x.StartsWithIgnoreCase(value: string) =
             x.StartsWith(value, StringComparison.OrdinalIgnoreCase)
