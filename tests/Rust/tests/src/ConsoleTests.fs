@@ -64,3 +64,53 @@ let ``TextWriter can be used as a type`` () =
     writer <- Console.Error
     sameWriter writer Console.Error |> equal true
     writer.WriteLine("TextWriter mutable stderr")
+
+[<Fact>]
+let ``TextWriter.WriteLine overloads work`` () =
+    Console.Error.WriteLine(42)
+    Console.Error.WriteLine(3.5)
+    Console.Error.WriteLine(true)
+    Console.Error.WriteLine('c')
+    Console.Error.WriteLine(box 7)
+    Console.Out.WriteLine(box "boxed")
+    Console.Error.WriteLine([| 'a'; 'b' |])
+    Console.Out.WriteLine([| 'c'; 'd' |])
+    Console.Error.WriteLine("fmt {0} {1}", 1, "x")
+    Console.Out.WriteLine("fmt {0}", 2)
+    Console.Error.WriteLine("a {0} {} b")
+    Console.Error.WriteLine((null: string))
+
+[<Fact>]
+let ``Console.WriteLine works with a char array`` () =
+    Console.WriteLine([| 'a'; 'b' |])
+    Console.Write([| 'c'; 'd' |])
+    Console.WriteLine()
+
+[<Fact>]
+let ``TextWriter.Write and Flush work`` () =
+    Console.Error.Write("stderr ")
+    Console.Error.Write(1)
+    Console.Error.WriteLine()
+    Console.Out.Write("stdout ")
+    Console.Out.Write(2)
+    Console.Out.WriteLine()
+    Console.Out.Flush()
+    Console.Error.Flush()
+
+[<Fact>]
+let ``stdout and stderr work`` () =
+    obj.ReferenceEquals(stdout, Console.Out) |> equal true
+    obj.ReferenceEquals(stderr, Console.Error) |> equal true
+    obj.ReferenceEquals(stdout, stderr) |> equal false
+    stderr.WriteLine("stderr.WriteLine")
+    stdout.WriteLine("stdout.WriteLine")
+
+[<Fact>]
+let ``fprintf and fprintfn work`` () =
+    fprintfn stderr "fprintfn stderr %d" 1
+    fprintfn Console.Error "fprintfn Console.Error %d" 2
+    fprintfn stdout "fprintfn stdout %d" 3
+    fprintf stderr "fprintf stderr %s" "4"
+    fprintfn stderr ""
+    fprintf Console.Out "fprintf Console.Out %s" "5"
+    fprintfn Console.Out ""

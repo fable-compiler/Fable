@@ -1,5 +1,5 @@
 pub mod Console_ {
-    use crate::Native_::{LrcPtr, NullableRef, eprint, print};
+    use crate::Native_::{Func1, LrcPtr, NullableRef, eprint, print};
     use crate::String_::string;
 
     #[derive(Clone, Debug)]
@@ -50,6 +50,13 @@ pub mod Console_ {
         }
     }
 
+    pub fn write(writer: LrcPtr<TextWriter>, message: string) {
+        match as_writer(&writer) {
+            TextWriter::Out => print!("{}", as_text(&message)),
+            TextWriter::Error => eprint!("{}", as_text(&message)),
+        }
+    }
+
     pub fn writeLine(writer: LrcPtr<TextWriter>, message: string) {
         match as_writer(&writer) {
             TextWriter::Out => print!("{}\n", as_text(&message)),
@@ -57,7 +64,23 @@ pub mod Console_ {
         }
     }
 
-    pub fn writeLineEmpty(writer: LrcPtr<TextWriter>) {
-        writeLine(writer, string(""));
+    #[cfg(not(feature = "no_std"))]
+    pub fn flush(writer: LrcPtr<TextWriter>) {
+        use std::io::Write;
+        let _ = match as_writer(&writer) {
+            TextWriter::Out => std::io::stdout().flush(),
+            TextWriter::Error => std::io::stderr().flush(),
+        };
+    }
+
+    #[cfg(feature = "no_std")]
+    pub fn flush(_writer: LrcPtr<TextWriter>) {}
+
+    pub fn fprintf(writer: LrcPtr<TextWriter>) -> Func1<string, ()> {
+        Func1::new(move |s: string| write(writer.clone(), s))
+    }
+
+    pub fn fprintfn(writer: LrcPtr<TextWriter>) -> Func1<string, ()> {
+        Func1::new(move |s: string| writeLine(writer.clone(), s))
     }
 }

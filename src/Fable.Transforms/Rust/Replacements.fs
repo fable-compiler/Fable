@@ -1220,11 +1220,18 @@ let fsFormat (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr op
     | "PrintFormat", None, _ -> "printf!" |> emitFormat com r t args |> Some
     | "PrintFormatLine", None, [ StringConst fmt ] -> "printfn!" |> makeRustFormatExpr com r t fmt [] |> Some
     | "PrintFormatLine", None, _ -> "printfn!" |> emitFormat com r t args |> Some
-    | "PrintFormatToTextWriter", None, [ StringConst fmt ] -> "printf!" |> makeRustFormatExpr com r t fmt [] |> Some
-    | "PrintFormatToTextWriter", None, _ -> "printf!" |> emitFormat com r t args |> Some
-    | "PrintFormatLineToTextWriter", None, [ StringConst fmt ] ->
-        "printfn!" |> makeRustFormatExpr com r t fmt [] |> Some
-    | "PrintFormatLineToTextWriter", None, _ -> "printfn!" |> emitFormat com r t args |> Some
+    | ("PrintFormatToTextWriter" | "PrintFormatLineToTextWriter" as meth), None, [ writer; fmt ] ->
+        let contName =
+            if meth = "PrintFormatLineToTextWriter" then
+                "fprintfn"
+            else
+                "fprintf"
+
+        let cont = libCall com r t "Console" contName [ writer ]
+
+        match fmt with
+        | StringConst fmt -> "kprintf!" |> makeRustFormatExpr com r t fmt [ cont ] |> Some
+        | MaybeCasted template -> Helper.Application(cont, t, [ template ], ?loc = r) |> Some
     | "PrintFormatToStringThenFail", None, [ StringConst fmt ] ->
         "failwithf!" |> makeRustFormatExpr com r t fmt [] |> Some
     | "PrintFormatToStringThenFail", None, _ -> "failwithf!" |> emitFormat com r t args |> Some
@@ -1312,8 +1319,10 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
     | "op_ComposeRight", [ f1; f2 ] -> compose com ctx r t f1 f2 |> Some
     | "op_ComposeLeft", [ f2; f1 ] -> compose com ctx r t f1 f2 |> Some
     // Strings
-    | ("PrintFormatToString" | "PrintFormatToStringThen" | "PrintFormat" | "PrintFormatLine" | "PrintFormatToError" | "PrintFormatLineToError" | "PrintFormatThen" | "PrintFormatToStringThenFail" | "PrintFormatToStringBuilder" | "PrintFormatToStringBuilderThen"), // Printf.kbprintf
+    | ("PrintFormatToString" | "PrintFormatToStringThen" | "PrintFormat" | "PrintFormatLine" | "PrintFormatToError" | "PrintFormatLineToError" | "PrintFormatToTextWriter" | "PrintFormatLineToTextWriter" | "PrintFormatThen" | "PrintFormatToStringThenFail" | "PrintFormatToStringBuilder" | "PrintFormatToStringBuilderThen"), // Printf.kbprintf
       _ -> fsFormat com ctx r t i thisArg args
+    | "ConsoleOut", _ -> libCall com r t "Console" "getOut" [] |> Some
+    | "ConsoleError", _ -> libCall com r t "Console" "getError" [] |> Some
     | ("Failure" | "FailurePattern" | "LazyPattern" | "NullArg" | "Using"), _ -> fsharpModule com ctx r t i thisArg args
     | "Lock", _ -> libCallThis com r t i "Monitor" "lock" thisArg args |> Some
     | ("IsNull" | "IsNotNull" | "IsNullV" | "NonNull" | "NonNullV" | "NullMatchPattern" | "NullValueMatchPattern" | "NonNullQuickPattern" | "NonNullQuickValuePattern" | "WithNull" | "WithNullV" | "NullV" | "NullArgCheck"),
@@ -2657,20 +2666,31 @@ let convert (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr option) (
         libCall com r t "Convert" (Naming.lowerFirst i.CompiledName) args |> Some
     | _ -> None
 
+let private consoleArgs (com: ICompiler) (args: Expr list) =
+    match args with
+    | [ ExprType(Array(Char, _)) as chars ] -> [ libCall com None String "String" "fromChars" [ chars ] ]
+    | _ -> args
+
 let console (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName with
     | "get_Out" -> libCall com r t "Console" "getOut" [] |> Some
     | "get_Error" -> libCall com r t "Console" "getError" [] |> Some
-    | "Write" -> "printf!" |> emitFormat com r t args |> Some
-    | "WriteLine" -> "printfn!" |> emitFormat com r t args |> Some
+    | "Write" -> "printf!" |> emitFormat com r t (consoleArgs com args) |> Some
+    | "WriteLine" -> "printfn!" |> emitFormat com r t (consoleArgs com args) |> Some
     | _ -> None
 
 let textWriter (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
-    match i.CompiledName, thisArg, args with
-    | "WriteLine", Some writer, [ message ] ->
-        let message = toString com ctx r [ message ]
-        libCall com r t "Console" "writeLine" [ writer; message ] |> Some
-    | "WriteLine", Some writer, [] -> libCall com r t "Console" "writeLineEmpty" [ writer ] |> Some
+    match i.CompiledName, thisArg with
+    | ("Write" | "WriteLine" as meth), Some writer ->
+        let message =
+            match consoleArgs com args with
+            | [] -> makeStrConst ""
+            | [ ExprType String as message ] -> message
+            | [ arg ] -> toString com ctx r (FSharp2Fable.Util.unboxBoxedArgs [ arg ])
+            | args -> "sprintf!" |> emitFormat com None String args
+
+        libCall com r t "Console" (Naming.lowerFirst meth) [ writer; message ] |> Some
+    | "Flush", Some writer -> libCall com r t "Console" "flush" [ writer ] |> Some
     | _ -> None
 
 let debug (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
