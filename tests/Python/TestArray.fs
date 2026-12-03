@@ -498,6 +498,31 @@ let ``test Array.concat works with arrays built in generic code`` () =
     Array.concat [ genericInit 2 float32; [| 1.5f |] ] |> List.ofArray |> equal [ 0.f; 1.f; 1.5f ]
     Array.concat [ genericInit 2 int16; genericInit 1 int16 ] |> List.ofArray |> equal [ 0s; 1s; 0s ]
 
+let private genericIsByte (x: 'T) = box x :? byte
+let private genericIsInt64 (x: 'T) = box x :? int64
+let private genericIsFloat32 (x: 'T) = box x :? float32
+let private emptyBytes () : byte[] = [||]
+
+[<Fact>]
+let ``test Array.concat with an empty typed array keeps the element type`` () =
+    genericConcat [ genericInit 2 byte; emptyBytes () ] |> Array.map genericIsByte |> List.ofArray |> equal [ true; true ]
+    genericConcat [ emptyBytes (); genericInit 2 byte; emptyBytes () ] |> Array.map genericIsByte |> List.ofArray |> equal [ true; true ]
+    genericConcat [ genericInit 2 int64; Array.empty<int64> ] |> Array.map genericIsInt64 |> List.ofArray |> equal [ true; true ]
+    genericConcat [ genericInit 2 float32; Array.empty<float32> ] |> Array.map genericIsFloat32 |> List.ofArray |> equal [ true; true ]
+    let xs = genericConcat [ genericInit 2 byte; emptyBytes () ]
+    xs.[1] + 255uy |> equal 0uy
+    genericConcat [ genericInit 2 (fun i -> float32 i + 0.1f); Array.empty<float32> ] |> Array.map string |> List.ofArray |> equal [ "0.1"; "1.1" ]
+    genericConcat [ emptyBytes (); emptyBytes () ] |> Array.length |> equal 0
+
+[<Fact>]
+let ``test Array.append with an empty typed array keeps the element type`` () =
+    genericAppend (genericInit 2 byte) (emptyBytes ()) |> Array.map genericIsByte |> List.ofArray |> equal [ true; true ]
+    genericAppend (emptyBytes ()) (genericInit 2 byte) |> Array.map genericIsByte |> List.ofArray |> equal [ true; true ]
+    let xs = genericAppend (genericInit 2 byte) (emptyBytes ())
+    xs.[1] + 255uy |> equal 0uy
+    genericAppend (genericInit 2 (fun i -> float32 i + 0.1f)) Array.empty<float32> |> Array.map string |> List.ofArray |> equal [ "0.1"; "1.1" ]
+    genericAppend (emptyBytes ()) (emptyBytes ()) |> Array.length |> equal 0
+
 [<Fact>]
 let ``test Array functions work with typed arrays built in generic code`` () =
     Array.skip 1 (genericInit 3 byte) |> List.ofArray |> equal [ 1uy; 2uy ]

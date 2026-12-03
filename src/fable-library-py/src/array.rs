@@ -2642,10 +2642,17 @@ impl FSharpArray {
         let array2 = ensure_array(py, array2)?;
 
         // A `'T[]` built in generic code has generic storage even when `'T` has a typed storage.
+        // An empty typed array does not make the result typed: the elements of the generic
+        // storage keep their wrapper type.
         let default_type = match (self.storage.get_type(), array2.storage.get_type()) {
             (type1, type2) if type1 == type2 => type1,
-            (ArrayType::Generic, type2) => type2,
-            (type1, ArrayType::Generic) => type1,
+            (ArrayType::Generic, type2) if array2.storage.len() > 0 || self.storage.len() == 0 => {
+                type2
+            }
+            (type1, ArrayType::Generic) if self.storage.len() > 0 || array2.storage.len() == 0 => {
+                type1
+            }
+            (ArrayType::Generic, _) | (_, ArrayType::Generic) => &ArrayType::Generic,
             (type1, type2) => {
                 return Err(PyErr::new::<exceptions::PyValueError, _>(format!(
                     "Cannot append arrays of different types: {:?} and {:?}",
@@ -4837,8 +4844,11 @@ pub fn concat(
     }
 
     // A `'T[]` built in generic code has generic storage even when `'T` has a typed storage.
+    // An empty typed array does not make the result typed: the elements of the generic
+    // storage keep their wrapper type.
     let default_type = collected_arrays
         .iter()
+        .filter(|array| total_len == 0 || array.storage.len() > 0)
         .map(|array| array.storage.get_type())
         .find(|array_type| **array_type != ArrayType::Generic)
         .unwrap_or(&ArrayType::Generic);

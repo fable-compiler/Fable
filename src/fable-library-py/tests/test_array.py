@@ -1129,6 +1129,24 @@ def test_array_concat_typed_and_generic_storage() -> None:
     assert list(array.concat([generic_arr, generic_arr], array.FSharpCons[byte]("UInt8"))) == [3, 3]
 
 
+def test_array_append_empty_typed_and_generic_storage() -> None:
+    """Test that an empty typed array does not convert the elements of a generic storage."""
+    empty_typed: Array[byte] = Array[byte]([])
+    generic_arr: Array[Any] = Array[Any]([byte(3)])
+    assert isinstance(array.append(generic_arr, empty_typed)[0], byte)
+    assert isinstance(array.append(empty_typed, generic_arr)[0], byte)
+    assert repr(array.append(empty_typed, Array[Any]([]))) == "UInt8([||])"
+
+
+def test_array_concat_empty_typed_and_generic_storage() -> None:
+    """Test that an empty typed array does not convert the elements of a generic storage."""
+    empty_typed: Array[byte] = Array[byte]([])
+    generic_arr: Array[Any] = Array[Any]([byte(3)])
+    assert isinstance(array.concat([generic_arr, empty_typed])[0], byte)
+    assert isinstance(array.concat([empty_typed, generic_arr])[0], byte)
+    assert repr(array.concat([empty_typed, Array[Any]([])])) == "UInt8([||])"
+
+
 def test_array_error_handling() -> None:
     """Test error handling in array operations."""
     # Test index out of range
