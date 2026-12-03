@@ -1886,6 +1886,24 @@ def test_sort_in_place_by_leaves_the_array_untouched_on_error(array_type: str) -
     assert list(arr) == [3, 1, 4, 2]
 
 
+@pytest.mark.parametrize("array_type", ["Int32", "UInt8", "Generic"])
+@pytest.mark.parametrize("change", ["delete", "insert"])
+@pytest.mark.parametrize("at", [3, 2])
+def test_sort_in_place_by_raises_when_the_projection_changes_the_length(array_type: str, change: str, at: int) -> None:
+    arr = Array(array_type=array_type, elements=[3, 1, 4, 2])
+
+    def projection(x: Any) -> Any:
+        if x == at:
+            if change == "delete":
+                del arr[0]
+            else:
+                arr.insert(0, x)
+        return x
+
+    with pytest.raises(RuntimeError, match="array length changed"):
+        arr.sort_in_place_by(projection, _Comparer())
+
+
 class _FailingComparer:
     def __init__(self, stop: int) -> None:
         self.stop = stop
