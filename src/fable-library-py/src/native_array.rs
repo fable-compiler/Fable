@@ -2,7 +2,6 @@ use crate::floats::{Float32, Float64};
 use crate::ints::{Int16, Int32, Int64, Int8, UInt16, UInt32, UInt64, UInt8};
 use crate::util::stable_sort_by;
 use pyo3::class::basic::CompareOp;
-use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::PyAnyMethods;
 use pyo3::IntoPyObjectExt;
@@ -852,12 +851,12 @@ impl NativeArray {
     /// Returns a new sorted array using a projection function and IComparer.
     ///
     /// Implements F#'s `Array.sortBy` with a custom comparer. Elements are sorted
-    /// by comparing projected values using the comparer's `Compare` method.
+    /// by comparing projected values with `compare`.
     ///
     /// # Arguments
     /// * `py` - Python interpreter handle
     /// * `projection` - A Python callable that transforms each element to a comparable key
-    /// * `comparer` - An IComparer object with a `Compare(a, b)` method returning an int
+    /// * `compare` - A Python callable taking two keys and returning an int
     ///
     /// # Errors
     /// Returns any Python error raised by the projection or comparer.
@@ -865,7 +864,7 @@ impl NativeArray {
         &self,
         py: Python<'_>,
         projection: &Bound<'_, PyAny>,
-        comparer: &Bound<'_, PyAny>,
+        compare: &Bound<'_, PyAny>,
     ) -> PyResult<NativeArray> {
         let items = (0..self.len())
             .map(|index| self.get(py, index).map(|item| item.into_bound(py)))
@@ -874,7 +873,7 @@ impl NativeArray {
         stable_sort_by(&mut order, |later, earlier| {
             let key_later = projection.call1((&items[later],))?;
             let key_earlier = projection.call1((&items[earlier],))?;
-            let result = comparer.call_method1(intern!(py, "Compare"), (key_later, key_earlier))?;
+            let result = compare.call1((key_later, key_earlier))?;
             Ok(result.extract::<i32>()? < 0)
         })?;
         Ok(self.rearrange(py, &order))

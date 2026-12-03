@@ -5056,18 +5056,11 @@ pub fn sort_by_descending(
     comparer: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<FSharpArray> {
     let array = ensure_array(py, array)?;
-    let default_comparer;
-    let comparer_ref = match comparer {
-        Some(c) => c,
-        None => {
-            default_comparer = DefaultComparer::new()?.into_pyobject(py)?;
-            &default_comparer
-        }
-    };
+    let compare = key_compare_func(py, comparer)?;
     let sorted = FSharpArray {
         storage: array
             .storage
-            .sort_by_with_projection(py, projection, comparer_ref)?,
+            .sort_by_with_projection(py, projection, &compare)?,
     };
     sorted.reverse(py)
 }

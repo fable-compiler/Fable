@@ -1805,6 +1805,12 @@ def test_sort_by_without_comparer() -> None:
     assert list(Array(array_type="Int32", elements=[3, 1, 2]).sort_by(lambda x: -x)) == [3, 2, 1]
 
 
+def test_sort_by_descending_without_comparer() -> None:
+    assert list(array.sort_by_descending(lambda x: -x, [3, 1, 2])) == [1, 2, 3]
+    arr = Array(array_type="Int32", elements=[3, 1, 2])
+    assert list(array.sort_by_descending(lambda x: x, arr)) == [3, 2, 1]
+
+
 @pytest.mark.parametrize("array_type", ["Int32", "Generic"])
 def test_sort_in_place_by_sorts_the_array_as_it_is_after_all_projections(array_type: str) -> None:
     arr = Array(array_type=array_type, elements=[30, 10, 20])
