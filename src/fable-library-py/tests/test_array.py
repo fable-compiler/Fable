@@ -1811,6 +1811,41 @@ def test_sort_by_descending_without_comparer() -> None:
     assert list(array.sort_by_descending(lambda x: x, arr)) == [3, 2, 1]
 
 
+_ELEMENT_TYPES: list[tuple[str, type]] = [
+    ("Int8", sbyte),
+    ("UInt8", byte),
+    ("Int16", int16),
+    ("UInt16", uint16),
+    ("Int32", int),
+    ("UInt32", uint32),
+    ("Int64", int64),
+    ("UInt64", uint64),
+    ("Float32", float32),
+    ("Float64", float),
+    ("Bool", bool),
+]
+
+
+@pytest.mark.parametrize(("array_type", "element_type"), _ELEMENT_TYPES)
+def test_sort_by_gives_the_projection_the_element_type(array_type: str, element_type: type) -> None:
+    def elements() -> Array[Any]:
+        return Array(array_type=array_type, elements=[element_type(1), element_type(0), element_type(1)])
+
+    seen: list[type] = []
+
+    def projection(x: Any) -> Any:
+        seen.append(type(x))
+        return x
+
+    elements().sort_by(projection, _Comparer())
+    array.sort_by(projection, elements(), _Comparer())
+    elements().sort_in_place_by(projection, _Comparer())
+    array.sort_by_descending(projection, elements(), _Comparer())
+    elements().sort_in_place_with(lambda x, y: seen.append(type(x)) or 0)
+    assert len(seen) > 12
+    assert set(seen) == {element_type}
+
+
 @pytest.mark.parametrize("array_type", ["Int32", "Generic"])
 def test_sort_in_place_by_sorts_the_array_as_it_is_after_all_projections(array_type: str) -> None:
     arr = Array(array_type=array_type, elements=[30, 10, 20])

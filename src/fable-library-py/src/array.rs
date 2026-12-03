@@ -126,6 +126,10 @@ fn key_compare_func<'py>(
     }
 }
 
+fn length_changed() -> PyErr {
+    PyErr::new::<exceptions::PyRuntimeError, _>("The array length changed during the sort")
+}
+
 // FSharp.Core calls the projection once for each element, in index order, and not for fewer than two elements.
 fn sort_storage_by<'py>(
     py: Python<'py>,
@@ -1604,16 +1608,20 @@ impl FSharpArray {
         // The projection can write to the array, so no borrow is held while it runs.
         let mut keys = Vec::with_capacity(len);
         for index in 0..len {
-            let item = slf.try_borrow()?.get_item_at_index(index as isize, py)?;
+            let item = {
+                let array = slf.try_borrow()?;
+                if array.storage.len() != len {
+                    return Err(length_changed());
+                }
+                array.storage.get_element(py, index)?
+            };
             keys.push(projection.call1((item,))?);
         }
         let order = sort_order(&keys, &key_compare_func(py, Some(comparer))?)?;
 
         let mut array = slf.try_borrow_mut()?;
         if array.storage.len() != len {
-            return Err(PyErr::new::<exceptions::PyRuntimeError, _>(
-                "The array length changed during the sort",
-            ));
+            return Err(length_changed());
         }
         array.storage = array.storage.rearrange(py, &order);
         Ok(())
