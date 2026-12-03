@@ -524,6 +524,25 @@ let ``test Array.append with an empty typed array keeps the element type`` () =
     genericAppend (emptyBytes ()) (emptyBytes ()) |> Array.length |> equal 0
 
 [<Fact>]
+let ``test Array.append and Array.concat raise for a null array`` () =
+    let isNullReference (f: unit -> 'a) =
+        try
+            f () |> ignore
+            false
+        with
+        | :? System.NullReferenceException -> true
+        | _ -> false
+
+    raisedExceptionType (fun () -> Array.append [|1|] (null: int[])) |> equal "ArgumentNullException"
+    raisedExceptionType (fun () -> Array.append (null: int[]) [|1|]) |> equal "ArgumentNullException"
+    raisedExceptionType (fun () -> Array.append [|"a"|] (null: string[])) |> equal "ArgumentNullException"
+    raisedExceptionType (fun () -> genericAppend [|1uy|] null) |> equal "ArgumentNullException"
+    raisedExceptionType (fun () -> Array.concat (null: seq<int[]>)) |> equal "ArgumentNullException"
+    isNullReference (fun () -> Array.concat [ [|1|]; (null: int[]) ]) |> equal true
+    isNullReference (fun () -> Array.concat [ (null: string[]); [|"a"|] ]) |> equal true
+    isNullReference (fun () -> genericConcat [ [|1uy|]; null ]) |> equal true
+
+[<Fact>]
 let ``test Array.concat works with arrays from Encoding.GetBytes`` () =
     genericConcat [ System.Text.Encoding.UTF8.GetBytes "ab"; [| 7uy |] ] |> List.ofArray |> equal [ 97uy; 98uy; 7uy ]
     genericConcat [ [| 7uy |]; System.Text.Encoding.UTF8.GetBytes "ab" ] |> List.ofArray |> equal [ 7uy; 97uy; 98uy ]

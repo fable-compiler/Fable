@@ -1155,6 +1155,22 @@ def test_array_concat_accepts_iterables() -> None:
     assert list(array.concat([[1, 2], (3,)])) == [1, 2, 3]
 
 
+def test_array_append_and_concat_reject_none() -> None:
+    """Test that append and concat raise for a null array."""
+    arr: Array[int32] = Array[int32]([1])
+    none_arr: Any = None
+    with pytest.raises(ValueError, match="array2"):
+        array.append(arr, none_arr)
+    with pytest.raises(ValueError, match="array1"):
+        array.append(none_arr, arr)
+    with pytest.raises(ValueError, match="array2"):
+        arr.append(none_arr)
+    with pytest.raises(ValueError, match="arrays"):
+        array.concat(none_arr)
+    with pytest.raises(TypeError, match="Object reference not set"):
+        array.concat([arr, none_arr])
+
+
 def test_array_error_handling() -> None:
     """Test error handling in array operations."""
     # Test index out of range

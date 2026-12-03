@@ -163,6 +163,35 @@ fn ensure_array<'py>(py: Python<'py>, ob: &'py Bound<'py, PyAny>) -> PyResult<Ar
     )?))
 }
 
+fn argument_null_error(py: Python<'_>, param_name: &str) -> PyErr {
+    const MESSAGE: &str = "Value cannot be null.";
+    let exception = py
+        .import("fable_library.system")
+        .and_then(|module| module.getattr("ArgumentNullException"))
+        .and_then(|class| class.call1((param_name, MESSAGE)));
+
+    match exception {
+        Ok(exception) => PyErr::from_value(exception),
+        Err(_) => PyErr::new::<exceptions::PyValueError, _>(format!(
+            "{} (Parameter '{}')",
+            MESSAGE, param_name
+        )),
+    }
+}
+
+fn null_reference_error(py: Python<'_>) -> PyErr {
+    const MESSAGE: &str = "Object reference not set to an instance of an object.";
+    let exception = py
+        .import("fable_library.system")
+        .and_then(|module| module.getattr("NullReferenceException"))
+        .and_then(|class| class.call1((MESSAGE,)));
+
+    match exception {
+        Ok(exception) => PyErr::from_value(exception),
+        Err(_) => PyErr::new::<exceptions::PyTypeError, _>(MESSAGE),
+    }
+}
+
 fn ensure_equal_length_arrays<'py>(
     py: Python<'py>,
     array1: &'py Bound<'py, PyAny>,
@@ -2639,6 +2668,10 @@ impl FSharpArray {
         array2: &Bound<'_, PyAny>,
         cons: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<FSharpArray> {
+        if array2.is_none() {
+            return Err(argument_null_error(py, "array2"));
+        }
+
         let array2 = ensure_array(py, array2)?;
 
         // A `'T[]` built in generic code has generic storage even when `'T` has a typed storage.
@@ -3610,6 +3643,10 @@ pub fn append(
     array2: &Bound<'_, PyAny>,
     cons: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<FSharpArray> {
+    if array1.is_none() {
+        return Err(argument_null_error(py, "array1"));
+    }
+
     let array1 = ensure_array(py, array1)?;
     array1.append(py, array2, cons)
 }
@@ -4827,9 +4864,17 @@ pub fn concat(
 ) -> PyResult<FSharpArray> {
     // First pass: collect all arrays and calculate total length
     // Supports both Python Iterable and F# IEnumerable
+    if arrays.is_none() {
+        return Err(argument_null_error(py, "arrays"));
+    }
+
     let mut items: Vec<Bound<'_, PyAny>> = Vec::new();
 
     for_each_element(arrays, |item| {
+        if item.is_none() {
+            return Err(null_reference_error(py));
+        }
+
         items.push(item);
         Ok(())
     })?;
