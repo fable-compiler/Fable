@@ -326,7 +326,7 @@ type Runner =
                 |> List.append
                     [
                         "FABLE_COMPILER"
-                        "FABLE_COMPILER_5"
+                        "FABLE_COMPILER_6"
                         if jsTemporal then
                             "FABLE_COMPILER_JAVASCRIPT_TEMPORAL"
                         match language with
