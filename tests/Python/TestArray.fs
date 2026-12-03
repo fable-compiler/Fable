@@ -38,6 +38,39 @@ type MyNumber =
 type MyNumberWrapper =
     { MyNumber: MyNumber }
 
+[<CustomEquality; CustomComparison>]
+type NeverEqualKey =
+    { V: int }
+    override this.Equals(other) = match other with :? NeverEqualKey as k -> k.V = this.V | _ -> false
+    override this.GetHashCode() = this.V
+    interface System.IComparable with
+        member this.CompareTo(other) =
+            match other with
+            | :? NeverEqualKey as k -> if this.V < k.V then -1 else 1
+            | _ -> invalidArg "other" "not a NeverEqualKey"
+
+[<CustomEquality; CustomComparison>]
+type NeverEqualDescKey =
+    { W: int }
+    override this.Equals(other) = match other with :? NeverEqualDescKey as k -> k.W = this.W | _ -> false
+    override this.GetHashCode() = this.W
+    interface System.IComparable with
+        member this.CompareTo(other) =
+            match other with
+            | :? NeverEqualDescKey as k -> if this.W > k.W then 1 else -1
+            | _ -> invalidArg "other" "not a NeverEqualDescKey"
+
+[<CustomEquality; CustomComparison>]
+type ThrowingKey =
+    { T: int }
+    override this.Equals(other) = match other with :? ThrowingKey as k -> k.T = this.T | _ -> false
+    override this.GetHashCode() = this.T
+    interface System.IComparable with
+        member this.CompareTo(other) =
+            match other with
+            | :? ThrowingKey as k -> if this.T = 7 || k.T = 7 then failwith "boom" else compare this.T k.T
+            | _ -> invalidArg "other" "not a ThrowingKey"
+
 type Things =
     { MainThing: int
       OtherThing: string }
@@ -1294,11 +1327,89 @@ let ``test Array.sortBy works`` () =
     |> equal 7.
 
 [<Fact>]
+let ``test Array.sortBy projects each element once, in order`` () =
+    let projected = ResizeArray()
+    [|3; 1; 2|] |> Array.sortBy (fun x -> projected.Add x; -x) |> equal [|3; 2; 1|]
+    List.ofSeq projected |> equal [3; 1; 2]
+    [|4|] |> Array.sortBy (fun x -> projected.Add x; x) |> equal [|4|]
+    projected.Count |> equal 3
+    let projectedStrings = ResizeArray()
+    [|"c"; "a"; "b"|] |> Array.sortBy (fun (x: string) -> projectedStrings.Add x; x) |> equal [|"a"; "b"; "c"|]
+    List.ofSeq projectedStrings |> equal ["c"; "a"; "b"]
+
+[<Fact>]
+let ``test Array.sortBy projects each element once with larger arrays`` () =
+    let xs = Array.init 1001 (fun i -> (i * 7919) % 1001)
+    let projected = ResizeArray()
+    xs |> Array.sortBy (fun x -> projected.Add x; -x) |> equal (Array.init 1001 (fun i -> 1000 - i))
+    projected.ToArray() |> equal xs
+    let ys = Array.init 1001 (fun i -> string ((i * 7919) % 1001))
+    let projectedStrings = ResizeArray()
+    ys |> Array.sortBy (fun (y: string) -> projectedStrings.Add y; y.Length, y) |> equal (Array.init 1001 string)
+    projectedStrings.ToArray() |> equal ys
+
+[<Fact>]
+let ``test Array.sortBy does not sort the changes that the projection makes to the source`` () =
+    let xs = [|30; 10; 20|]
+    xs |> Array.sortBy (fun x -> (if x = 20 then xs.[0] <- 99); x) |> equal [|10; 20; 30|]
+    xs |> equal [|99; 10; 20|]
+
+[<Fact>]
+let ``test Array.sortBy keeps the order of equal keys`` () =
+    [| 1, "a"; 2, "b"; 1, "c"; 2, "d"; 1, "e" |] |> Array.sortBy fst |> Array.map snd |> String.concat "" |> equal "acebd"
+
+[<Fact>]
+let ``test Array.sortBy keeps the order of keys whose CompareTo never returns 0`` () =
+    [| 1, "a"; 1, "b"; 1, "c"; 0, "d" |] |> Array.sortBy (fun (k, _) -> { V = k }) |> Array.map snd |> String.concat "" |> equal "dabc"
+    [| 2, "a"; 1, "b"; 1, "c"; 1, "d"; 0, "e" |] |> Array.sortBy (fun (k, _) -> { V = k }) |> Array.map snd |> String.concat "" |> equal "ebcda"
+    Array.init 10 (fun i -> i % 2, string (char (97 + i))) |> Array.sortBy (fun (k, _) -> { V = k }) |> Array.map snd |> String.concat "" |> equal "acegibdfhj"
+    [| 0; 1; 2; 3; 4; 5; 6; 7; 7 |] |> Array.mapi (fun i k -> k, string (char (97 + i))) |> Array.sortBy (fun (k, _) -> { W = k }) |> Array.map snd |> String.concat "" |> equal "abcdefgih"
+
+[<Fact>]
+let ``test Array.sortBy throws when the projection or the comparison throws`` () =
+    throwsAnyError (fun () -> [|3; 1; 4; 2|] |> Array.sortBy (fun x -> (if x = 4 then failwith "boom"); x))
+    throwsAnyError (fun () -> Array.init 100 (fun i -> (i * 7) % 100) |> Array.sortBy (fun x -> { T = x }))
+
+[<Fact>]
+let ``test Array.sortBy gives the projection values of the element type`` () =
+    [|255uy; 0uy; 1uy|] |> Array.sortBy (fun x -> x + 1uy) |> equal [|255uy; 0uy; 1uy|]
+    [|10y; 50y; 20y|] |> Array.sortBy (fun x -> x + 100y) |> equal [|50y; 10y; 20y|]
+    [|200uy; 1uy; 100uy|] |> Array.sortBy (fun x -> x <<< 1) |> equal [|1uy; 200uy; 100uy|]
+    [|10s; 30000s; 20s|] |> Array.sortBy (fun x -> x + 10000s) |> equal [|30000s; 10s; 20s|]
+    [|1us; 2us; 0us|] |> Array.sortBy (fun x -> 0us - x) |> equal [|0us; 2us; 1us|]
+    [|1u; 2147483648u; 2u|] |> Array.sortBy (fun x -> x * 2u) |> equal [|2147483648u; 1u; 2u|]
+    [|1L; 9000000000000000000L; 2L|] |> Array.sortBy (fun x -> x * 2L) |> equal [|9000000000000000000L; 1L; 2L|]
+    [|1UL; 9223372036854775808UL; 2UL|] |> Array.sortBy (fun x -> x * 2UL) |> equal [|9223372036854775808UL; 1UL; 2UL|]
+    [|3y; 1y; 2y|] |> Array.sortBy (fun x -> match box x with :? sbyte -> -x | _ -> x) |> equal [|3y; 2y; 1y|]
+    [|3.f; 1.f; 2.f|] |> Array.sortBy (fun x -> match box x with :? float32 -> -x | _ -> x) |> equal [|3.f; 2.f; 1.f|]
+    [|0.25f; 0.1f; 0.3f|] |> Array.sortBy (fun (x: float32) -> string x) |> equal [|0.1f; 0.25f; 0.3f|]
+    let keys = ResizeArray()
+    [|0.3f; 0.1f|] |> Array.sortBy (fun x -> keys.Add(string x); x) |> equal [|0.1f; 0.3f|]
+    List.ofSeq keys |> equal ["0.3"; "0.1"]
+
+[<Fact>]
 let ``test Array.sortByDescending works`` () =
     let xs = [|3.; 4.; 1.; 2.|]
     let ys = xs |> Array.sortByDescending (fun x -> -x)
     ys.[0] + ys.[1]
     |> equal 3.
+
+[<Fact>]
+let ``test Array.sortByDescending gives the projection values of the element type`` () =
+    [|255uy; 0uy; 1uy|] |> Array.sortByDescending (fun x -> x + 1uy) |> equal [|1uy; 0uy; 255uy|]
+    [|10y; 50y; 20y|] |> Array.sortByDescending (fun x -> x + 100y) |> equal [|20y; 10y; 50y|]
+    [|200uy; 1uy; 100uy|] |> Array.sortByDescending (fun x -> x <<< 1) |> equal [|100uy; 200uy; 1uy|]
+    [|10s; 30000s; 20s|] |> Array.sortByDescending (fun x -> x + 10000s) |> equal [|20s; 10s; 30000s|]
+    [|1us; 2us; 0us|] |> Array.sortByDescending (fun x -> 0us - x) |> equal [|1us; 2us; 0us|]
+    [|1u; 2147483648u; 2u|] |> Array.sortByDescending (fun x -> x * 2u) |> equal [|2u; 1u; 2147483648u|]
+    [|1L; 9000000000000000000L; 2L|] |> Array.sortByDescending (fun x -> x * 2L) |> equal [|2L; 1L; 9000000000000000000L|]
+    [|1UL; 9223372036854775808UL; 2UL|] |> Array.sortByDescending (fun x -> x * 2UL) |> equal [|2UL; 1UL; 9223372036854775808UL|]
+    [|3y; 1y; 2y|] |> Array.sortByDescending (fun x -> match box x with :? sbyte -> -x | _ -> x) |> equal [|1y; 2y; 3y|]
+    [|3.f; 1.f; 2.f|] |> Array.sortByDescending (fun x -> match box x with :? float32 -> -x | _ -> x) |> equal [|1.f; 2.f; 3.f|]
+    [|0.25f; 0.1f; 0.3f|] |> Array.sortByDescending (fun (x: float32) -> string x) |> equal [|0.3f; 0.25f; 0.1f|]
+    let keys = ResizeArray()
+    [|0.3f; 0.1f|] |> Array.sortByDescending (fun x -> keys.Add(string x); x) |> equal [|0.3f; 0.1f|]
+    keys |> Seq.distinct |> Seq.sort |> List.ofSeq |> equal ["0.1"; "0.3"]
 
 [<Fact>]
 let ``test Array.sortWith works`` () =
@@ -1307,6 +1418,22 @@ let ``test Array.sortWith works`` () =
     ys.[0] + ys.[1]
     |> equal 3.
 
+
+[<Fact>]
+let ``test Array.sortWith throws the error of the comparer`` () =
+    let xs = Array.init 200 (fun i -> (i * 7919) % 1001)
+    let sorted = Array.sort xs
+    for stop in 0 .. 7 .. 1600 do
+        let mutable calls = 0
+        let comparer a b =
+            calls <- calls + 1
+            if calls > stop then failwith "boom"
+            compare a b
+        let ys = try Some (Array.sortWith comparer xs) with _ -> None
+        ys |> Option.iter (equal sorted)
+        let zs = Array.copy xs
+        let completed = try Array.sortInPlaceWith comparer zs; true with _ -> false
+        if completed then zs |> equal sorted
 
 [<Fact>]
 let ``test Array.sortInPlace works`` () =
@@ -1321,6 +1448,109 @@ let ``test Array.sortInPlaceBy works`` () =
     Array.sortInPlaceBy (fun x -> -x) xs
     xs.[0] + xs.[1]
     |> equal 14.
+
+[<Fact>]
+let ``test Array.sortInPlaceBy projects each element once, in order`` () =
+    let projected = ResizeArray()
+    let xs = [|3; 1; 2|]
+    Array.sortInPlaceBy (fun x -> projected.Add x; -x) xs
+    xs |> equal [|3; 2; 1|]
+    List.ofSeq projected |> equal [3; 1; 2]
+    let ys = [|4|]
+    Array.sortInPlaceBy (fun y -> projected.Add y; y) ys
+    ys |> equal [|4|]
+    projected.Count |> equal 3
+
+[<Fact>]
+let ``test Array.sortInPlaceBy sorts the array as it is after all projections`` () =
+    let xs = [|30; 10; 20|]
+    Array.sortInPlaceBy (fun x -> (if x = 20 then xs.[0] <- 99); x) xs
+    xs |> equal [|10; 20; 99|]
+    let ys = [|3; 1; 2|]
+    let mutable i = 0
+    Array.sortInPlaceBy (fun y -> ys.[i] <- y * 10; i <- i + 1; y) ys
+    ys |> equal [|10; 20; 30|]
+    let zs = [|"c"; "a"; "b"|]
+    Array.sortInPlaceBy (fun z -> (if z = "b" then zs.[0] <- "z"); z) zs
+    zs |> equal [|"a"; "b"; "z"|]
+
+[<Fact>]
+let ``test Array.sortInPlaceBy works with larger arrays`` () =
+    let xs = Array.init 1001 (fun i -> (i * 7919) % 1001)
+    Array.sortInPlaceBy (fun x -> -x) xs
+    xs |> equal (Array.init 1001 (fun i -> 1000 - i))
+    let ys = Array.init 1001 (fun i -> string ((i * 7919) % 1001))
+    Array.sortInPlaceBy (fun (y: string) -> y.Length, y) ys
+    ys |> equal (Array.init 1001 string)
+
+[<Fact>]
+let ``test Array.sortInPlaceBy projects each element once with larger arrays`` () =
+    let xs = Array.init 1001 (fun i -> (i * 7919) % 1001)
+    let input = Array.copy xs
+    let projected = ResizeArray()
+    Array.sortInPlaceBy (fun x -> projected.Add x; -x) xs
+    projected.ToArray() |> equal input
+    xs |> equal (Array.init 1001 (fun i -> 1000 - i))
+
+[<Fact>]
+let ``test Array.sortInPlaceBy works with presorted runs`` () =
+    let check (xs: int[]) =
+        Array.sortInPlaceBy (fun x -> -x) xs
+        xs |> equal (Array.init 1000 (fun i -> 999 - i))
+    check (Array.init 1000 id)
+    check (Array.init 1000 (fun i -> 999 - i))
+    check (Array.init 1000 (fun i -> if i < 500 then i * 2 else 1999 - i * 2))
+    check (Array.init 1000 (fun i -> i / 100 * 100 + 99 - i % 100))
+    check (Array.init 1000 (fun i -> if i < 997 then i + 3 else i - 997))
+    let ys = Array.init 1000 (fun i -> i % 3)
+    Array.sortInPlaceBy (fun y -> -y) ys
+    ys |> equal (Array.init 1000 (fun i -> if i < 333 then 2 elif i < 666 then 1 else 0))
+    let zs = Array.create 1000 "a"
+    Array.sortInPlaceBy (fun (z: string) -> z.Length) zs
+    zs |> equal (Array.create 1000 "a")
+
+[<Fact>]
+let ``test Array.sortInPlaceBy keeps the order of keys whose CompareTo never returns 0`` () =
+    let xs = [| 2, "a"; 1, "b"; 1, "c"; 1, "d"; 0, "e" |]
+    Array.sortInPlaceBy (fun (k, _) -> { V = k }) xs
+    xs |> Array.map snd |> String.concat "" |> equal "ebcda"
+    let ys = [| 0; 1; 2; 3; 4; 5; 6; 7; 7 |] |> Array.mapi (fun i k -> k, string (char (97 + i)))
+    Array.sortInPlaceBy (fun (k, _) -> { W = k }) ys
+    ys |> Array.map snd |> String.concat "" |> equal "abcdefgih"
+
+[<Fact>]
+let ``test Array.sortInPlaceBy gives the projection values of the element type`` () =
+    let sorted projection xs =
+        Array.sortInPlaceBy projection xs
+        xs
+    [|255uy; 0uy; 1uy|] |> sorted (fun x -> x + 1uy) |> equal [|255uy; 0uy; 1uy|]
+    [|10y; 50y; 20y|] |> sorted (fun x -> x + 100y) |> equal [|50y; 10y; 20y|]
+    [|200uy; 1uy; 100uy|] |> sorted (fun x -> x <<< 1) |> equal [|1uy; 200uy; 100uy|]
+    [|10s; 30000s; 20s|] |> sorted (fun x -> x + 10000s) |> equal [|30000s; 10s; 20s|]
+    [|1us; 2us; 0us|] |> sorted (fun x -> 0us - x) |> equal [|0us; 2us; 1us|]
+    [|1u; 2147483648u; 2u|] |> sorted (fun x -> x * 2u) |> equal [|2147483648u; 1u; 2u|]
+    [|1L; 9000000000000000000L; 2L|] |> sorted (fun x -> x * 2L) |> equal [|9000000000000000000L; 1L; 2L|]
+    [|1UL; 9223372036854775808UL; 2UL|] |> sorted (fun x -> x * 2UL) |> equal [|9223372036854775808UL; 1UL; 2UL|]
+    [|3y; 1y; 2y|] |> sorted (fun x -> match box x with :? sbyte -> -x | _ -> x) |> equal [|3y; 2y; 1y|]
+    [|3.f; 1.f; 2.f|] |> sorted (fun x -> match box x with :? float32 -> -x | _ -> x) |> equal [|3.f; 2.f; 1.f|]
+    [|0.25f; 0.1f; 0.3f|] |> sorted (fun (x: float32) -> string x) |> equal [|0.1f; 0.25f; 0.3f|]
+    let keys = ResizeArray()
+    [|0.3f; 0.1f|] |> sorted (fun x -> keys.Add(string x); x) |> equal [|0.1f; 0.3f|]
+    List.ofSeq keys |> equal ["0.3"; "0.1"]
+
+[<Fact>]
+let ``test Array.sortInPlaceBy leaves the array untouched when the projection throws`` () =
+    let xs = [|3; 1; 4; 2|]
+    throwsAnyError (fun () -> Array.sortInPlaceBy (fun x -> (if x = 4 then failwith "boom"); x) xs)
+    xs |> equal [|3; 1; 4; 2|]
+    let ys = [|"c"; "a"; "d"; "b"|]
+    throwsAnyError (fun () -> Array.sortInPlaceBy (fun y -> (if y = "d" then failwith "boom"); y) ys)
+    ys |> equal [|"c"; "a"; "d"; "b"|]
+
+[<Fact>]
+let ``test Array.sortInPlaceBy throws when the comparison throws`` () =
+    let xs = Array.init 100 (fun i -> (i * 7) % 100)
+    throwsAnyError (fun () -> Array.sortInPlaceBy (fun x -> { T = x }) xs)
 
 [<Fact>]
 let ``test Array.sortInPlaceWith works`` () =

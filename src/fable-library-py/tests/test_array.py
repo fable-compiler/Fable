@@ -1,3 +1,4 @@
+import random
 from typing import Any, Literal, TypeVar, cast
 
 import hypothesis.strategies as st
@@ -1745,3 +1746,244 @@ def test_bytes_from_bool_array() -> None:
 def test_bytes_from_bool_array_matches_generic_array() -> None:
     elements = [True, False, True]
     assert bytes(Array(array_type="Bool", elements=elements)) == bytes(Array(array_type="Generic", elements=elements))
+
+
+_SORT_BY_ARRAY_TYPES = [*_NUMERIC_ARRAY_TYPES, "Bool", "Generic"]
+
+
+def _sort_by_elements(array_type: str, values: list[int]) -> list[Any]:
+    if array_type == "Bool":
+        return [value % 2 == 0 for value in values]
+    return values
+
+
+@pytest.mark.parametrize("array_type", _SORT_BY_ARRAY_TYPES)
+@given(values=st.lists(st.integers(min_value=0, max_value=100), min_size=0, max_size=200))
+def test_sort_by_projects_each_element_once(array_type: str, values: list[int]) -> None:
+    elements = _sort_by_elements(array_type, values)
+    arr = Array(array_type=array_type, elements=list(elements))
+    projected: list[Any] = []
+
+    def projection(x: Any) -> int:
+        projected.append(x)
+        return -int(x)
+
+    result = arr.sort_by(projection, _Comparer())
+    assert list(result) == sorted(elements, key=lambda x: -int(x))
+    assert list(arr) == elements
+    assert projected == (elements if len(elements) > 1 else [])
+
+
+@pytest.mark.parametrize("array_type", _SORT_BY_ARRAY_TYPES)
+@given(values=st.lists(st.integers(min_value=0, max_value=100), min_size=0, max_size=200))
+def test_sort_in_place_by_projects_each_element_once(array_type: str, values: list[int]) -> None:
+    elements = _sort_by_elements(array_type, values)
+    arr = Array(array_type=array_type, elements=list(elements))
+    projected: list[Any] = []
+
+    def projection(x: Any) -> int:
+        projected.append(x)
+        return -int(x)
+
+    array.sort_in_place_by(projection, arr, _Comparer())
+    assert list(arr) == sorted(elements, key=lambda x: -int(x))
+    assert projected == (elements if len(elements) > 1 else [])
+
+
+@given(values=st.lists(st.integers(min_value=0, max_value=5), min_size=0, max_size=200))
+def test_sort_by_is_stable(values: list[int]) -> None:
+    elements = list(enumerate(values))
+    expected = sorted(elements, key=lambda pair: pair[1])
+    assert list(array.sort_by(lambda pair: pair[1], elements, _Comparer())) == expected
+    arr = Array(array_type="Generic", elements=list(elements))
+    arr.sort_in_place_by(lambda pair: pair[1], _Comparer())
+    assert list(arr) == expected
+
+
+def test_sort_by_without_comparer() -> None:
+    assert list(array.sort_by(lambda x: -x, [3, 1, 2])) == [3, 2, 1]
+    assert list(Array(array_type="Int32", elements=[3, 1, 2]).sort_by(lambda x: -x)) == [3, 2, 1]
+
+
+def test_sort_by_descending_without_comparer() -> None:
+    assert list(array.sort_by_descending(lambda x: -x, [3, 1, 2])) == [1, 2, 3]
+    arr = Array(array_type="Int32", elements=[3, 1, 2])
+    assert list(array.sort_by_descending(lambda x: x, arr)) == [3, 2, 1]
+
+
+_ELEMENT_TYPES: list[tuple[str, type]] = [
+    ("Int8", sbyte),
+    ("UInt8", byte),
+    ("Int16", int16),
+    ("UInt16", uint16),
+    ("Int32", int),
+    ("UInt32", uint32),
+    ("Int64", int64),
+    ("UInt64", uint64),
+    ("Float32", float32),
+    ("Float64", float),
+    ("Bool", bool),
+]
+
+
+@pytest.mark.parametrize(("array_type", "element_type"), _ELEMENT_TYPES)
+def test_sort_by_gives_the_projection_the_element_type(array_type: str, element_type: type) -> None:
+    def elements() -> Array[Any]:
+        return Array(array_type=array_type, elements=[element_type(1), element_type(0), element_type(1)])
+
+    seen: list[type] = []
+
+    def projection(x: Any) -> Any:
+        seen.append(type(x))
+        return x
+
+    elements().sort_by(projection, _Comparer())
+    array.sort_by(projection, elements(), _Comparer())
+    elements().sort_in_place_by(projection, _Comparer())
+    array.sort_by_descending(projection, elements(), _Comparer())
+    elements().sort_in_place_with(lambda x, y: seen.append(type(x)) or 0)
+    assert len(seen) > 12
+    assert set(seen) == {element_type}
+
+
+@pytest.mark.parametrize("array_type", ["Int32", "Generic"])
+def test_sort_in_place_by_sorts_the_array_as_it_is_after_all_projections(array_type: str) -> None:
+    arr = Array(array_type=array_type, elements=[30, 10, 20])
+
+    def projection(x: int) -> int:
+        if x == 20:
+            arr[0] = 99
+        return x
+
+    arr.sort_in_place_by(projection, _Comparer())
+    assert list(arr) == [10, 20, 99]
+
+
+@pytest.mark.parametrize("array_type", ["Int32", "Generic"])
+def test_sort_by_projection_can_write_to_the_source(array_type: str) -> None:
+    arr = Array(array_type=array_type, elements=[30, 10, 20])
+
+    def projection(x: int) -> int:
+        if x == 20:
+            arr[0] = 99
+        return x
+
+    assert list(arr.sort_by(projection, _Comparer())) == [10, 20, 30]
+    assert list(arr) == [99, 10, 20]
+
+
+@pytest.mark.parametrize("array_type", ["Int32", "Generic"])
+def test_sort_in_place_by_leaves_the_array_untouched_on_error(array_type: str) -> None:
+    arr = Array(array_type=array_type, elements=[3, 1, 4, 2])
+
+    def projection(x: int) -> int:
+        if x == 4:
+            raise ValueError("boom")
+        return x
+
+    with pytest.raises(ValueError, match="boom"):
+        arr.sort_in_place_by(projection, _Comparer())
+    assert list(arr) == [3, 1, 4, 2]
+
+
+@pytest.mark.parametrize("array_type", ["Int32", "UInt8", "Generic"])
+@pytest.mark.parametrize("change", ["delete", "insert"])
+@pytest.mark.parametrize("at", [3, 2])
+def test_sort_in_place_by_raises_when_the_projection_changes_the_length(array_type: str, change: str, at: int) -> None:
+    arr = Array(array_type=array_type, elements=[3, 1, 4, 2])
+
+    def projection(x: Any) -> Any:
+        if x == at:
+            if change == "delete":
+                del arr[0]
+            else:
+                arr.insert(0, x)
+        return x
+
+    with pytest.raises(RuntimeError, match="array length changed"):
+        arr.sort_in_place_by(projection, _Comparer())
+
+
+class _FailingComparer:
+    def __init__(self, stop: int) -> None:
+        self.stop = stop
+        self.calls = 0
+
+    def Compare(self, a: Any, b: Any) -> int:
+        self.calls += 1
+        if self.calls > self.stop:
+            raise ValueError("boom")
+        return (a > b) - (a < b)
+
+
+@pytest.mark.parametrize("array_type", ["Int32", "Generic"])
+@given(
+    elements=st.lists(st.integers(min_value=0, max_value=1000), min_size=2, max_size=300),
+    stop=st.integers(min_value=0, max_value=300),
+)
+def test_sort_by_raises_the_error_of_the_comparer(array_type: str, elements: list[int], stop: int) -> None:
+    arr = Array(array_type=array_type, elements=list(elements))
+    comparer = _FailingComparer(stop)
+    try:
+        result = list(arr.sort_by(lambda x: x, comparer))
+    except ValueError:
+        assert comparer.calls == stop + 1
+    else:
+        assert result == sorted(elements)
+
+    in_place = Array(array_type=array_type, elements=list(elements))
+    comparer = _FailingComparer(stop)
+    try:
+        in_place.sort_in_place_by(lambda x: x, comparer)
+    except ValueError:
+        assert comparer.calls == stop + 1
+        assert list(in_place) == elements
+    else:
+        assert list(in_place) == sorted(elements)
+
+
+class _NeverEqualComparer:
+    def Compare(self, a: Any, b: Any) -> int:
+        return -1 if a < b else 1
+
+
+@given(values=st.lists(st.integers(min_value=0, max_value=5), min_size=0, max_size=300))
+def test_sort_by_with_a_comparer_that_never_returns_zero(values: list[int]) -> None:
+    result = list(array.sort_by(lambda x: x, values, _NeverEqualComparer()))
+    assert sorted(result) == sorted(values)
+
+
+@pytest.mark.parametrize("array_type", [*_INT_ARRAY_TYPES, "Generic"])
+def test_sort_raises_the_error_of_the_comparer(array_type: str) -> None:
+    rng = random.Random(1)
+
+    def check(sort: Any, elements: list[int], expected: list[int], stop: int) -> None:
+        arr = Array(array_type=array_type, elements=list(elements))
+        comparer = _FailingComparer(stop)
+        try:
+            result = sort(arr, comparer)
+        except ValueError:
+            assert comparer.calls == stop + 1
+        else:
+            assert [int(x) for x in result] == expected
+
+    for _ in range(200):
+        size = rng.randrange(2, 300)
+        elements = [rng.randrange(100) for _ in range(size)]
+        stop = rng.randrange(size * 4)
+        ascending = sorted(elements)
+        descending = ascending[::-1]
+        check(lambda arr, comparer: arr.sort(comparer), elements, ascending, stop)
+        check(lambda arr, comparer: arr.sort_with(comparer.Compare), elements, ascending, stop)
+        check(lambda arr, comparer: arr.sort_in_place(comparer) or arr, elements, ascending, stop)
+        check(lambda arr, comparer: arr.sort_in_place_with(comparer.Compare) or arr, elements, ascending, stop)
+        check(lambda arr, comparer: array.sort_descending(arr, comparer), elements, descending, stop)
+        check(lambda arr, comparer: array.sort_by_descending(lambda x: x, arr, comparer), elements, descending, stop)
+
+
+@given(values=st.lists(st.integers(min_value=0, max_value=5), min_size=0, max_size=200))
+def test_sort_with_is_stable(values: list[int]) -> None:
+    elements = list(enumerate(values))
+    arr = Array(array_type="Generic", elements=list(elements))
+    result = arr.sort_with(lambda a, b: (a[1] > b[1]) - (a[1] < b[1]))
+    assert list(result) == sorted(elements, key=lambda pair: pair[1])
