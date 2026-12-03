@@ -396,6 +396,71 @@ let ``test Array.replicate and Array.create with a negative count throw Argument
     raised (fun () -> Array.create -1 1 |> Array.length) |> equal "ArgumentException"
     raised (fun () -> Array.create -1 "a" |> Array.length) |> equal "ArgumentException"
 
+let padLeft (n: int) (x: 'T) (xs: 'T[]) = Array.append (Array.create (n - xs.Length) x) xs
+
+let padRight (n: int) (x: 'T) (xs: 'T[]) = Array.append xs (Array.replicate (n - xs.Length) x)
+
+let concatWithCreated (x: 'T) (xs: 'T[]) = Array.concat [ Array.create 2 x; xs ]
+
+let insertManyAtCreated (x: 'T) (ys: 'T[]) = Array.insertManyAt 1 ys (Array.create 2 x)
+
+[<Fact>]
+let ``test Array.append works with an array created in generic code`` () =
+    padLeft 4 0 [| 1; 2 |] |> equal [| 0; 0; 1; 2 |]
+    padRight 4 0 [| 1; 2 |] |> equal [| 1; 2; 0; 0 |]
+    padLeft 3 0.5 [| 1.5 |] |> equal [| 0.5; 0.5; 1.5 |]
+    padLeft 3 0uy [| 7uy |] |> equal [| 0uy; 0uy; 7uy |]
+    padLeft 3 0L [| 7L |] |> equal [| 0L; 0L; 7L |]
+    padLeft 3 false [| true |] |> equal [| false; false; true |]
+    padLeft 3 "a" [| "b" |] |> equal [| "a"; "a"; "b" |]
+    Array.append (createGeneric 2 1) [| 3 |] |> equal [| 1; 1; 3 |]
+    Array.append [| 3 |] (replicateGeneric 2 1) |> equal [| 3; 1; 1 |]
+    Array.append (createGeneric 2 1) (createGeneric 1 3) |> equal [| 1; 1; 3 |]
+    let xs = padLeft 4 0 [| 1; 2 |]
+    xs.[0] <- 5
+    Array.sum xs |> equal 8
+    Array.append xs [| 4 |] |> equal [| 5; 0; 1; 2; 4 |]
+
+[<Fact>]
+let ``test Array.concat works with an array created in generic code`` () =
+    Array.concat [ createGeneric 2 1; [| 3 |] ] |> equal [| 1; 1; 3 |]
+    Array.concat [ [| 3 |]; createGeneric 2 1 ] |> equal [| 3; 1; 1 |]
+    Array.concat [ [| 3 |]; replicateGeneric 2 1 ] |> equal [| 3; 1; 1 |]
+    Array.concat [ createGeneric 2 1; createGeneric 1 3 ] |> equal [| 1; 1; 3 |]
+    concatWithCreated 1 [| 3 |] |> equal [| 1; 1; 3 |]
+    concatWithCreated 0.5 [| 1.5 |] |> equal [| 0.5; 0.5; 1.5 |]
+    concatWithCreated 1uy [| 3uy |] |> equal [| 1uy; 1uy; 3uy |]
+
+[<Fact>]
+let ``test Array.insertAt works with an array created in generic code`` () =
+    Array.insertAt 1 5 (createGeneric 2 0) |> equal [| 0; 5; 0 |]
+    Array.insertAt 1 5.5 (createGeneric 2 0.5) |> equal [| 0.5; 5.5; 0.5 |]
+    Array.insertAt 1 5.5 (replicateGeneric 2 0.5) |> equal [| 0.5; 5.5; 0.5 |]
+    Array.insertAt 1 5uy (createGeneric 2 0uy) |> equal [| 0uy; 5uy; 0uy |]
+    Array.insertManyAt 1 [| 5; 6 |] (createGeneric 2 0) |> equal [| 0; 5; 6; 0 |]
+    insertManyAtCreated 0 [| 5; 6 |] |> equal [| 0; 5; 6; 0 |]
+
+[<Fact>]
+let ``test Array slicing functions work with an array created in generic code`` () =
+    Array.skip 1 (createGeneric 3 1) |> equal [| 1; 1 |]
+    Array.take 2 (createGeneric 3 1) |> equal [| 1; 1 |]
+    Array.tail (createGeneric 3 1) |> equal [| 1; 1 |]
+    Array.tail (replicateGeneric 3 1) |> equal [| 1; 1 |]
+    Array.skipWhile (fun x -> x = 0) (createGeneric 2 1) |> equal [| 1; 1 |]
+    Array.takeWhile (fun x -> x = 1) (createGeneric 2 1) |> equal [| 1; 1 |]
+    Array.updateAt 0 9 (createGeneric 2 1) |> equal [| 9; 1 |]
+
+[<Fact>]
+let ``test Array.append works with bool arrays`` () =
+    Array.append (Array.create 2 true) [| false |] |> equal [| true; true; false |]
+    Array.append [| false |] (Array.replicate 2 true) |> equal [| false; true; true |]
+    Array.append (Array.zeroCreate<bool> 2) [| true |] |> equal [| false; false; true |]
+    Array.concat [ Array.create 2 true; [| false |] ] |> equal [| true; true; false |]
+
+[<Fact>]
+let ``test Array.append works with an array from generic map`` () =
+    Array.append (map (fun x -> x + 1) [| 1 |]) [| 3 |] |> equal [| 2; 3 |]
+
 [<Fact>]
 let ``test System.Array.ConvertAll works`` () =
     let xs = [| 1.; 2.; 3.; 4. |]
