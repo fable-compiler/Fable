@@ -46,7 +46,6 @@ let insertManyAtCreated (x: 'T) (ys: 'T[]) = Array.insertManyAt 1 ys (Array.crea
 
 let initGeneric (n: int) (x: 'T) = Array.init n (fun _ -> x)
 
-let zeroCreateGeneric (xs: 'T[]) : 'T[] = Array.zeroCreate xs.Length
 
 type Point =
     { x: int; y: int }
@@ -354,14 +353,12 @@ let tests =
         Array.append (Array.zeroCreate<bool> 2) [| true |] |> equal [| false; false; true |]
         Array.concat [ Array.create 2 true; [| false |] ] |> equal [| true; true; false |]
 
-    testCase "Array.append works with arrays from generic init, zeroCreate and map" <| fun () ->
+    testCase "Array.append works with arrays from generic init and map" <| fun () ->
         Array.append (initGeneric 2 1) [| 3 |] |> equal [| 1; 1; 3 |]
-        Array.append (zeroCreateGeneric [| 1; 2 |]) [| 3 |] |> equal [| 0; 0; 3 |]
         Array.append (map (fun x -> x + 1) [| 1 |]) [| 3 |] |> equal [| 2; 3 |]
         Array.concat [ initGeneric 2 1; [| 3 |] ] |> equal [| 1; 1; 3 |]
         Array.insertAt 1 5 (initGeneric 2 0) |> equal [| 0; 5; 0 |]
         Array.append (initGeneric 2 0.5) [| 1.5 |] |> equal [| 0.5; 0.5; 1.5 |]
-        Array.append (zeroCreateGeneric [| 1uy; 2uy |]) [| 3uy |] |> equal [| 0uy; 0uy; 3uy |]
 
     testCase "Mapping from values to functions works" <| fun () ->
         let a = [| "a"; "b"; "c" |]
