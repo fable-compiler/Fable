@@ -536,6 +536,178 @@ type MyClass() =
       |> Assert.Is.success
       |> ignore
 
+    testCase "Implementing an interface with members overloaded on return type results in error" <| fun _ ->
+      let source =
+        """
+type Reader =
+    [<AllowOverloadOnReturnType>]
+    abstract read: key: string -> int
+    [<AllowOverloadOnReturnType>]
+    abstract read: key: string -> string
+
+type ReaderClass() =
+    interface Reader with
+        [<AllowOverloadOnReturnType>]
+        member _.read(key: string) : int = key.Length
+        [<AllowOverloadOnReturnType>]
+        member _.read(key: string) : string = key
+"""
+      compile source
+      |> Assert.Exists.errorWith "Member read of interface Reader has the same name as another member of the type. Add [<Mangle>] to the interface or rename one of the members."
+      |> ignore
+
+    testCase "Object expression for an interface with members overloaded on return type results in error" <| fun _ ->
+      let source =
+        """
+type Reader =
+    [<AllowOverloadOnReturnType>]
+    abstract read: key: string -> int
+    [<AllowOverloadOnReturnType>]
+    abstract read: key: string -> string
+
+let reader =
+    { new Reader with
+        [<AllowOverloadOnReturnType>]
+        member _.read(key: string) : int = key.Length
+        [<AllowOverloadOnReturnType>]
+        member _.read(key: string) : string = key }
+"""
+      compile source
+      |> Assert.Exists.errorWith "Member read of interface Reader has the same name as another member of the object expression. Add [<Mangle>] to the interface or rename one of the members."
+      |> ignore
+
+    testCase "Implementing a Mangle interface with members overloaded on return type compiles" <| fun _ ->
+      let source =
+        """
+[<Fable.Core.Mangle>]
+type Reader =
+    [<AllowOverloadOnReturnType>]
+    abstract read: key: string -> int
+    [<AllowOverloadOnReturnType>]
+    abstract read: key: string -> string
+
+type ReaderClass() =
+    interface Reader with
+        [<AllowOverloadOnReturnType>]
+        member _.read(key: string) : int = key.Length
+        [<AllowOverloadOnReturnType>]
+        member _.read(key: string) : string = key
+"""
+      compile source
+      |> Assert.Is.strictSuccess
+      |> ignore
+
+    testCase "Implementing an interface with overloads that are not on return type emits a warning" <| fun _ ->
+      let source =
+        """
+type Reader =
+    abstract read: key: string -> int
+    abstract read: key: int -> int
+
+type ReaderClass() =
+    interface Reader with
+        member _.read(key: string) : int = key.Length
+        member _.read(key: int) : int = key
+"""
+      compile source
+      |> Assert.Is.warning
+      |> Assert.Exists.warningWith "Member read is duplicated"
+      |> ignore
+
+    testCase "AttachMembers class with members overloaded on return type results in error" <| fun _ ->
+      let source =
+        """
+[<Fable.Core.AttachMembers>]
+type Attached(v: int) =
+    [<AllowOverloadOnReturnType>]
+    member _.get(k: string) : int = v + k.Length
+    [<AllowOverloadOnReturnType>]
+    member _.get(k: string) : string = k
+"""
+      compile source
+      |> Assert.Exists.errorWith "Member get of class Attached has the same name as another member of the class. Rename one of the members."
+      |> ignore
+
+    testCase "Overriding AttachMembers abstract class members overloaded on return type results in error" <| fun _ ->
+      let source =
+        """
+[<Fable.Core.AttachMembers; AbstractClass>]
+type Parser() =
+    [<AllowOverloadOnReturnType>]
+    abstract parse: string -> int
+    [<AllowOverloadOnReturnType>]
+    abstract parse: string -> bool
+
+type ParserClass() =
+    inherit Parser()
+    [<AllowOverloadOnReturnType>]
+    override _.parse(s: string) : int = s.Length
+    [<AllowOverloadOnReturnType>]
+    override _.parse(s: string) : bool = s = "true"
+"""
+      compile source
+      |> Assert.Exists.errorWith "Member parse of abstract class Parser has the same name as another member of the type. Rename one of the members."
+      |> ignore
+
+    testCase "AttachMembers property with AllowOverloadOnReturnType on the setter compiles" <| fun _ ->
+      let source =
+        """
+[<Fable.Core.AttachMembers>]
+type Attached() =
+    let mutable x = 0
+    member _.X
+        with get () = x
+        and [<AllowOverloadOnReturnType>] set (v: int) = x <- v
+"""
+      compile source
+      |> Assert.Is.strictSuccess
+      |> ignore
+
+    testCase "AttachMembers property with AllowOverloadOnReturnType on the getter compiles" <| fun _ ->
+      let source =
+        """
+[<Fable.Core.AttachMembers>]
+type Attached() =
+    let mutable x = 0
+    member _.X
+        with set (v: int) = x <- v
+        and [<AllowOverloadOnReturnType>] get () = x
+"""
+      compile source
+      |> Assert.Is.strictSuccess
+      |> ignore
+
+    testCase "AttachMembers class with a static and an instance member of the same name has no error" <| fun _ ->
+      let source =
+        """
+[<Fable.Core.AttachMembers>]
+type Attached(v: int) =
+    [<AllowOverloadOnReturnType>]
+    static member get(k: string) : string = "static " + k
+    [<AllowOverloadOnReturnType>]
+    member _.get(k: string) : int = v + k.Length
+"""
+      compile source
+      |> Assert.Is.success
+      |> ignore
+
+    testCase "AttachMembers class with a static member named like an interface member has no error" <| fun _ ->
+      let source =
+        """
+type One =
+    [<AllowOverloadOnReturnType>]
+    abstract get: unit -> int
+
+[<Fable.Core.AttachMembers>]
+type Attached() =
+    static member get() = "static"
+    interface One with
+        member _.get() = 42
+"""
+      compile source
+      |> Assert.Is.success
+      |> ignore
+
     testCase "CaseTest on a regular union emits warning" <| fun _ ->
       let source =
         """

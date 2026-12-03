@@ -204,6 +204,47 @@ let getHashWithReturnType
         getHashPrivate (paramTypes @ [ returnType ]) genParams
     | _ -> ""
 
+let private getReturnTypeOverloadHashPrivate
+    (entityGenericParams: string list)
+    (memberGenericParams: string list)
+    (paramTypes: ParamTypes)
+    (returnType: Fable.Type)
+    =
+    let memberGenParams =
+        memberGenericParams
+        |> List.filter (fun p -> not (List.contains p entityGenericParams))
+        |> List.mapi (fun i p -> p, "'" + string<int> i)
+
+    let genParams =
+        (entityGenericParams |> List.mapi (fun i p -> p, string<int> i))
+        @ memberGenParams
+        |> dict
+
+    let paramTypes =
+        if hasEmptyOverloadSuffix paramTypes then
+            []
+        else
+            paramTypes
+
+    let returnTypeHash =
+        "): " + getTypeFastFullName genParams returnType |> Naming.stringHash
+
+    (paramTypes |> List.map (getTypeFastFullName genParams >> Naming.stringHash))
+    @ [ returnTypeHash ]
+    |> combineHashCodes
+    |> hashToString
+
+/// For members with AllowOverloadOnReturnType, the return type is part of the overload signature.
+let getReturnTypeOverloadHash
+    (entityGenericParams: string list)
+    (memberGenericParams: string list)
+    (curriedParamTypeGroups: Fable.Type list list)
+    (returnType: Fable.Type)
+    =
+    match curriedParamTypeGroups with
+    | [ paramTypes ] -> getReturnTypeOverloadHashPrivate entityGenericParams memberGenericParams paramTypes returnType
+    | _ -> ""
+
 /// Used for extension members
 let getExtensionHash (curriedParamTypeGroups: Fable.Type list list) =
     match curriedParamTypeGroups with
@@ -215,4 +256,14 @@ let getExtensionHash (curriedParamTypeGroups: Fable.Type list list) =
             // and doesn't take generics into account
             dict [] |> getHashPrivate paramTypes
     // Members with curried params cannot be overloaded in F#
+    | _ -> ""
+
+/// Used for extension members with AllowOverloadOnReturnType
+let getExtensionReturnTypeOverloadHash
+    (memberGenericParams: string list)
+    (curriedParamTypeGroups: Fable.Type list list)
+    (returnType: Fable.Type)
+    =
+    match curriedParamTypeGroups with
+    | [ paramTypes ] -> getReturnTypeOverloadHashPrivate [] memberGenericParams paramTypes returnType
     | _ -> ""

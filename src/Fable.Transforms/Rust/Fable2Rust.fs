@@ -2778,6 +2778,7 @@ module Util =
                                         IsInstance = true
                                         CompiledName = interfaceMember.CompiledName
                                         NonCurriedArgTypes = Some []
+                                        ReturnType = None
                                         AttributeFullNames = []
                                     }
                                 )

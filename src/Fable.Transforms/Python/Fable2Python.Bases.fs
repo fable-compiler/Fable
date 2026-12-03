@@ -329,10 +329,21 @@ module InterfaceNaming =
         else
             let entityGenericParameters = ent.GenericParameters |> List.map (fun g -> g.Name)
 
-            memb.CurriedParameterGroups
-            |> List.collect (List.map (fun pg -> pg.Type))
-            |> List.singleton
-            |> OverloadSuffix.getHash entityGenericParameters
+            let paramTypeGroups =
+                memb.CurriedParameterGroups
+                |> List.collect (List.map (fun pg -> pg.Type))
+                |> List.singleton
+
+            if Util.hasAttribute Atts.allowOverloadOnReturnType memb.Attributes then
+                let memberGenericParameters = memb.GenericParameters |> List.map (fun g -> g.Name)
+
+                OverloadSuffix.getReturnTypeOverloadHash
+                    entityGenericParameters
+                    memberGenericParameters
+                    paramTypeGroups
+                    memb.ReturnParameter.Type
+            else
+                OverloadSuffix.getHash entityGenericParameters paramTypeGroups
 
     /// Generates a mangled member name for interfaces/abstract classes.
     /// Format: EntityFullName_MemberName + OverloadSuffix (dots and backticks replaced with underscores).

@@ -646,6 +646,7 @@ module ObjectOverrides =
                     IsInstance = true
                     CompiledName = memberName
                     NonCurriedArgTypes = Some []
+                    ReturnType = None
                     AttributeFullNames = []
                 }
 

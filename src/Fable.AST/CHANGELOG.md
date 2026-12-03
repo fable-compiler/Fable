@@ -1,5 +1,6 @@
 ---
 last_commit_released: c49d1ec5d1a491bfff65fe4bd6c71014cac9b321
+pre_release: beta
 ---
 
 # Changelog

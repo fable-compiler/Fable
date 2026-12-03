@@ -4724,9 +4724,20 @@ but thanks to the optimisation done below we get
         if memb.IsGetter || memb.IsSetter then
             ""
         else
-            memb.CurriedParameterGroups
-            |> List.map (fun groups -> groups |> List.map (fun group -> group.Type))
-            |> OverloadSuffix.getHash entityGenericParameters
+            let paramTypeGroups =
+                memb.CurriedParameterGroups
+                |> List.map (fun groups -> groups |> List.map (fun group -> group.Type))
+
+            if hasAttribute Atts.allowOverloadOnReturnType memb.Attributes then
+                let memberGenericParameters = memb.GenericParameters |> List.map (fun g -> g.Name)
+
+                OverloadSuffix.getReturnTypeOverloadHash
+                    entityGenericParameters
+                    memberGenericParameters
+                    paramTypeGroups
+                    memb.ReturnParameter.Type
+            else
+                OverloadSuffix.getHash entityGenericParameters paramTypeGroups
 
     let getMangledMemberName (ent: Fable.Entity) (memb: Fable.MemberFunctionOrValue) =
         let overloadSuffix = getOverloadSuffix ent memb
