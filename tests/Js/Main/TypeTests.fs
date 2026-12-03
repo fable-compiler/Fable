@@ -297,6 +297,11 @@ type MyEx2(f: float) =
   inherit exn(sprintf "Code: %i" (int f))
   member _.Code = f
 
+let failureMessage (error: exn) =
+    match error with
+    | Failure message -> Some message
+    | _ -> None
+
 type ThisContextInConstructor(v) =
     let f () = v
     member val Value = f
@@ -1640,6 +1645,27 @@ let tests =
         | :? MyEx2 as ex -> (box ex :? Exception, ex.Message, ex.Code)
         | ex -> (false, "unknown", 0.)
         |> equal (true, "Code: 5", 5.5)
+
+    testCase "Failure pattern matches exceptions of type System.Exception" <| fun () ->
+        (try failwith "plain" with e -> e) |> failureMessage |> equal (Some "plain")
+        (try failwithf "format %d" 1 with e -> e) |> failureMessage |> equal (Some "format 1")
+        Failure "ctor" |> failureMessage |> equal (Some "ctor")
+        Exception "direct" |> failureMessage |> equal (Some "direct")
+
+    testCase "Failure pattern doesn't match other exception types" <| fun () ->
+        MyEx(4, "custom") |> failureMessage |> equal None
+        ArgumentException "bad" |> failureMessage |> equal None
+        InvalidOperationException "nope" |> failureMessage |> equal None
+        MyEx2(5.5) |> failureMessage |> equal None
+        (try invalidOp "op" with e -> e) |> failureMessage |> equal None
+
+#if FABLE_COMPILER
+    testCase "Failure pattern matches a native Error but not its subclasses" <| fun () ->
+        let error: exn = try JsInterop.emitJsExpr () "(() => { throw new Error('native'); })()" with e -> e
+        let typeError: exn = try JsInterop.emitJsExpr () "(() => { throw new TypeError('type'); })()" with e -> e
+        error |> failureMessage |> equal (Some "native")
+        typeError |> failureMessage |> equal None
+#endif
 
     testCase "Exception ToString contains the message" <| fun () -> // See #4197
         let msg =

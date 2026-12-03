@@ -52,9 +52,25 @@ class TimeoutErrorBase(ExceptionBase, TimeoutError):
     """A timeout error with .NET message and inner-exception support."""
 
 
+class KeyNotFoundException(ExceptionBase):
+    """.NET ``System.Collections.Generic.KeyNotFoundException``."""
+
+    def __init__(self, message: str | None = None, inner_exception: Exception | None = None) -> None:
+        super().__init__(
+            "The given key was not present in the dictionary." if message is None else message,
+            inner_exception,
+        )
+
+
+def failure_pattern(error: BaseException) -> str | None:
+    """Return the message when the exact type is the one ``failwith`` or ``System.Exception`` creates."""
+    return str(error) if type(error) in (Exception, ExceptionBase) else None
+
+
 __all__ = [
     "ExceptionBase",
     "IndexErrorBase",
+    "KeyNotFoundException",
     "MemoryErrorBase",
     "NotImplementedErrorBase",
     "OverflowErrorBase",
@@ -62,4 +78,5 @@ __all__ = [
     "TimeoutErrorBase",
     "ValueErrorBase",
     "ZeroDivisionErrorBase",
+    "failure_pattern",
 ]

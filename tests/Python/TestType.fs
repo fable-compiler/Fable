@@ -321,6 +321,11 @@ type MyEx2(f: float) =
     inherit exn(sprintf "Code: %i" (int f))
     member _.Code = f
 
+let failureMessage (error: exn) =
+    match error with
+    | Failure message -> Some message
+    | _ -> None
+
 type ThisContextInConstructor(v) =
     let f () = v
     member val Value = f
@@ -1407,6 +1412,53 @@ let ``test Custom exceptions work`` () =
     | :? MyEx2 as ex -> (box ex :? Exception, ex.Message, ex.Code)
     | ex -> (false, "unknown", 0.)
     |> equal (true, "Code: 5", 5.5)
+
+[<Fact>]
+let ``test Failure pattern matches exceptions of type System.Exception`` () =
+    (try failwith "plain" with e -> e) |> failureMessage |> equal (Some "plain")
+    (try failwithf "format %d" 1 with e -> e) |> failureMessage |> equal (Some "format 1")
+    Failure "ctor" |> failureMessage |> equal (Some "ctor")
+    Exception "direct" |> failureMessage |> equal (Some "direct")
+
+[<Fact>]
+let ``test Failure pattern doesn't match other exception types`` () =
+    MyEx(4, "custom") |> failureMessage |> equal None
+    ArgumentException "bad" |> failureMessage |> equal None
+    InvalidOperationException "nope" |> failureMessage |> equal None
+    MyEx2(5.5) |> failureMessage |> equal None
+    (try invalidOp "op" with e -> e) |> failureMessage |> equal None
+
+[<Fact>]
+let ``test Failure pattern doesn't match KeyNotFoundException`` () =
+    let classify (f: unit -> unit) =
+        try
+            f ()
+            "no exception"
+        with
+        | Failure _ -> "Failure"
+        | :? System.Collections.Generic.KeyNotFoundException -> "KeyNotFoundException"
+        | _ -> "other"
+
+    classify (fun () -> Map.empty<int, int> |> Map.find 1 |> ignore) |> equal "KeyNotFoundException"
+    classify (fun () -> Seq.empty<int> |> Seq.find (fun x -> x = 1) |> ignore) |> equal "KeyNotFoundException"
+    classify (fun () -> List.empty<int> |> List.find (fun x -> x = 1) |> ignore) |> equal "KeyNotFoundException"
+    classify (fun () -> System.Collections.Generic.Dictionary<int, int>().[1] |> ignore) |> equal "KeyNotFoundException"
+    classify (fun () -> raise (System.Collections.Generic.KeyNotFoundException "boom")) |> equal "KeyNotFoundException"
+
+[<Fact>]
+let ``test KeyNotFoundException message works`` () =
+    let message (f: unit -> unit) =
+        try
+            f ()
+            "no exception"
+        with
+        | :? System.Collections.Generic.KeyNotFoundException as e -> e.Message
+        | _ -> "other"
+
+    message (fun () -> raise (System.Collections.Generic.KeyNotFoundException "boom")) |> equal "boom"
+    message (fun () -> raise (System.Collections.Generic.KeyNotFoundException())) |> equal "The given key was not present in the dictionary."
+    message (fun () -> Map.empty<int, int> |> Map.find 1 |> ignore) |> equal "The given key was not present in the dictionary."
+    message (fun () -> System.Collections.Generic.Dictionary<int, int>().[1] |> ignore) |> equal "The given key '1' was not present in the dictionary."
 
 [<Fact>]
 let ``test reraise works`` () =

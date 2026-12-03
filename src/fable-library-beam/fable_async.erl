@@ -275,7 +275,7 @@ start_with_continuations(Comp, OnSuccess, OnError, OnCancel) ->
 start_with_continuations(Comp, OnSuccess, OnError, OnCancel, Token) ->
     Ctx = #{
         on_success => OnSuccess,
-        on_error => OnError,
+        on_error => fun(Err) -> OnError(wrap_error(Err)) end,
         on_cancel => OnCancel,
         cancel_token => Token,
         wait_for_async => false
@@ -285,7 +285,7 @@ start_with_continuations(Comp, OnSuccess, OnError, OnCancel, Token) ->
     catch
         %% No stacktrace parking here: the caller supplies OnError and receives the error term
         %% directly, so there is no re-raise for a parked stacktrace to be restored onto.
-        _:Err -> OnError(Err)
+        _:Err -> OnError(wrap_error(Err))
     end.
 
 %% Sleep: pause current process, with cancellation support
