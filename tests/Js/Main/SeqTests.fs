@@ -690,6 +690,11 @@ let tests =
         sumFirstTwo ys
         |> equal 7.
 
+    testCase "Seq.sortBy projects each element once, in order" <| fun () ->
+        let projected = ResizeArray()
+        [3; 1; 2] |> Seq.sortBy (fun x -> projected.Add x; -x) |> List.ofSeq |> equal [3; 2; 1]
+        List.ofSeq projected |> equal [3; 1; 2]
+
     testCase "Seq.sortByDescending works" <| fun () ->
         let xs = [3.; 1.; 4.; 2.]
         let ys = xs |> Seq.sortByDescending (fun x -> -x)

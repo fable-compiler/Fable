@@ -682,8 +682,18 @@ let sortWith (comparer: 'T -> 'T -> int) (xs: 'T list) =
 let sort (xs: 'T list) ([<Inject>] comparer: System.Collections.Generic.IComparer<'T>) =
     sortWith (fun x y -> comparer.Compare(x, y)) xs
 
+// Like .NET, projects each element once, in order, rather than on every comparison, and leaves fewer
+// than two elements unprojected, so a projection with side effects sorts as it does on .NET
 let sortBy (projection: 'T -> 'U) (xs: 'T list) ([<Inject>] comparer: System.Collections.Generic.IComparer<'U>) =
-    sortWith (fun x y -> comparer.Compare(projection x, projection y)) xs
+    let arr = toArray xs
+
+    if arr.Length < 2 then
+        xs
+    else
+        let keys = Array.map projection arr
+        let order = Array.init arr.Length id
+        Array.sortInPlaceWith (fun i j -> comparer.Compare(keys.[i], keys.[j])) order // The sort is stable
+        order |> Array.map (fun i -> arr.[i]) |> ofArray
 
 let sortDescending (xs: 'T list) ([<Inject>] comparer: System.Collections.Generic.IComparer<'T>) =
     sortWith (fun x y -> comparer.Compare(x, y) * -1) xs

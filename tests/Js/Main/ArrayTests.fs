@@ -1211,6 +1211,13 @@ let tests =
         ys.[0] + ys.[1]
         |> equal 7.
 
+    testCase "Array.sortBy projects each element once, in order" <| fun () ->
+        let projected = ResizeArray()
+        [|3; 1; 2|] |> Array.sortBy (fun x -> projected.Add x; -x) |> equal [|3; 2; 1|]
+        List.ofSeq projected |> equal [3; 1; 2]
+        [|4|] |> Array.sortBy (fun x -> projected.Add x; x) |> equal [|4|]
+        projected.Count |> equal 3
+
     testCase "Array.sortByDescending works" <| fun () ->
         let xs = [|3.; 4.; 1.; 2.|]
         let ys = xs |> Array.sortByDescending (fun x -> -x)
@@ -1234,6 +1241,66 @@ let tests =
         Array.sortInPlaceBy (fun x -> -x) xs
         xs.[0] + xs.[1]
         |> equal 14.
+
+    testCase "Array.sortInPlaceBy projects each element once, in order" <| fun () ->
+        let projected = ResizeArray()
+        let xs = [|3; 1; 2|]
+        Array.sortInPlaceBy (fun x -> projected.Add x; -x) xs
+        xs |> equal [|3; 2; 1|]
+        List.ofSeq projected |> equal [3; 1; 2]
+
+    testCase "Array.sortInPlaceBy sorts the array as it is after all projections" <| fun () ->
+        let xs = [|30; 10; 20|]
+        Array.sortInPlaceBy (fun x -> (if x = 20 then xs.[0] <- 99); x) xs
+        xs |> equal [|10; 20; 99|]
+        let ys = [|3; 1; 2|]
+        let mutable i = 0
+        Array.sortInPlaceBy (fun y -> ys.[i] <- y * 10; i <- i + 1; y) ys
+        ys |> equal [|10; 20; 30|]
+
+    testCase "Array.sortInPlaceBy works with larger arrays" <| fun () ->
+        let xs = Array.init 1001 (fun i -> (i * 7919) % 1001)
+        Array.sortInPlaceBy (fun x -> -x) xs
+        xs |> equal (Array.init 1001 (fun i -> 1000 - i))
+        let ys = Array.init 1001 (fun i -> string ((i * 7919) % 1001))
+        Array.sortInPlaceBy (fun (y: string) -> y.Length, y) ys
+        ys |> equal (Array.init 1001 string)
+
+    testCase "Array.sortInPlaceBy projects each element once with larger arrays" <| fun () ->
+        let xs = Array.init 1001 (fun i -> (i * 7919) % 1001)
+        let input = Array.copy xs
+        let projected = ResizeArray()
+        Array.sortInPlaceBy (fun x -> projected.Add x; -x) xs
+        projected.ToArray() |> equal input
+        xs |> equal (Array.init 1001 (fun i -> 1000 - i))
+        let ys = List.init 1001 (fun i -> (i * 7919) % 1001)
+        let projectedList = ResizeArray()
+        ys |> List.sortBy (fun y -> projectedList.Add y; y) |> equal (List.init 1001 id)
+        List.ofSeq projectedList |> equal ys
+
+    testCase "Array.sortInPlaceBy works with presorted runs" <| fun () ->
+        let check (xs: int[]) =
+            Array.sortInPlaceBy (fun x -> -x) xs
+            xs |> equal (Array.init 1000 (fun i -> 999 - i))
+        check (Array.init 1000 id)
+        check (Array.init 1000 (fun i -> 999 - i))
+        check (Array.init 1000 (fun i -> if i < 500 then i * 2 else 1999 - i * 2))
+        check (Array.init 1000 (fun i -> i / 100 * 100 + 99 - i % 100))
+        check (Array.init 1000 (fun i -> if i < 997 then i + 3 else i - 997))
+        let ys = Array.init 1000 (fun i -> i % 3)
+        Array.sortInPlaceBy (fun y -> -y) ys
+        ys |> equal (Array.init 1000 (fun i -> if i < 333 then 2 elif i < 666 then 1 else 0))
+        let zs = Array.create 1000 "a"
+        Array.sortInPlaceBy (fun (z: string) -> z.Length) zs
+        zs |> equal (Array.create 1000 "a")
+
+    testCase "Array.sortInPlaceBy leaves the array untouched when the projection throws" <| fun () ->
+        let xs = [|3; 1; 4; 2|]
+        throwsAnyError (fun () -> Array.sortInPlaceBy (fun x -> (if x = 4 then failwith "boom"); x) xs)
+        xs |> equal [|3; 1; 4; 2|]
+        let ys = [|"c"; "a"; "d"; "b"|]
+        throwsAnyError (fun () -> Array.sortInPlaceBy (fun y -> (if y = "d" then failwith "boom"); y) ys)
+        ys |> equal [|"c"; "a"; "d"; "b"|]
 
     testCase "Array.sortInPlaceWith works" <| fun () ->
         let xs = [|3.; 4.; 1.; 2.; 10.|]

@@ -787,8 +787,184 @@ let setSlice (target: 'T[]) (lower: int option) (upper: int option) (source: 'T[
     for i = 0 to length do
         target.[i + lower] <- source.[i]
 
+// Sorts xs by the keys that projection returns, like Array.sortInPlaceBy in FSharp.Core:
+// - projection is called once for each element, in order, before any comparison, and not at all when
+//   there are fewer than two elements. A projection with side effects therefore behaves as on .NET.
+// - The sort is stable: elements with equal keys keep their input order.
+//
+// Algorithm: natural merge sort (Knuth, TAOCP vol. 3, 5.2.4). It is a simplified TimSort without
+// galloping, so it is fast on random input and on input that is already (partly) sorted.
+// 1. Compute the keys into `keys` and the indexes 0..len-1 into `order`. The two arrays always move
+//    together: order[i] is the index in xs of the element whose key is keys[i].
+// 2. Cut the keys into runs: parts that are ascending, or strictly descending (reversed in place).
+//    A run shorter than 8 is extended with insertion sort.
+// 3. Merge neighbouring runs two by two into a second pair of arrays, swap the pairs, and repeat until
+//    one run is left. Two runs that are already in order are copied without comparing each element.
+// 4. Rearrange xs in the order given by `order`.
+//
+// Every comparison has the form Compare(later, earlier) < 0, that is "is the later key strictly
+// smaller?". Do not rewrite one as Compare(earlier, later) > 0: the two differ for a comparer that
+// never returns 0, and this form gives the same order as .NET and V8 (see the NeverEqualKey tests).
 let sortInPlaceBy (projection: 'a -> 'b) (xs: 'a[]) ([<Inject>] comparer: IComparer<'b>) : unit =
-    sortInPlaceWithImpl (fun x y -> comparer.Compare(projection x, projection y)) xs
+    let len = xs.Length
+
+    if len > 1 then
+        // Step 1. Call projection once for each element, in order, before any comparison. order[i] = i:
+        // each key starts next to the index of its element, and the two arrays move together from here on.
+        let mutable keys: 'b[] = allocateArray len
+        let mutable order: int[] = Array.zeroCreate len
+
+        for i = 0 to len - 1 do
+            arraySetItemImpl keys i (projection (arrayGetItemImpl xs i))
+            arraySetItemImpl order i i
+
+        // Step 2. runs[r] is the end (exclusive) of run r. Run r starts where run r - 1 ends, or at 0.
+        // Every run except the last has at least 8 elements, so len / 8 + 1 entries are enough.
+        let runs: int[] = Array.zeroCreate (len / 8 + 1)
+        let mutable runCount = 0
+        let mutable lo = 0
+
+        while lo < len do
+            // A run is descending only if each key is strictly smaller than the one before it. An equal
+            // key ends a descending run, so reversing the run below never swaps equal keys.
+            let descending =
+                lo + 1 < len
+                && comparer.Compare(arrayGetItemImpl keys (lo + 1), arrayGetItemImpl keys lo) < 0
+
+            let mutable hi =
+                if lo + 1 < len then
+                    lo + 2
+                else
+                    len
+
+            // Extend the run while the keys keep the same direction. [lo, hi) is the run.
+            while hi < len
+                  && (comparer.Compare(arrayGetItemImpl keys hi, arrayGetItemImpl keys (hi - 1)) < 0) = descending do
+                hi <- hi + 1
+
+            // Reverse a descending run, so that from here on every run is ascending.
+            if descending then
+                let mutable i = lo
+                let mutable j = hi - 1
+
+                while i < j do
+                    let key = arrayGetItemImpl keys i
+                    let index = arrayGetItemImpl order i
+                    arraySetItemImpl keys i (arrayGetItemImpl keys j)
+                    arraySetItemImpl order i (arrayGetItemImpl order j)
+                    arraySetItemImpl keys j key
+                    arraySetItemImpl order j index
+                    i <- i + 1
+                    j <- j - 1
+
+            // Extend a short run to 8 elements (or to the end of the array) with insertion sort. Many short
+            // runs would make the merge passes slow.
+            let minHi =
+                if 8 < len - lo then
+                    lo + 8
+                else
+                    len
+
+            while hi < minHi do
+                let key = arrayGetItemImpl keys hi
+                let index = arrayGetItemImpl order hi
+                let mutable j = hi
+
+                // Move the new key left past every strictly greater key. Stopping at an equal key keeps
+                // the sort stable.
+                while j > lo && comparer.Compare(key, arrayGetItemImpl keys (j - 1)) < 0 do
+                    arraySetItemImpl keys j (arrayGetItemImpl keys (j - 1))
+                    arraySetItemImpl order j (arrayGetItemImpl order (j - 1))
+                    j <- j - 1
+
+                arraySetItemImpl keys j key
+                arraySetItemImpl order j index
+                hi <- hi + 1
+
+            arraySetItemImpl runs runCount hi
+            runCount <- runCount + 1
+            lo <- hi
+
+        // Step 3. Each pass merges runs 0 and 1, 2 and 3, and so on, from keys/order into
+        // keysBuffer/orderBuffer, then the two pairs of arrays swap roles. A last run without a partner
+        // is only copied. Each pass halves the number of runs.
+        if runCount > 1 then
+            let mutable keysBuffer: 'b[] = allocateArray len
+            let mutable orderBuffer: int[] = Array.zeroCreate len
+
+            while runCount > 1 do
+                let mutable run = 0
+                let mutable merged = 0
+                lo <- 0
+
+                while run < runCount do
+                    let mid = arrayGetItemImpl runs run
+
+                    let hi =
+                        if run + 1 < runCount then
+                            arrayGetItemImpl runs (run + 1)
+                        else
+                            mid
+
+                    // Merge [lo, mid) and [mid, hi) into the buffers from index lo. Without a partner,
+                    // hi = mid and the run is only copied. i reads the left run, j the right run, k writes.
+                    let mutable i = lo
+                    let mutable j = mid
+                    let mutable k = lo
+
+                    // If the first key of the right run is not smaller than the last key of the left run,
+                    // the two runs are already in order: skip the comparisons and only copy them below.
+                    if
+                        mid < hi
+                        && comparer.Compare(arrayGetItemImpl keys mid, arrayGetItemImpl keys (mid - 1)) < 0
+                    then
+                        // Take from the right run only when its key is strictly smaller. On equal keys the
+                        // element from the left run, which came first in xs, goes first: the sort is stable.
+                        while i < mid && j < hi do
+                            if comparer.Compare(arrayGetItemImpl keys j, arrayGetItemImpl keys i) < 0 then
+                                arraySetItemImpl keysBuffer k (arrayGetItemImpl keys j)
+                                arraySetItemImpl orderBuffer k (arrayGetItemImpl order j)
+                                j <- j + 1
+                            else
+                                arraySetItemImpl keysBuffer k (arrayGetItemImpl keys i)
+                                arraySetItemImpl orderBuffer k (arrayGetItemImpl order i)
+                                i <- i + 1
+
+                            k <- k + 1
+
+                    // Copy what is left of either run.
+                    while i < mid do
+                        arraySetItemImpl keysBuffer k (arrayGetItemImpl keys i)
+                        arraySetItemImpl orderBuffer k (arrayGetItemImpl order i)
+                        i <- i + 1
+                        k <- k + 1
+
+                    while j < hi do
+                        arraySetItemImpl keysBuffer k (arrayGetItemImpl keys j)
+                        arraySetItemImpl orderBuffer k (arrayGetItemImpl order j)
+                        j <- j + 1
+                        k <- k + 1
+
+                    arraySetItemImpl runs merged hi
+                    merged <- merged + 1
+                    run <- run + 2
+                    lo <- hi
+
+                // The merged runs are now in the buffers: swap so that keys/order hold them for the next pass.
+                runCount <- merged
+                let sortedKeys = keysBuffer
+                keysBuffer <- keys
+                keys <- sortedKeys
+                let sortedOrder = orderBuffer
+                orderBuffer <- order
+                order <- sortedOrder
+
+        // Step 4. Read the elements only after every projection has run, because a projection can change
+        // xs. .NET also sorts the elements as they are at that point.
+        let items = copyImpl xs
+
+        for i = 0 to len - 1 do
+            arraySetItemImpl xs i (arrayGetItemImpl items (arrayGetItemImpl order i))
 
 let sortInPlace (xs: 'T[]) ([<Inject>] comparer: IComparer<'T>) =
     sortInPlaceWithImpl (fun x y -> comparer.Compare(x, y)) xs
@@ -801,7 +977,9 @@ let sort (xs: 'T[]) ([<Inject>] comparer: IComparer<'T>) : 'T[] =
     sortInPlaceWith (fun x y -> comparer.Compare(x, y)) (copyImpl xs)
 
 let sortBy (projection: 'a -> 'b) (xs: 'a[]) ([<Inject>] comparer: IComparer<'b>) : 'a[] =
-    sortInPlaceWith (fun x y -> comparer.Compare(projection x, projection y)) (copyImpl xs)
+    let res = copyImpl xs
+    sortInPlaceBy projection res comparer
+    res
 
 let sortDescending (xs: 'T[]) ([<Inject>] comparer: IComparer<'T>) : 'T[] =
     sortInPlaceWith (fun x y -> comparer.Compare(x, y) * -1) (copyImpl xs)
