@@ -4903,7 +4903,17 @@ but thanks to the optimisation done below we get
         let classMembers = Array.append abstractClassMembers classMembers
 
         let exposedCons =
-            let argExprs = consArgs |> Array.map (fun p -> Expression.identifier (p.Name))
+            let argExprs =
+                consArgs
+                |> Array.map (fun (Parameter(name, _, flags)) ->
+                    let arg = Expression.identifier name
+
+                    if flags.IsSpread then
+                        Expression.spreadElement arg
+                    else
+                        arg
+                )
+
             let exposedConsBody = Expression.newExpression (classIdent, argExprs)
             makeFunctionExpression None (consArgs, exposedConsBody, returnType, typeParamDecl)
 

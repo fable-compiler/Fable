@@ -9,6 +9,69 @@ type ParamArrayTest =
 
 let add (xs: int[]) = ParamArrayTest.Add(xs)
 
+type ParamArrayCtor([<System.ParamArray>] xs: int[]) =
+    member _.Length = xs.Length
+    member _.Sum = Array.sum xs
+
+type ParamArrayCtorWithArg(name: string, [<System.ParamArray>] xs: int[]) =
+    member _.Name = name
+    member _.Length = xs.Length
+    member _.Sum = Array.sum xs
+
+type ParamArrayCtorDerived([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayCtor(ys)
+    member _.DerivedLength = ys.Length
+
+type ParamArrayCtorGeneric<'T>([<System.ParamArray>] xs: 'T[]) =
+    member _.Items = xs
+
+type ParamArrayMutable([<System.ParamArray>] xs: int[]) =
+    new(name: string, [<System.ParamArray>] xs: int[]) = ParamArrayMutable(Array.append xs [| name.Length |])
+    member _.Items = xs
+    member _.Set(i, v) = xs.[i] <- v
+    static member Append([<System.ParamArray>] xs: int[]) = Array.append xs [| 9 |]
+
+    static member SetFirst([<System.ParamArray>] xs: int[]) =
+        xs.[0] <- 7
+        xs
+
+type ParamArrayBase([<System.ParamArray>] xs: int[]) =
+    member _.BaseItems = xs
+
+type ParamArrayBaseArray(xs: int[]) =
+    member _.Set(i, v) = xs.[i] <- v
+    member _.Items = xs
+
+type ParamArrayDerivedAppend([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayBase(Array.append ys ys)
+
+type ParamArrayDerivedArray([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayBaseArray(ys)
+
+type ParamArrayDerivedSet([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayBaseArray((ys.[0] <- 100; ys))
+    member _.Own = ys
+
+type ParamArrayDerivedSecondary(n: int, xs: int[]) =
+    inherit ParamArrayBaseArray(xs)
+    new([<System.ParamArray>] ys: int[]) = ParamArrayDerivedSecondary(ys.Length, Array.append ys [| 0 |])
+    member _.N = n
+
+type ParamArrayThis([<System.ParamArray>] ys: int[]) as this =
+    inherit ParamArrayBaseArray(Array.append ys [| 5 |])
+    let doubled = Array.append ys ys
+    do this.Set(0, doubled.Length)
+    member _.Doubled = doubled
+
+type ParamArrayThen =
+    val Items: int[]
+    val mutable Extra: int[]
+    new([<System.ParamArray>] ys: int[]) as this =
+        { Items = Array.append ys [| 1 |]; Extra = [||] }
+        then
+            ys.[0] <- 50
+            this.Extra <- Array.append ys [| 2 |]
+
 #if FABLE_COMPILER
 open Fable.Core
 
@@ -109,6 +172,72 @@ let tests =
         let sideEffect (ar: int[]) = ar.[1] <- 5
         ParamArrayTest.Add(let ar = [|1;2;3|] in sideEffect ar; ar)
         |> equal 9
+
+    testCase "ParamArrayAttribute works in a primary constructor" <| fun () ->
+        ParamArrayCtor().Length |> equal 0
+        ParamArrayCtor(7).Length |> equal 1
+        ParamArrayCtor(1, 2, 3).Length |> equal 3
+        ParamArrayCtor(1, 2, 3).Sum |> equal 6
+
+    testCase "Passing an array to ParamArrayAttribute works in a primary constructor" <| fun () ->
+        let xs = [| 4; 5 |]
+        ParamArrayCtor([| 1; 2; 3 |]).Length |> equal 3
+        ParamArrayCtor(xs).Length |> equal 2
+        ParamArrayCtor(xs).Sum |> equal 9
+
+    testCase "ParamArrayAttribute works in a primary constructor with other arguments" <| fun () ->
+        ParamArrayCtorWithArg("a").Length |> equal 0
+        ParamArrayCtorWithArg("a", 7).Length |> equal 1
+        ParamArrayCtorWithArg("a", 1, 2, 3).Length |> equal 3
+        ParamArrayCtorWithArg("a", [| 1; 2; 3 |]).Sum |> equal 6
+        ParamArrayCtorWithArg("a", 1, 2, 3).Name |> equal "a"
+
+    testCase "ParamArrayAttribute works in the primary constructor of a derived class" <| fun () ->
+        let d = ParamArrayCtorDerived(1, 2)
+        d.Length |> equal 2
+        d.DerivedLength |> equal 2
+        d.Sum |> equal 3
+        ParamArrayCtorDerived().Length |> equal 0
+
+    testCase "ParamArrayAttribute works in a generic primary constructor" <| fun () ->
+        ParamArrayCtorGeneric<int>().Items.Length |> equal 0
+        ParamArrayCtorGeneric("a", "b").Items |> equal [| "a"; "b" |]
+
+    testCase "ParamArrayAttribute works in a constructor called from a lambda" <| fun () ->
+        let f = fun x -> ParamArrayCtorWithArg("q", x, x, x)
+        [ 1; 2 ] |> List.sumBy (fun x -> (f x).Sum) |> equal 9
+
+    testCase "ParamArrayAttribute argument is an array in a method" <| fun () ->
+        ParamArrayMutable.Append(1, 2) |> equal [| 1; 2; 9 |]
+        ParamArrayMutable.SetFirst(1, 2) |> equal [| 7; 2 |]
+
+    testCase "ParamArrayAttribute argument is an array in a constructor" <| fun () ->
+        let m = ParamArrayMutable(1, 2, 3)
+        m.Set(0, 5)
+        m.Items |> equal [| 5; 2; 3 |]
+        Array.append m.Items [| 1 |] |> equal [| 5; 2; 3; 1 |]
+        ParamArrayMutable("ab", 1, 2).Items |> equal [| 1; 2; 2 |]
+
+    testCase "ParamArrayAttribute argument is an array in a base constructor call" <| fun () ->
+        ParamArrayDerivedAppend(1, 2).BaseItems |> equal [| 1; 2; 1; 2 |]
+        let d = ParamArrayDerivedArray(1, 2)
+        d.Set(0, 9)
+        d.Items |> equal [| 9; 2 |]
+        Array.append (ParamArrayDerivedArray(1, 2)).Items [| 0 |] |> equal [| 1; 2; 0 |]
+        let s = ParamArrayDerivedSet(1, 2)
+        s.Items |> equal [| 100; 2 |]
+        s.Own |> equal [| 100; 2 |]
+
+    testCase "ParamArrayAttribute argument is an array in constructors with self reference" <| fun () ->
+        let s = ParamArrayDerivedSecondary(1, 2)
+        s.N |> equal 2
+        s.Items |> equal [| 1; 2; 0 |]
+        let t = ParamArrayThis(1, 2)
+        t.Items |> equal [| 4; 2; 5 |]
+        t.Doubled |> equal [| 1; 2; 1; 2 |]
+        let t2 = ParamArrayThen(1, 2)
+        t2.Items |> equal [| 1; 2; 1 |]
+        t2.Extra |> equal [| 50; 2; 2 |]
 
 #if FABLE_COMPILER_JAVASCRIPT
     testCase "Typed Arrays work" <| fun () ->

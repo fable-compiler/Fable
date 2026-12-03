@@ -104,10 +104,17 @@ let getMemberArgsAndBody (com: IPythonCompiler) ctx kind hasSpread (args: Fable.
     let ctx =
         { ctx with ScopedTypeParams = Set.union ctx.ScopedTypeParams genTypeParams }
 
+    let fableArgs, fableBody = args, body
+
     let args, body, returnType, _typeParams =
         Annotation.transformFunctionWithAnnotations com ctx funcName args body
 
     let args = adjustArgsForSpread hasSpread args
+
+    let body =
+        match kind with
+        | ClassConstructor -> body
+        | _ -> convertVarArgToArray com ctx fableArgs [ fableBody ] args @ body
 
     args, body, returnType
 
@@ -4694,7 +4701,13 @@ let transformClassWithPrimaryConstructor
             // Don't generate exposed constructor for abstract classes since they can't be instantiated
             []
         else
-            let argExprs = consArgs.Args |> List.map (fun p -> Expression.identifier p.Arg)
+            let argExprs =
+                let argExprs = consArgs.Args |> List.map (fun p -> Expression.identifier p.Arg)
+
+                match consArgs.VarArg with
+                | Some varArg -> argExprs @ [ Expression.starred (Expression.identifier varArg.Arg) ]
+                | None -> argExprs
+
             let exposedConsBody = Expression.call (classIdent, argExprs)
             let name = com.GetIdentifier(ctx, cons.Name)
 
@@ -4738,6 +4751,10 @@ let transformClassWithPrimaryConstructor
             Some baseExpr, consBody
         )
         |> Option.defaultValue (None, consBody)
+
+    let consBody =
+        let usedIn = cons.Body :: Option.toList classDecl.BaseCall
+        convertVarArgToArray com ctx cons.Args usedIn consArgs @ consBody
 
     [
         yield! stmts

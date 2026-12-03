@@ -814,6 +814,23 @@ module Util =
             Expression.call (types_array, [ expr ])
         | None -> expr // <-- Fix: just return expr for ResizeArray
 
+    // Python binds `*args` to a tuple.
+    let convertVarArgToArray
+        (com: IPythonCompiler)
+        ctx
+        (fableArgs: Fable.Ident list)
+        (usedIn: Fable.Expr list)
+        (args: Arguments)
+        : Statement list
+        =
+        match args.VarArg, List.tryLast fableArgs with
+        | Some varArg, Some({ Type = Fable.Array(elemType, kind) } as fableArg) when
+            kind <> Fable.ResizeArray && List.exists (isIdentUsed fableArg.Name) usedIn
+            ->
+            let name = Expression.name varArg.Arg
+            [ Statement.assign ([ name ], arrayExpr com ctx name kind elemType) ]
+        | _ -> []
+
     /// Creates an array from a list of Fable expressions.
     /// Use this when you have multiple expressions that should become array elements.
     /// Example: [1; 2; 3] -> Array[int32]([int32(1), int32(2), int32(3)])
