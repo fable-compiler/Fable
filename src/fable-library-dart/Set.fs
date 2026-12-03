@@ -876,7 +876,7 @@ type Set<[<EqualityConditionalOn>] 'T when 'T: comparison>(comparer: IComparer<'
         for x in this do
             res <- combineHash res (hash x)
 
-        abs res
+        res
 
     override this.GetHashCode() = this.ComputeHashCode()
 

@@ -353,3 +353,11 @@ let ``test Set enumerator Current raises InvalidOperationException outside the e
     raisedExceptionType (fun () -> e.Current) |> equal "InvalidOperationException"
     while e.MoveNext() do ()
     raisedExceptionType (fun () -> e.Current) |> equal "InvalidOperationException"
+
+[<Fact>]
+let ``test Set hash keeps the sign of the combined hash`` () =
+    hash (set [ System.Int32.MaxValue ]) |> equal -2147483018
+    hash (set [ 2147483018 ]) |> equal -2147483647
+    hash (set [ -1073741824 ]) |> equal -1073741193
+    hash (set [ 100..140 ]) |> equal -773
+    hash (set [ set [ 1 ]; set [ 2147483017 ] ]) |> equal -2147480491

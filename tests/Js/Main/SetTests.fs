@@ -22,6 +22,13 @@ let tests =
             hash s |> equal -2147483648
             HashSet([ s ]).Count |> equal 1
 
+        testCase "Set hash keeps the sign of the combined hash" <| fun () ->
+            hash (set [ { V = System.Int32.MaxValue } ]) |> equal -2147483018
+            hash (set [ { V = 2147483018 } ]) |> equal -2147483647
+            hash (set [ { V = -1073741824 } ]) |> equal -1073741193
+            hash (set [ for i in 100..140 -> { V = i } ]) |> equal -773
+            hash (set [ set [ { V = 1 } ]; set [ { V = 2147483017 } ] ]) |> equal -2147480491
+
         testCase "set function works" <| fun () ->
             let xs = set [1]
             xs |> Set.isEmpty

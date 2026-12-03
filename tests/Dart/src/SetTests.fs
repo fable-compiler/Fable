@@ -2,7 +2,22 @@
 
 open Util
 
+[<CustomEquality; CustomComparison>]
+type FixedHash =
+    { V: int }
+    override this.GetHashCode() = this.V
+    override this.Equals(o) =
+        match o with
+        | :? FixedHash as h -> h.V = this.V
+        | _ -> false
+    interface System.IComparable with
+        member this.CompareTo(o) = compare this.V (o :?> FixedHash).V
+
 let tests() =
+    testCase "Set hash keeps the sign of the combined hash" <| fun () ->
+        hash (set [ { V = -1073741824 } ]) |> equal -1073741193
+        hash (set [ { V = -1000 } ]) |> equal -369
+
     testCase "set function works" <| fun () ->
         let xs = set [1]
         xs |> Set.isEmpty
