@@ -217,6 +217,13 @@ let tests =
         Array.create (next ()) (string (next ())) |> equal [| "2" |]
         Array.create (next ()) (next ()) |> equal [| 4; 4; 4 |]
 
+    testCase "Array.replicate works" <| fun () ->
+        Array.replicate 3 "a" |> equal [| "a"; "a"; "a" |]
+        Array.replicate 2 1.5 |> equal [| 1.5; 1.5 |]
+        Array.replicate 2 7uy |> equal [| 7uy; 7uy |]
+        Array.replicate 0 1 |> equal [||]
+        Array.replicate 2 [| 1 |] |> equal [| [| 1 |]; [| 1 |] |]
+
     testCase "Array.replicate picks the storage from the element type" <| fun () ->
         let xs = Array.replicate 2 (Some 1)
         xs.[0] <- None

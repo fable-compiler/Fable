@@ -325,6 +325,7 @@ let ``test Array.replicate works`` () =
     Array.replicate 2 1.5 |> equal [| 1.5; 1.5 |]
     Array.replicate 2 7uy |> equal [| 7uy; 7uy |]
     Array.replicate 0 1 |> equal [||]
+    Array.replicate 2 [| 1 |] |> equal [| [| 1 |]; [| 1 |] |]
 
 [<Fact>]
 let ``test Array.replicate picks the storage from the element type`` () =
