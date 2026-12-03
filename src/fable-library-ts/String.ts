@@ -1,5 +1,5 @@
 import { toString as dateToString, toStringDefault as dateToStringDefault } from "./Date.ts";
-import { compare as numericCompare, divide, isNumeric, isIntegral, multiply, Numeric, toExponential, toExponentialHalfEven, toFixed, toFixedHalfEven, toHex, toPrecision, toPrecisionHalfEven, toRadix } from "./Numeric.ts";
+import { compare as numericCompare, divide, hasShortBinaryFraction, isNumeric, isIntegral, multiply, Numeric, toExponential, toExponentialHalfEven, toFixed, toFixedHalfEven, toHex, toPrecisionHalfEven, toRadix } from "./Numeric.ts";
 import { escape } from "./RegExp.ts";
 import { ArgumentException_$ctor_Z384F8060, ArgumentNullException_$ctor_Z721C83C5, ArgumentOutOfRangeException_$ctor_Z384F8060, ArgumentOutOfRangeException_$ctor_Z721C83C5, FormatException_$ctor_Z721C83C5 } from "./System.ts";
 import { toString } from "./Types.ts";
@@ -196,10 +196,11 @@ export interface IPrintfFormat {
   cont: IPrintfFormatContinuation;
 }
 
-export function printf(input: string): IPrintfFormat {
+// singles holds the indexes of the format specifiers that print a float32
+export function printf(input: string, singles?: number[]): IPrintfFormat {
   return {
     input,
-    cont: fsFormat(input) as IPrintfFormatContinuation,
+    cont: fsFormat(input, singles) as IPrintfFormatContinuation,
   };
 }
 
@@ -210,7 +211,7 @@ export function interpolatedPrintf(input: string, text: string): IPrintfFormat {
   };
 }
 
-export function interpolate(str: string, values: any[]): string {
+export function interpolate(str: string, values: any[], singles?: number[]): string {
   let valIdx = 0;
   let strIdx = 0;
   let result = "";
@@ -225,7 +226,8 @@ export function interpolate(str: string, values: any[]): string {
     // Save interpolateRegExp.lastIndex before running formatReplacement because the values
     // may also involve interpolation and make use of interpolateRegExp (see #3078)
     strIdx = interpolateRegExp.lastIndex;
-    result += formatReplacement(values[valIdx++], flags, padLength, precision, format);
+    result += formatReplacement(values[valIdx], flags, padLength, precision, format, singles?.includes(valIdx));
+    valIdx++;
     // Move interpolateRegExp.lastIndex one char behind to make sure we match the no-escape char next time
     interpolateRegExp.lastIndex = strIdx - 1;
     match = interpolateRegExp.exec(str);
@@ -257,31 +259,43 @@ export function toFail(arg: IPrintfFormat | string) {
   }, arg);
 }
 
-function formatReplacement(rep: any, flags: any, padLength: any, precision: any, format: any) {
+// FSharp.Core pads %e, %f, %g and %M with zeros on the right too, except an integer value in %g and %M
+function canZeroPadRight(x: Numeric, format: string) {
+  if (!/[efgEFGM]/.test(format) || typeof x === "number" && !Number.isFinite(x)) {
+    return false;
+  }
+  const isInteger = typeof x === "number" ? Number.isInteger(x) : /^\d+(\.0*)?$/.test(String(x));
+  return !(isInteger && /[gGM]/.test(format));
+}
+
+function formatReplacement(rep: any, flags: any, padLength: any, precision: any, format: any, isSingle = false) {
   let sign = "";
+  let zeroPadRight = false;
+  let isNaNOrInfinity = false;
   flags = flags || "";
   format = format || "";
   if (isNumeric(rep)) {
     const radix = format === "x" || format === "X" ? 16 : format === "o" ? 8 : 10;
-    if (radix === 10 && isLessThan(rep, 0)) {
+    const isDouble = typeof rep === "number";
+    isNaNOrInfinity = isDouble && !Number.isFinite(rep);
+    let isNegative = radix === 10 && (isLessThan(rep, 0) || Object.is(rep, -0) && /[efg]/i.test(format));
+    if (isNegative) {
       rep = multiply(rep, -1);
-      sign = "-";
-    } else if (flags.indexOf(" ") >= 0) {
-      sign = " ";
-    } else if (flags.indexOf("+") >= 0) {
-      sign = "+";
     }
-    precision = precision == null ? null : parseInt(precision, 10);
+    zeroPadRight = flags.indexOf("0") >= 0 && canZeroPadRight(rep, format);
+    // Like FSharp.Core, the float formats have six digits by default and 99 at most
+    precision = precision == null ? 6 : Math.min(parseInt(precision, 10), 99);
     switch (format) {
       case "f": case "F":
-        precision = precision != null ? precision : 6;
         rep = toFixedHalfEven(rep, precision);
+        // .NET drops the sign of a decimal that rounds to zero
+        isNegative = isNegative && (isDouble || /[1-9]/.test(rep));
         break;
       case "g": case "G":
-        rep = precision != null ? toPrecisionHalfEven(rep, precision) : toPrecision(rep);
+        rep = formatGeneralNumeric(rep, format, precision, isSingle);
         break;
       case "e": case "E":
-        rep = precision != null ? toExponentialHalfEven(rep, precision) : toExponential(rep);
+        rep = formatExponential(rep, format, precision);
         break;
       case "x": case "o":
         rep = toRadix(rep, radix);
@@ -296,6 +310,15 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
       default: // Aid
         rep = String(rep);
         break;
+    }
+    if (isNegative) {
+      sign = "-";
+    } else if (isNaNOrInfinity) {
+      // FSharp.Core gives no sign prefix and no zero padding to NaN and Infinity
+    } else if (flags.indexOf("+") >= 0) {
+      sign = "+";
+    } else if (flags.indexOf(" ") >= 0) {
+      sign = " ";
     }
   } else if (rep instanceof Date || isNetDateFormattable(rep)) {
     rep = rep instanceof Date ? dateToStringDefault(rep) : rep[dateTimeFormattableSymbol]();
@@ -312,12 +335,12 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
   if (!isNaN(padLength)) {
     const zeroFlag = flags.indexOf("0") >= 0; // Use '0' for left padding
     const minusFlag = flags.indexOf("-") >= 0; // Right padding
-    const ch = minusFlag || !zeroFlag ? " " : "0";
-    if (ch === "0") {
-      rep = pad(rep, padLength - sign.length, ch, minusFlag);
-      rep = sign + rep;
+    if (minusFlag) {
+      rep = pad(sign + rep, padLength, zeroPadRight ? "0" : " ", true);
+    } else if (zeroFlag && !isNaNOrInfinity) {
+      rep = sign + pad(rep, padLength - sign.length, "0");
     } else {
-      rep = pad(sign + rep, padLength, ch, minusFlag);
+      rep = pad(sign + rep, padLength, " ");
     }
   } else {
     rep = sign + rep;
@@ -325,7 +348,9 @@ function formatReplacement(rep: any, flags: any, padLength: any, precision: any,
   return rep;
 }
 
-function createPrinter(cont: (...args: any[]) => any, _strParts: string[], _matches: RegExpExecArray[], _result = "", padArg = -1) {
+type FormatSpecifier = RegExpExecArray & { isSingle?: boolean };
+
+function createPrinter(cont: (...args: any[]) => any, _strParts: string[], _matches: FormatSpecifier[], _result = "", padArg = -1) {
   return (...args: any[]) => {
     // Make copies of the values passed by reference because the function can be used multiple times
     let result = _result;
@@ -347,7 +372,7 @@ function createPrinter(cont: (...args: any[]) => any, _strParts: string[], _matc
       }
 
       result += strParts[0];
-      result += formatReplacement(arg, flags, padLength, precision, format);
+      result += formatReplacement(arg, flags, padLength, precision, format, matches[0].isSingle);
 
       strParts.splice(0, 1);
       matches.splice(0, 1);
@@ -362,14 +387,15 @@ function createPrinter(cont: (...args: any[]) => any, _strParts: string[], _matc
   };
 }
 
-export function fsFormat(str: string) {
+export function fsFormat(str: string, singles?: number[]) {
   return (cont: (...args: any[]) => any) => {
     fsFormatRegExp.lastIndex = 0;
     const strParts: string[] = [];
-    const matches: RegExpExecArray[] = [];
+    const matches: FormatSpecifier[] = [];
     let strIdx = 0;
-    let match = fsFormatRegExp.exec(str);
+    let match: FormatSpecifier | null = fsFormatRegExp.exec(str);
     while (match) {
+      match.isSingle = singles != null && singles.includes(matches.length);
       // The first group corresponds to the no-escape char (^|[^%]), the actual pattern starts in the next char
       // Note: we don't use negative lookbehind because some browsers don't support it yet
       const matchIndex = match.index + (match[1] || "").length;
@@ -490,7 +516,22 @@ function shortestSingle(x: number): number {
   return shortestSingleFast(x) ?? shortestSingleExact(x);
 }
 
-// .NET "G" and "R": fixed notation unless the exponent is below -4 or reaches the precision (17 for the shortest digits, 9 for a float32)
+// .NET "G" and "R": fixed notation unless the exponent is below -4 or reaches the precision
+function generalNotation(significand: string, exponent: number, precision: number, format: string) {
+  const digits = significand.replace(/0+$/, "") || "0";
+  if (exponent < -4 || exponent >= precision) {
+    const mantissa = digits.length > 1 ? digits[0] + "." + digits.slice(1) : digits;
+    const eChar = format === "G" || format === "R" ? "E" : "e";
+    return mantissa + eChar + (exponent < 0 ? "-" : "+") + padLeft(String(Math.abs(exponent)), 2, "0");
+  } else if (exponent < 0) {
+    return "0." + "0".repeat(-exponent - 1) + digits;
+  } else {
+    const decimals = digits.slice(exponent + 1);
+    return digits.slice(0, exponent + 1).padEnd(exponent + 1, "0") + (decimals ? "." + decimals : "");
+  }
+}
+
+// The shortest digits have a precision of 17, or 9 for a float32
 function formatGeneral(x: number, format: string, precision: number | null, isSingle = false) {
   if (!Number.isFinite(x)) {
     return String(x);
@@ -499,6 +540,7 @@ function formatGeneral(x: number, format: string, precision: number | null, isSi
   x = Math.abs(x);
   // R ignores the precision and G0 is G
   const p = format === "r" || format === "R" ? 0 : precision ?? 0;
+  let rep: string | null = null;
   if (p === 0) {
     // A float32 integer below 2^24 has no shorter decimal in its rounding interval
     if (isSingle && !(x < singleContiguousIntegerLimit && Number.isInteger(x))) {
@@ -508,19 +550,44 @@ function formatGeneral(x: number, format: string, precision: number | null, isSi
     if (x === 0 || x >= fixedNotationMin && x < (isSingle ? fixedNotationLimitSingle : fixedNotationLimitDouble)) {
       return sign + String(x);
     }
-  }
-  const [significand, exponent] = splitExponential(p > 0 ? toExponentialHalfEven(x, p - 1) : x.toExponential());
-  const digits = trimEnd(significand, "0") || "0";
-  if (exponent < -4 || exponent >= (p > 0 ? p : isSingle ? 9 : 17)) {
-    const mantissa = digits.length > 1 ? digits[0] + "." + digits.slice(1) : digits;
-    const eChar = format === "G" || format === "R" ? "E" : "e";
-    return sign + mantissa + eChar + (exponent < 0 ? "-" : "+") + padLeft(String(Math.abs(exponent)), 2, "0");
-  } else if (exponent < 0) {
-    return sign + "0." + "0".repeat(-exponent - 1) + digits;
   } else {
-    const decimals = digits.slice(exponent + 1);
-    return sign + digits.slice(0, exponent + 1).padEnd(exponent + 1, "0") + (decimals ? "." + decimals : "");
+    // Up to 15 digits, the shortest digits of a double are also its rounded digits when they fit in the precision
+    if (p <= 15 && x >= fixedNotationMin && x < 1e15 && hasShortBinaryFraction(x)) {
+      const shortest = String(x);
+      if (shortest.length - (shortest.indexOf(".") < 0 ? 0 : 1) <= p) {
+        return sign + shortest;
+      }
+    }
+    // Number.prototype.toPrecision takes 100 digits at most, and uses fixed notation from 1e-6
+    rep = p <= 100 && x >= fixedNotationMin ? toPrecisionHalfEven(x, p) : toExponentialHalfEven(x, p - 1);
+    if (rep.indexOf("e") < 0) {
+      return sign + (rep.indexOf(".") < 0 ? rep : rep.replace(/\.?0+$/, ""));
+    }
   }
+  const [significand, exponent] = splitExponential(rep ?? x.toExponential());
+  return sign + generalNotation(significand, exponent, p > 0 ? p : isSingle ? 9 : 17, format);
+}
+
+// Like formatGeneral, but the number can be a bigint or a decimal too
+function formatGeneralNumeric(x: Numeric, format: string, precision: number | null, isSingle = false) {
+  if (typeof x === "number") {
+    return formatGeneral(x, format, precision, isSingle);
+  }
+  if (precision == null || typeof x === "bigint") {
+    return String(x);
+  }
+  // G0 gives a decimal its 29 digits
+  const p = precision || 29;
+  const [significand, exponent] = splitExponential(toExponential(x, p - 1));
+  const sign = significand.startsWith("-") ? "-" : "";
+  return sign + generalNotation(significand.slice(sign.length), exponent, p, format);
+}
+
+// .NET always signs the exponent and pads it to at least three digits
+function formatExponential(x: Numeric, format: string, precision: number) {
+  const rep = toExponentialHalfEven(x, precision);
+  const eIdx = rep.indexOf("e");
+  return eIdx < 0 ? rep : rep.slice(0, eIdx) + format + rep[eIdx + 1] + padLeft(rep.slice(eIdx + 2), 3, "0");
 }
 
 export function formatSingle(str: string, x: number) {
@@ -594,14 +661,9 @@ export function format(str: string | object, ...args: any[]) {
             }
           }
           break;
-        case "e": case "E": {
-          precision = precision != null ? precision : 6;
-          rep = toExponentialHalfEven(rep, precision);
-          // .NET always signs the exponent and pads it to at least three digits
-          const eIdx = rep.indexOf("e");
-          rep = rep.slice(0, eIdx) + format + rep[eIdx + 1] + padLeft(rep.slice(eIdx + 2), 3, "0");
+        case "e": case "E":
+          rep = formatExponential(rep, format, precision ?? 6);
           break;
-        }
         case "f": case "F":
           precision = precision != null ? precision : 2;
           rep = toFixedHalfEven(rep, precision);
@@ -611,31 +673,9 @@ export function format(str: string | object, ...args: any[]) {
           }
           break;
         case "g": case "G":
-        case "r": case "R": {
-          if (typeof rep === "number") {
-            rep = formatGeneral(rep, format, precision);
-            break;
-          }
-          if (precision == null) {
-            rep = String(rep);
-            break;
-          }
-          rep = toPrecision(rep, precision);
-          // Handle exponential notation: only trim trailing zeros from mantissa, not from exponent.
-          // .NET G format guarantees an exponent of at least 2 digits with an explicit sign (e.g. "E-07").
-          const eIdx = rep.indexOf("e");
-          if (eIdx >= 0) {
-            const mantissa = trimEnd(trimEnd(rep.slice(0, eIdx), "0"), ".");
-            const expSign = rep[eIdx + 1]; // toPrecision always emits "+" or "-"
-            const expDigits = rep.slice(eIdx + 2);
-            const paddedExpDigits = expDigits.length < 2 ? "0" + expDigits : expDigits;
-            const eChar = format === "G" || format === "R" ? "E" : "e";
-            rep = mantissa + eChar + expSign + paddedExpDigits;
-          } else if (rep.indexOf(".") >= 0) {
-            rep = trimEnd(trimEnd(rep, "0"), ".");
-          }
+        case "r": case "R":
+          rep = formatGeneralNumeric(rep, format, precision);
           break;
-        }
         case "n": case "N":
           precision = precision != null ? precision : 2;
           rep = toFixedHalfEven(rep, precision);

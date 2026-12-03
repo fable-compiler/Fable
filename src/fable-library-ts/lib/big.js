@@ -991,6 +991,9 @@ P.toExponential = function (dp, rm) {
       throw Error(INVALID_DP);
     }
     x = round(new x.constructor(x), ++dp, rm);
+
+    // Rounding up to the next power of ten adds a digit.
+    if (x.c.length > dp) x.c.length = dp;
     for (; x.c.length < dp;) x.c.push(0);
   }
 
@@ -1070,6 +1073,9 @@ P.toPrecision = function (sd, rm) {
     }
     x = round(new Big(x), sd, rm);
     if (!x.c[0]) x.e = 0;
+
+    // Rounding up to the next power of ten adds a digit.
+    if (x.c.length > sd) x.c.length = sd;
     for (; x.c.length < sd;) x.c.push(0);
   }
 

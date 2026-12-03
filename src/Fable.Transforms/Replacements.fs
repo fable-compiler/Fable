@@ -1782,6 +1782,32 @@ let (|InterpolatedPrintf|_|) (arg: Expr) =
         | _ -> None
     | _ -> None
 
+// A `*` width takes the printer argument before the one of its specifier; `%a` and `%.*` throw at runtime and are not counted
+let private shortestSingleFormatSpecs (format: string) (printer: Type) =
+    let rec argTypes typ =
+        match typ with
+        | LambdaType(argType, returnType) -> argType :: argTypes returnType
+        | _ -> []
+
+    let specs =
+        Regex.Matches(format, @"(?<!%)%[0+\- ]*(\*|\d+)?(?:\.\d+)?\w")
+        |> Seq.cast<Match>
+
+    (([], argTypes printer), Seq.indexed specs)
+    ||> Seq.fold (fun (indexes, argTypes) (index, spec) ->
+        let argTypes =
+            match argTypes with
+            | _ :: argTypes when spec.Groups[1].Value = "*" -> argTypes
+            | argTypes -> argTypes
+
+        match argTypes with
+        | argType :: argTypes when isShortestSingleFormat spec.Value argType -> index :: indexes, argTypes
+        | _ :: argTypes -> indexes, argTypes
+        | [] -> indexes, []
+    )
+    |> fst
+    |> List.rev
+
 let fsFormat (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     let unwrapInterpolated =
         function
@@ -1849,7 +1875,15 @@ let fsFormat (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr op
         Helper.LibCall(com, "String", "interpolatedPrintf", t, [ str; text ], ?loc = r)
         |> Some
     | ".ctor", _, arg :: _ ->
-        Helper.LibCall(com, "String", "printf", t, [ arg ], i.SignatureArgTypes, ?loc = r)
+        let singles =
+            match arg, t with
+            | StringConst format, DeclaredType(_, printer :: _) ->
+                match shortestSingleFormatSpecs format printer with
+                | [] -> []
+                | indexes -> [ makeSingleFormatSpecs indexes ]
+            | _ -> []
+
+        Helper.LibCall(com, "String", "printf", t, arg :: singles, i.SignatureArgTypes, ?loc = r)
         |> Some
     | _ -> None
 

@@ -28,6 +28,12 @@ let formatPrefix = "Person at coordinates"
 [<Literal>]
 let fullFormat = formatPrefix + formatCoordinateBody
 
+[<System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)>]
+let negativeZero () = -0.0
+
+[<System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)>]
+let negativeZeroSingle () = -0.0f
+
 type MyUnion = Bar of int * int | Foo1 of float | Foo3 | Foo4 of MyUnion
 
 type Test(i: int) =
@@ -634,6 +640,170 @@ let tests = testList "Strings" [
         sprintf "%.1f" 0.05 |> equal "0.1"
         sprintf "%.0f" 2.5m |> equal "3"
         sprintf "%.2f" 0.125m |> equal "0.13"
+
+    testCase "sprintf float formats match .NET" <| fun () -> // See #5281
+        sprintf "%e" 3.0 |> equal "3.000000e+000"
+        sprintf "%E" 3.0 |> equal "3.000000E+000"
+        sprintf "%.2e" -1.5e301 |> equal "-1.50e+301"
+        sprintf "%.4e" -0.0 |> equal "-0.0000e+000"
+        sprintf "%015.2e" -1.5 |> equal "-000001.50e+000"
+        sprintf "%g" 1234567.0 |> equal "1.23457e+06"
+        sprintf "%G" 0.00001 |> equal "1E-05"
+        sprintf "%g" 0.0001 |> equal "0.0001"
+        sprintf "%g" 0.1f |> equal "0.1"
+        sprintf "%g" -0.0 |> equal "-0"
+        sprintf "%.2g" 1e301 |> equal "1e+301"
+        sprintf "%.2g" 100.0 |> equal "1e+02"
+        sprintf "%.8g" 0.0 |> equal "0"
+        sprintf "%.0g" 2.5 |> equal "2.5"
+        sprintf "%f" -0.0 |> equal "-0.000000"
+        sprintf "%.0f" 1e21 |> equal "1000000000000000000000"
+        sprintf "%.1f" -1e22 |> equal "-10000000000000000000000.0"
+        sprintf "%e" 1234567.891m |> equal "1.234568e+006"
+        sprintf "%g" 1234567.891m |> equal "1.23457e+06"
+        sprintf "%g" 1.50m |> equal "1.5"
+        sprintf "%.0g" 2.5m |> equal "2.5"
+
+    testCase "sprintf keeps the sign of negative zero with flags and padding" <| fun () ->
+        let nz = negativeZero ()
+        sprintf "%f" nz |> equal "-0.000000"
+        sprintf "%F" nz |> equal "-0.000000"
+        sprintf "%.2f" nz |> equal "-0.00"
+        sprintf "%.0f" nz |> equal "-0"
+        sprintf "%g" nz |> equal "-0"
+        sprintf "%e" nz |> equal "-0.000000e+000"
+        sprintf "%O" nz |> equal "-0"
+        sprintf "%8.2f|%-8.2f|" nz nz |> equal "   -0.00|-0.00   |"
+        sprintf "%*.2f" 8 nz |> equal "   -0.00"
+        sprintf "%0*.2f" 8 nz |> equal "-0000.00"
+        sprintf "%+.1f|% .1f|%08.2f" nz nz nz |> equal "-0.0|-0.0|-0000.00"
+        sprintf "%+e|% g|%+08g" nz nz nz |> equal "-0.000000e+000|-0|-0000000"
+        sprintf "%0-8.2f|" nz |> equal "-0.00000|"
+        sprintf "%+.2f|%08.2f" -0.001 -0.001 |> equal "-0.00|-0000.00"
+        sprintf "%.2f" (negativeZeroSingle ()) |> equal "-0.00"
+        sprintf "%+.2f|%g" (negativeZeroSingle ()) (negativeZeroSingle ()) |> equal "-0.00|-0"
+        $"%.2f{nz}" |> equal "-0.00"
+        $"%+.2f{nz}" |> equal "-0.00"
+        sprintf "%f" 0.0 |> equal "0.000000"
+        sprintf "%+.1f" 0.0 |> equal "+0.0"
+        sprintf "%.2f" -0.0m |> equal "0.00"
+        sprintf "%+.2f|%g|%e" -0.0m -0.0m -0.0m |> equal "+0.00|0|0.000000e+000"
+        sprintf "%d|%+d|%i" -0 -0 (int nz) |> equal "0|+0|0"
+
+    testCase "sprintf float formats pad with zeros on the right for the 0 and - flags" <| fun () ->
+        sprintf "%0-8.3g" 1e-4 |> equal "0.000100"
+        sprintf "%0-8.0e" 1.0 |> equal "1e+00000"
+        sprintf "%0-12.1E" 1.5 |> equal "1.5E+0000000"
+        sprintf "%0-8.2f" 1.5 |> equal "1.500000"
+        sprintf "%0-8.2f" -1.5 |> equal "-1.50000"
+        sprintf "%0-+8.2f" 1.5 |> equal "+1.50000"
+        sprintf "%-08.0f" 3.0 |> equal "30000000"
+        sprintf "%0-*.2f" 8 1.5 |> equal "1.500000"
+        sprintf "%0-8g" 1.5 |> equal "1.500000"
+        sprintf "%0-8g" 1e-10 |> equal "1e-10000"
+        sprintf "%0-8g" 3.0 |> equal "3       "
+        sprintf "%0-8g" nan |> equal "NaN     "
+        sprintf "%0-8.2f" 1.5f |> equal "1.500000"
+        sprintf "%0-8.2f" 1.5m |> equal "1.500000"
+        sprintf "%0-8g" 3.00m |> equal "3       "
+        sprintf "%0-8M" 1.5m |> equal "1.500000"
+        sprintf "%0-8M" -0.125m |> equal "-0.12500"
+        sprintf "%0-+8M" 1.5m |> equal "+1.50000"
+        sprintf "%0-8M" 3m |> equal "3       "
+        sprintf "%0-8M" 3.0m |> equal "3.0     "
+        sprintf "%08M" 1.5m |> equal "000001.5"
+        sprintf "%0-8d" 42 |> equal "42      "
+        sprintf "%0-8x" 255 |> equal "ff      "
+        sprintf "%-8.2f|%08.2f" 1.5 1.5 |> equal "1.50    |00001.50"
+
+    testCase "sprintf decimal formats match .NET" <| fun () ->
+        sprintf "%g" 0.00001234m |> equal "1.234e-05"
+        sprintf "%G" 0.00001m |> equal "1E-05"
+        sprintf "%g" 0.0001m |> equal "0.0001"
+        sprintf "%.3g" 0.00001234m |> equal "1.23e-05"
+        sprintf "%.2g" 100m |> equal "1e+02"
+        sprintf "%.0g" 1.50m |> equal "1.5"
+        sprintf "%.0g" 0.00001m |> equal "1e-05"
+        sprintf "%.0g" 79228162514264337593543950335m |> equal "79228162514264337593543950335"
+        sprintf "%.0e" 999999.5m |> equal "1e+006"
+        sprintf "%.2e" 9.999m |> equal "1.00e+001"
+        sprintf "%.0f" -0.125m |> equal "0"
+        sprintf "%.2f" -0.001m |> equal "0.00"
+        sprintf "%+.0f" -0.125m |> equal "+0"
+        sprintf "%.0f" -0.5m |> equal "-1"
+        (9.999m).ToString("E2", CultureInfo.InvariantCulture) |> equal "1.00E+001"
+        (9.999m).ToString("G2", CultureInfo.InvariantCulture) |> equal "10"
+        (0.00001234m).ToString("G3", CultureInfo.InvariantCulture) |> equal "1.23E-05"
+        (1.50m).ToString("G0", CultureInfo.InvariantCulture) |> equal "1.5"
+
+    testCase "sprintf %g without precision digits prints the shortest digits of a float32" <| fun () ->
+        sprintf "%.0g" 0.1f |> equal "0.1"
+        sprintf "%.0G" 1.5e-5f |> equal "1.5E-05"
+        sprintf "%.0g" 1e10f |> equal "1e+10"
+        sprintf "%.0g" 123456789f |> equal "123456790"
+        sprintf "%.0g" -0.0f |> equal "-0"
+        sprintf "%.9g" 0.1f |> equal "0.100000001"
+        sprintf "%*.0g|%.0g|%.0g" 8 0.1f (float 0.1f) 0.3f |> equal "     0.1|0.10000000149011612|0.3"
+        sprintf "%d %.0g %s %-6.0g|" 1 0.1 "a" 0.1f |> equal "1 0.1 a 0.1   |"
+        let format = sprintf "%+.0g"
+        format 0.3f |> equal "+0.3"
+        $"%.0g{0.1f}" |> equal "0.1"
+        $"%8.0g{0.1f}|%.0g{float 0.1f}" |> equal "     0.1|0.10000000149011612"
+
+    testCase "sprintf float formats have 99 digits at most" <| fun () ->
+        sprintf "%.99f" 0.1 |> equal ("0.1000000000000000055511151231257827021181583404541015625" + String.replicate 44 "0")
+        sprintf "%.100f" 0.1 |> equal (sprintf "%.99f" 0.1)
+        sprintf "%.150e" 0.1 |> equal ("1.000000000000000055511151231257827021181583404541015625" + String.replicate 45 "0" + "e-001")
+        sprintf "%.200g" 0.1 |> equal "0.1000000000000000055511151231257827021181583404541015625"
+        sprintf "%.101f" 0.5f |> equal ("0.5" + String.replicate 98 "0")
+        sprintf "%.100f" 0.1m |> equal ("0.1" + String.replicate 98 "0")
+        sprintf "%.150e" 0.1m |> equal ("1." + String.replicate 99 "0" + "e-001")
+        sprintf "%.200g" 0.1m |> equal "0.1"
+
+    testCase "sprintf gives NaN and infinity no sign prefix and no zero padding" <| fun () ->
+        sprintf "%+f" nan |> equal "NaN"
+        sprintf "% g" infinity |> equal "Infinity"
+        sprintf "%+e" -infinity |> equal "-Infinity"
+        sprintf "%08.2f" nan |> equal "     NaN"
+        sprintf "%012g" -infinity |> equal "   -Infinity"
+        sprintf "%+010.1f" infinityf |> equal "  Infinity"
+        sprintf "%+8.1f|%-+8.1f|" nan nan |> equal "     NaN|NaN     |"
+        sprintf "%+f|%08.2f" 1.5 1.5 |> equal "+1.500000|00001.50"
+
+    testCase "sprintf prefers the + flag to the space flag" <| fun () ->
+        // The F# compiler rejects a format literal with both flags
+        let format (fmt: string) (value: 'T) = sprintf (Printf.StringFormat<'T -> string>(fmt)) value
+        format "%+ g" 1.0 |> equal "+1"
+        format "% +.2f" 1.5 |> equal "+1.50"
+        format "%+ 08.2f" 1.5 |> equal "+0001.50"
+        format "%+ e" -1.0 |> equal "-1.000000e+000"
+        format "%+ d" 42 |> equal "+42"
+        format "% +.1f" 1.5m |> equal "+1.5"
+        format "% +-6d|" 42L |> equal "+42   |"
+        sprintf "% g|%+g" 1.0 1.0 |> equal " 1|+1"
+
+    testCase "sprintf %e and %g round floats that are close to their shortest digits like .NET" <| fun () ->
+        sprintf "%.14e" 81186102000000000000.0 |> equal "8.11861020000000e+019"
+        sprintf "%.15e" 81186102000000000000.0 |> equal "8.118610200000001e+019"
+        sprintf "%.15g" 9.4557e-9 |> equal "9.4557e-09"
+        sprintf "%.16g" 9.4557e-9 |> equal "9.455700000000001e-09"
+        sprintf "%.15g" 5.357695 |> equal "5.357695"
+        sprintf "%.17g" 5.357695 |> equal "5.3576949999999997"
+        sprintf "%.13e" 6.039721192792e-311 |> equal "6.0397211927919e-311"
+        sprintf "%.5e" 55897.25 |> equal "5.58972e+004"
+        sprintf "%.6g" 55897.25 |> equal "55897.2"
+        sprintf "%.6g" 55897.75 |> equal "55897.8"
+        sprintf "%.15g" 999999999999999.0 |> equal "999999999999999"
+        sprintf "%.15g" 1e15 |> equal "1e+15"
+        sprintf "%.16g" 1e15 |> equal "1000000000000000"
+        sprintf "%g" 0.000099999999 |> equal "0.0001"
+        sprintf "%.1e" 250.0 |> equal "2.5e+002"
+        sprintf "%.2g" 100.0 |> equal "1e+02"
+
+    testCase "Standard numeric formats don't use an exponent for large floats" <| fun () -> // See #5281
+        (1e21).ToString("F2", CultureInfo.InvariantCulture) |> equal "1000000000000000000000.00"
+        (-1e21).ToString("F0", CultureInfo.InvariantCulture) |> equal "-1000000000000000000000"
+        (1e21).ToString("N1", CultureInfo.InvariantCulture) |> equal "1,000,000,000,000,000,000,000.0"
 
     testCase "Standard numeric formats round exact midpoints of floats to even" <| fun () -> // See #5202
         (0.125).ToString("F2", CultureInfo.InvariantCulture) |> equal "0.12"
