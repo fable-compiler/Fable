@@ -1107,6 +1107,70 @@ def test_array_append() -> None:
     assert result_string[4] == "e"
 
 
+def test_array_append_typed_and_generic_storage() -> None:
+    """Test appending a typed array and an array with generic storage."""
+    typed_arr: Array[byte] = Array[byte]([byte(1), byte(2)])
+    generic_arr: Array[Any] = Array[Any]([byte(3)])
+    assert list(array.append(typed_arr, generic_arr)) == [1, 2, 3]
+    assert list(array.append(generic_arr, typed_arr)) == [3, 1, 2]
+    assert list(array.append(generic_arr, generic_arr, array.FSharpCons[byte]("UInt8"))) == [3, 3]
+
+    int32_arr: Array[int32] = Array[int32]([1, 2])
+    with pytest.raises(ValueError):
+        array.append(typed_arr, int32_arr)
+
+
+def test_array_concat_typed_and_generic_storage() -> None:
+    """Test concatenating typed arrays and arrays with generic storage."""
+    typed_arr: Array[byte] = Array[byte]([byte(1), byte(2)])
+    generic_arr: Array[Any] = Array[Any]([byte(3)])
+    assert list(array.concat([typed_arr, generic_arr])) == [1, 2, 3]
+    assert list(array.concat([generic_arr, typed_arr])) == [3, 1, 2]
+    assert list(array.concat([generic_arr, generic_arr], array.FSharpCons[byte]("UInt8"))) == [3, 3]
+
+
+def test_array_append_empty_typed_and_generic_storage() -> None:
+    """Test that an empty typed array does not convert the elements of a generic storage."""
+    empty_typed: Array[byte] = Array[byte]([])
+    generic_arr: Array[Any] = Array[Any]([byte(3)])
+    assert isinstance(array.append(generic_arr, empty_typed)[0], byte)
+    assert isinstance(array.append(empty_typed, generic_arr)[0], byte)
+    assert repr(array.append(empty_typed, Array[Any]([]))) == "UInt8([||])"
+
+
+def test_array_concat_empty_typed_and_generic_storage() -> None:
+    """Test that an empty typed array does not convert the elements of a generic storage."""
+    empty_typed: Array[byte] = Array[byte]([])
+    generic_arr: Array[Any] = Array[Any]([byte(3)])
+    assert isinstance(array.concat([generic_arr, empty_typed])[0], byte)
+    assert isinstance(array.concat([empty_typed, generic_arr])[0], byte)
+    assert repr(array.concat([empty_typed, Array[Any]([])])) == "UInt8([||])"
+
+
+def test_array_concat_accepts_iterables() -> None:
+    """Test that concat accepts the same inputs as append."""
+    typed_arr: Array[byte] = Array[byte]([byte(7)])
+    assert list(array.concat([b"ab", typed_arr])) == [97, 98, 7]
+    assert list(array.concat([typed_arr, b"ab"])) == [7, 97, 98]
+    assert list(array.concat([[1, 2], (3,)])) == [1, 2, 3]
+
+
+def test_array_append_and_concat_reject_none() -> None:
+    """Test that append and concat raise for a null array."""
+    arr: Array[int32] = Array[int32]([1])
+    none_arr: Any = None
+    with pytest.raises(ValueError, match="array2"):
+        array.append(arr, none_arr)
+    with pytest.raises(ValueError, match="array1"):
+        array.append(none_arr, arr)
+    with pytest.raises(ValueError, match="array2"):
+        arr.append(none_arr)
+    with pytest.raises(ValueError, match="arrays"):
+        array.concat(none_arr)
+    with pytest.raises(TypeError, match="Object reference not set"):
+        array.concat([arr, none_arr])
+
+
 def test_array_error_handling() -> None:
     """Test error handling in array operations."""
     # Test index out of range

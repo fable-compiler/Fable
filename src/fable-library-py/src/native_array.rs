@@ -524,18 +524,15 @@ impl NativeArray {
     /// Pushes an element from another array at the given index onto this array.
     ///
     /// # Arguments
-    /// * `source_storage` - The source array to copy from (must be same type)
+    /// * `source_storage` - The source array to copy from
     /// * `index` - Index of the element in the source array
     /// * `py` - Python interpreter handle
-    ///
-    /// # Panics
-    /// Panics if the source and destination arrays have different types.
     pub fn push_from_storage(
         &mut self,
         source_storage: &NativeArray,
         index: usize,
         py: Python<'_>,
-    ) {
+    ) -> PyResult<()> {
         match (self, source_storage) {
             (NativeArray::Int8(dst), NativeArray::Int8(src)) => dst.push(src[index]),
             (NativeArray::UInt8(dst), NativeArray::UInt8(src)) => dst.push(src[index]),
@@ -551,8 +548,9 @@ impl NativeArray {
             (NativeArray::PyObject(dst), NativeArray::PyObject(src)) => {
                 dst.push(src[index].clone_ref(py));
             }
-            _ => panic!("Cannot push between different array types"),
+            (dst, src) => return dst.push_value(src.get(py, index)?.bind(py), py),
         }
+        Ok(())
     }
 
     /// Pushes a Python value onto the end of this array.
