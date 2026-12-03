@@ -19,6 +19,16 @@ let thatYearSeconds (dt: DateTime) =
 let thatYearMilliseconds (dt: DateTime) =
     (dt - DateTime(dt.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds
 
+let waitUntil (timeoutMs: int) (condition: unit -> bool) =
+    let rec loop remaining =
+        async {
+            if not (condition ()) && remaining > 0 then
+                do! Async.Sleep 10
+                return! loop (remaining - 10)
+        }
+
+    loop timeoutMs
+
 let tests =
   testList "DateTime" [
     testCase "DateTime.ToString with custom format works" <| fun () ->
@@ -1227,6 +1237,8 @@ let tests =
             t.AutoReset <- false
             t.Interval <- 25.
             t.Enabled <- true
+            do! waitUntil 5000 (fun () -> !res > 0)
+            equal 5 !res
             do! Async.Sleep 100
             equal 5 !res
         }
@@ -1237,14 +1249,15 @@ let tests =
             let t = new Timers.Timer(50.)
             t.Elapsed.Add(fun ev -> res := !res + 5)
             t.Start()
-            do! Async.Sleep 200
+            do! waitUntil 5000 (fun () -> !res > 5)
             t.Stop()
+            // On .NET a handler that is already running on the thread pool can finish after Stop returns.
+            do! Async.Sleep 50
             // Snapshot after Stop: a tick landing between the read and the stop is a legal
             // interleaving, and would be indistinguishable from Stop failing to halt the timer.
             let afterStop = !res
-            do! Async.Sleep 100
-            // AutoReset keeps the timer firing, so more than one tick lands. The exact number is
-            // timing-dependent — how many 50ms ticks fit in the sleep varies with runner load.
+            do! Async.Sleep 150
+            // AutoReset keeps the timer firing, so more than one tick lands.
             afterStop > 5 |> equal true
             // Stop halts it: no further ticks after the snapshot.
             equal afterStop !res
@@ -1256,14 +1269,15 @@ let tests =
             let t = new Timers.Timer(50.)
             let disp = t.Elapsed.Subscribe(fun ev -> res := !res + 5)
             t.Start()
-            do! Async.Sleep 200
+            do! waitUntil 5000 (fun () -> !res > 5)
             disp.Dispose()
+            // On .NET a handler that is already running on the thread pool can finish after Dispose returns.
+            do! Async.Sleep 50
             // Snapshot after Dispose: a tick landing between the read and the unsubscribe is a
             // legal interleaving, and would be indistinguishable from Dispose failing to detach.
             let afterDispose = !res
-            do! Async.Sleep 100
-            // The subscriber receives Elapsed events. The exact number is timing-dependent — how
-            // many 50ms ticks fit in the sleep varies with runner load.
+            do! Async.Sleep 150
+            // The subscriber receives Elapsed events.
             afterDispose > 5 |> equal true
             // Dispose detaches it: no further ticks after the snapshot.
             equal afterDispose !res
@@ -1279,8 +1293,10 @@ let tests =
             let observable = timer.Elapsed
             // return an async task
             let task = async {
+                let ticks = ref 0
+                use _ = observable.Subscribe(fun _ -> ticks := !ticks + 1)
                 timer.Start()
-                do! Async.Sleep 200
+                do! waitUntil 5000 (fun () -> !ticks >= 2)
                 timer.Stop()
             }
             // return a async task and the observable
