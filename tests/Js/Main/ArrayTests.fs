@@ -1519,6 +1519,11 @@ let tests =
         Array.splitAt 3 ar |> equal ([|1;2;3|], [|4|])
         Array.splitAt 4 ar |> equal ([|1;2;3;4|], [||])
 
+    testCase "Array.unfold works" <| fun () ->
+        Array.unfold (fun s -> if s < 4 then Some(s * 2, s + 1) else None) 0 |> equal [|0; 2; 4; 6|]
+        Array.unfold (fun s -> if s < 3 then Some(byte s, s + 1) else None) 0 |> equal [|0uy; 1uy; 2uy|]
+        Array.unfold (fun (_: int) -> Option<string * int>.None) 0 |> equal [||]
+
     testCase "Arrays are independent from type of the elements" <| fun () ->
         let fromArrayToListAndBack a = a |> Array.toList |> List.toArray
         [|"a";"b"|] |> fromArrayToListAndBack |> equal [|"a";"b"|]

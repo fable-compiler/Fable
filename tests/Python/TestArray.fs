@@ -1416,6 +1416,31 @@ let ``test System.Array.Copy works with non-numeric arrays`` () =
     equal [| "a"; "xx"; "xyz" |] destination
 
 [<Fact>]
+let ``test Array.splitAt works`` () =
+    let ar = [|1;2;3;4|]
+    Array.splitAt 0 ar |> equal ([||], [|1;2;3;4|])
+    Array.splitAt 3 ar |> equal ([|1;2;3|], [|4|])
+    Array.splitAt 4 ar |> equal ([|1;2;3;4|], [||])
+    Array.splitAt 1 [|"a"; "b"|] |> equal ([|"a"|], [|"b"|])
+    Array.splitAt 1 [|1uy; 2uy|] |> equal ([|1uy|], [|2uy|])
+    Array.splitAt 0 ([||]: int[]) |> equal ([||], [||])
+    let left, right = Array.splitAt 1 ar
+    left.[0] <- 9
+    right.[0] <- 9
+    ar |> equal [|1;2;3;4|]
+
+[<Fact>]
+let ``test Array.splitAt raises FSharp.Core's exception types for out of range indexes`` () =
+    raisedExceptionType (fun () -> Array.splitAt 5 [|1|]) |> equal "InvalidOperationException"
+    raisedExceptionType (fun () -> Array.splitAt -1 [|1|]) |> equal "ArgumentException"
+
+[<Fact>]
+let ``test Array.unfold works`` () =
+    Array.unfold (fun s -> if s < 4 then Some(s * 2, s + 1) else None) 0 |> equal [|0; 2; 4; 6|]
+    Array.unfold (fun s -> if s < 3 then Some(byte s, s + 1) else None) 0 |> equal [|0uy; 1uy; 2uy|]
+    Array.unfold (fun (_: int) -> Option<string * int>.None) 0 |> equal [||]
+
+[<Fact>]
 let ``test Array.splitInto works`` () =
    [|1..10|] |> Array.splitInto 3 |> equal [| [|1..4|]; [|5..7|]; [|8..10|] |]
    [|1..11|] |> Array.splitInto 3 |> equal [| [|1..4|]; [|5..8|]; [|9..11|] |]

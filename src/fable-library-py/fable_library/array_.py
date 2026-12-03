@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import TypeVar
 
 from .core import array, float32, float64, int8, int16, int32, int64, uint8, uint16, uint32, uint64
@@ -168,6 +169,41 @@ zip3 = array.zip3
 Array = array.FSharpArray
 FSharpCons = array.FSharpCons
 
+
+def _non_negative_exception(param_name: str) -> Exception:
+    # fable_library.system is compiled from System.fs, and src/fable-library-py/tests runs without it
+    from .system import ArgumentException__ctor_Z384F8060  # noqa: PLC0415
+
+    return ArgumentException__ctor_Z384F8060("The input must be non-negative.", param_name)
+
+
+def _insufficient_elements_exception() -> Exception:
+    from .system import InvalidOperationException__ctor_Z721C83C5  # noqa: PLC0415
+
+    return InvalidOperationException__ctor_Z721C83C5("The input sequence has an insufficient number of elements.")
+
+
+def split_at[T](index: int, source: array.FSharpArray[T]) -> tuple[array.FSharpArray[T], array.FSharpArray[T]]:
+    if index < 0:
+        raise _non_negative_exception("index")
+
+    if index > len(source):
+        raise _insufficient_elements_exception()
+
+    return source[:index], source[index:]
+
+
+def unfold[T, S](generator: Callable[[S], tuple[T, S] | None], state: S) -> array.FSharpArray[T]:
+    items: list[T] = []
+    result = generator(state)
+    # The payload is a tuple, never None: the option is erased
+    while result is not None:
+        items.append(result[0])
+        result = generator(result[1])
+
+    return array.FSharpArray(items)
+
+
 __all__ = [
     "Array",
     "BoolArray",
@@ -300,6 +336,7 @@ __all__ = [
     "sort_in_place_by",
     "sort_in_place_with",
     "sort_with",
+    "split_at",
     "split_into",
     "sum",
     "sum_by",
@@ -317,6 +354,7 @@ __all__ = [
     "try_item",
     "try_last",
     "try_pick",
+    "unfold",
     "unzip",
     "unzip3",
     "update_at",
