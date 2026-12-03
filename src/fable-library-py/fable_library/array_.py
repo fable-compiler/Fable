@@ -1,5 +1,5 @@
-from collections.abc import Callable
-from typing import TypeVar
+from collections.abc import Callable, Iterable
+from typing import TypeVar, overload
 
 from .core import array, float32, float64, int8, int16, int32, int64, uint8, uint16, uint32, uint64
 
@@ -183,14 +183,30 @@ def _insufficient_elements_exception() -> Exception:
     return InvalidOperationException__ctor_Z721C83C5("The input sequence has an insufficient number of elements.")
 
 
-def split_at[T](index: int, source: array.FSharpArray[T]) -> tuple[array.FSharpArray[T], array.FSharpArray[T]]:
-    if index < 0:
-        raise _non_negative_exception("index")
-
+def _split[T](index: int, source: array.FSharpArray[T]) -> tuple[array.FSharpArray[T], array.FSharpArray[T]]:
     if index > len(source):
         raise _insufficient_elements_exception()
 
     return source[:index], source[index:]
+
+
+@overload
+def split_at(index: int, source: bytes | bytearray) -> tuple[array.FSharpArray[uint8], array.FSharpArray[uint8]]: ...
+@overload
+def split_at[T](index: int, source: Iterable[T]) -> tuple[array.FSharpArray[T], array.FSharpArray[T]]: ...
+def split_at[T](
+    index: int, source: Iterable[T]
+) -> tuple[array.FSharpArray[T], array.FSharpArray[T]] | tuple[array.FSharpArray[uint8], array.FSharpArray[uint8]]:
+    if index < 0:
+        raise _non_negative_exception("index")
+
+    if isinstance(source, bytes | bytearray):
+        return _split(index, array.map(uint8, source, UInt8ArrayCons))
+
+    if isinstance(source, array.FSharpArray):
+        return _split(index, source)
+
+    return _split(index, array.of_seq(source))
 
 
 def unfold[T, S](generator: Callable[[S], tuple[T, S] | None], state: S) -> array.FSharpArray[T]:

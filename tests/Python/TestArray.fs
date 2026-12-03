@@ -1430,6 +1430,21 @@ let ``test Array.splitAt works`` () =
     ar |> equal [|1;2;3;4|]
 
 [<Fact>]
+let ``test Array.splitAt works with an array from Encoding.GetBytes`` () =
+    let left, right = Array.splitAt 1 (System.Text.Encoding.UTF8.GetBytes "ab")
+    left |> equal [|97uy|]
+    right |> equal [|98uy|]
+    left.[0] <- 1uy
+    left |> equal [|1uy|]
+    Array.blit [|7uy|] 0 right 0 1
+    right |> equal [|7uy|]
+    Array.sortInPlace right
+    right |> equal [|7uy|]
+    box left :? byte[] |> equal true
+    Array.splitAt 0 (System.Text.Encoding.UTF8.GetBytes "ab") |> equal ([||], [|97uy; 98uy|])
+    Array.splitAt 2 (System.Text.Encoding.UTF8.GetBytes "ab") |> equal ([|97uy; 98uy|], [||])
+
+[<Fact>]
 let ``test Array.splitAt raises FSharp.Core's exception types for out of range indexes`` () =
     raisedExceptionType (fun () -> Array.splitAt 5 [|1|]) |> equal "InvalidOperationException"
     raisedExceptionType (fun () -> Array.splitAt -1 [|1|]) |> equal "ArgumentException"
