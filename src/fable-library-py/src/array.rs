@@ -1,10 +1,11 @@
 use crate::floats::{Float32, Float64};
 use crate::ints::{Int16, Int32, Int64, Int8, UInt16, UInt32, UInt64, UInt8};
-use crate::native_array::{ArrayType, NativeArray};
+use crate::native_array::{sort_order, ArrayType, NativeArray};
 use crate::options::SomeWrapper;
 use crate::types::FSharpRef;
-use crate::util::{DefaultComparer, ProjectionComparer};
+use crate::util::DefaultComparer;
 use pyo3::class::basic::CompareOp;
+use pyo3::intern;
 use pyo3::types::PyNotImplemented;
 use pyo3::types::{PyBool, PyFloat, PyInt};
 use pyo3::types::{PyBytes, PyTuple, PyType};
@@ -113,6 +114,34 @@ impl ArrayRef<'_> {
             ArrayRef::Owned(a) => a,
         }
     }
+}
+
+fn key_compare_func<'py>(
+    py: Python<'py>,
+    comparer: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    match comparer {
+        Some(comparer) => comparer.getattr(intern!(py, "Compare")),
+        None => Ok(DefaultComparer::new()?.into_pyobject(py)?.into_any()),
+    }
+}
+
+// FSharp.Core calls the projection once for each element, in index order, and not for fewer than two elements.
+fn sort_storage_by<'py>(
+    py: Python<'py>,
+    storage: NativeArray,
+    projection: &Bound<'py, PyAny>,
+    comparer: Option<&Bound<'py, PyAny>>,
+) -> PyResult<FSharpArray> {
+    if storage.len() < 2 {
+        return Ok(FSharpArray { storage });
+    }
+
+    let keys = storage.project(py, projection)?;
+    let order = sort_order(&keys, &key_compare_func(py, comparer)?)?;
+    Ok(FSharpArray {
+        storage: storage.rearrange(py, &order),
+    })
 }
 
 /// Converts a Python object to an FSharpArray reference.
@@ -1562,16 +1591,32 @@ impl FSharpArray {
     }
 
     pub fn sort_in_place_by(
-        &mut self,
-        py: Python<'_>,
+        slf: &Bound<'_, Self>,
         projection: &Bound<'_, PyAny>,
         comparer: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
-        // Create a comparison helper that applies projection before comparing
-        let compare_func =
-            ProjectionComparer::new(projection.clone().into(), comparer.clone().into())?;
-        let compare_func_obj = compare_func.into_pyobject(py)?;
-        self.sort_in_place_with(py, &compare_func_obj)
+        let py = slf.py();
+        let len = slf.try_borrow()?.storage.len();
+        if len < 2 {
+            return Ok(());
+        }
+
+        // The projection can write to the array, so no borrow is held while it runs.
+        let mut keys = Vec::with_capacity(len);
+        for index in 0..len {
+            let item = slf.try_borrow()?.get_item_at_index(index as isize, py)?;
+            keys.push(projection.call1((item,))?);
+        }
+        let order = sort_order(&keys, &key_compare_func(py, Some(comparer))?)?;
+
+        let mut array = slf.try_borrow_mut()?;
+        if array.storage.len() != len {
+            return Err(PyErr::new::<exceptions::PyRuntimeError, _>(
+                "The array length changed during the sort",
+            ));
+        }
+        array.storage = array.storage.rearrange(py, &order);
+        Ok(())
     }
 
     pub fn sort(&self, py: Python<'_>, comparer: &Bound<'_, PyAny>) -> PyResult<FSharpArray> {
@@ -3182,25 +3227,12 @@ impl FSharpArray {
 
     #[pyo3(signature = (projection, comparer=None))]
     pub fn sort_by(
-        &self,
-        py: Python<'_>,
+        slf: &Bound<'_, Self>,
         projection: &Bound<'_, PyAny>,
         comparer: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<FSharpArray> {
-        let mut result = self.clone();
-        // Use provided comparer or create a default one
-        let default_comparer;
-        let comparer_ref = match comparer {
-            Some(c) => c,
-            None => {
-                default_comparer = DefaultComparer::new()?.into_pyobject(py)?;
-                &default_comparer
-            }
-        };
-        result.storage = result
-            .storage
-            .sort_by_with_projection(py, projection, comparer_ref)?;
-        Ok(result)
+        let storage = slf.try_borrow()?.storage.clone();
+        sort_storage_by(slf.py(), storage, projection, comparer)
     }
 
     #[pyo3(signature = (comparer))]
@@ -3893,12 +3925,11 @@ pub fn sort_in_place_with(
 
 #[pyfunction]
 pub fn sort_in_place_by(
-    py: Python<'_>,
     projection: &Bound<'_, PyAny>,
-    array: &mut FSharpArray,
+    array: &Bound<'_, FSharpArray>,
     comparer: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
-    array.sort_in_place_by(py, projection, comparer)
+    FSharpArray::sort_in_place_by(array, projection, comparer)
 }
 
 #[pyfunction]
@@ -5012,8 +5043,8 @@ pub fn sort_by(
     array: &Bound<'_, PyAny>,
     comparer: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<FSharpArray> {
-    let array = ensure_array(py, array)?;
-    array.sort_by(py, projection, comparer)
+    let storage = ensure_array(py, array)?.into_owned().storage;
+    sort_storage_by(py, storage, projection, comparer)
 }
 
 #[pyfunction]
@@ -5025,7 +5056,19 @@ pub fn sort_by_descending(
     comparer: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<FSharpArray> {
     let array = ensure_array(py, array)?;
-    let sorted = array.sort_by(py, projection, comparer)?;
+    let default_comparer;
+    let comparer_ref = match comparer {
+        Some(c) => c,
+        None => {
+            default_comparer = DefaultComparer::new()?.into_pyobject(py)?;
+            &default_comparer
+        }
+    };
+    let sorted = FSharpArray {
+        storage: array
+            .storage
+            .sort_by_with_projection(py, projection, comparer_ref)?,
+    };
     sorted.reverse(py)
 }
 

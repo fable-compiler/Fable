@@ -1,48 +1,9 @@
 use pyo3::class::basic::CompareOp;
-use pyo3::intern;
 use pyo3::{prelude::*, types::PyAnyMethods};
-
-/// Helper class for sort_in_place_by that applies projection before comparison
-#[pyclass(module = "fable")]
-pub struct ProjectionComparer {
-    projection: Py<PyAny>,
-    comparer: Py<PyAny>,
-}
 
 /// Helper class for default comparison using Python's built-in comparison
 #[pyclass(module = "fable")]
 pub struct DefaultComparer;
-
-#[pymethods]
-impl ProjectionComparer {
-    #[new]
-    pub fn new(projection: Py<PyAny>, comparer: Py<PyAny>) -> PyResult<Self> {
-        Ok(ProjectionComparer {
-            projection,
-            comparer,
-        })
-    }
-
-    pub fn __call__(
-        &self,
-        py: Python<'_>,
-        x: &Bound<'_, PyAny>,
-        y: &Bound<'_, PyAny>,
-    ) -> PyResult<i32> {
-        // Apply projection to both values
-        let projected_x = self.projection.bind(py).call1((x,))?;
-        let projected_y = self.projection.bind(py).call1((y,))?;
-
-        // Compare the projected values using the comparer. `__call__` is invoked
-        // O(n log n) times during a sort, so intern the method name to avoid
-        // recreating the "Compare" string on every comparison.
-        let result = self
-            .comparer
-            .bind(py)
-            .call_method1(intern!(py, "Compare"), (projected_x, projected_y))?;
-        result.extract()
-    }
-}
 
 #[pymethods]
 impl DefaultComparer {
@@ -69,4 +30,104 @@ impl DefaultComparer {
             0
         })
     }
+}
+
+const MIN_RUN: usize = 8;
+
+// `slice::sort_by` panics when the comparer is not a total order, and a Python comparer can raise.
+// `is_less(later, earlier)` follows the positions in `v`; after an error `v` is in an unspecified order.
+pub fn stable_sort_by<T, F>(v: &mut [T], mut is_less: F) -> PyResult<()>
+where
+    T: Copy,
+    F: FnMut(T, T) -> PyResult<bool>,
+{
+    let len = v.len();
+    if len < 2 {
+        return Ok(());
+    }
+
+    let mut runs: Vec<usize> = Vec::new();
+    let mut lo = 0;
+    while lo < len {
+        let mut hi = lo + 1;
+        if hi < len {
+            let descending = is_less(v[hi], v[lo])?;
+            hi += 1;
+            while hi < len && is_less(v[hi], v[hi - 1])? == descending {
+                hi += 1;
+            }
+            if descending {
+                v[lo..hi].reverse();
+            }
+        }
+
+        let min_hi = len.min(lo + MIN_RUN);
+        while hi < min_hi {
+            let item = v[hi];
+            let mut pos = hi;
+            while pos > lo && is_less(item, v[pos - 1])? {
+                pos -= 1;
+            }
+            v.copy_within(pos..hi, pos + 1);
+            v[pos] = item;
+            hi += 1;
+        }
+
+        runs.push(hi);
+        lo = hi;
+    }
+
+    if runs.len() == 1 {
+        return Ok(());
+    }
+
+    let mut buffer = v.to_vec();
+    let mut src: &mut [T] = v;
+    let mut dst: &mut [T] = &mut buffer;
+    let mut sorted_in_buffer = false;
+
+    while runs.len() > 1 {
+        let mut merged = 0;
+        let mut lo = 0;
+        let mut run = 0;
+        while run < runs.len() {
+            let mid = runs[run];
+            let hi = if run + 1 < runs.len() {
+                runs[run + 1]
+            } else {
+                mid
+            };
+            let (mut i, mut j, mut k) = (lo, mid, lo);
+
+            if mid < hi && is_less(src[mid], src[mid - 1])? {
+                while i < mid && j < hi {
+                    if is_less(src[j], src[i])? {
+                        dst[k] = src[j];
+                        j += 1;
+                    } else {
+                        dst[k] = src[i];
+                        i += 1;
+                    }
+                    k += 1;
+                }
+            }
+
+            let left = mid - i;
+            dst[k..k + left].copy_from_slice(&src[i..mid]);
+            dst[k + left..hi].copy_from_slice(&src[j..hi]);
+
+            runs[merged] = hi;
+            merged += 1;
+            run += 2;
+            lo = hi;
+        }
+        runs.truncate(merged);
+        std::mem::swap(&mut src, &mut dst);
+        sorted_in_buffer = !sorted_in_buffer;
+    }
+
+    if sorted_in_buffer {
+        dst.copy_from_slice(src);
+    }
+    Ok(())
 }

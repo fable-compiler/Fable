@@ -1,5 +1,6 @@
 use crate::floats::{Float32, Float64};
 use crate::ints::{Int16, Int32, Int64, Int8, UInt16, UInt32, UInt64, UInt8};
+use crate::util::stable_sort_by;
 use pyo3::class::basic::CompareOp;
 use pyo3::intern;
 use pyo3::prelude::*;
@@ -247,6 +248,15 @@ macro_rules! sort_with_error_capture {
             return Err(e);
         }
     }};
+}
+
+pub fn sort_order(keys: &[Bound<'_, PyAny>], compare: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    stable_sort_by(&mut order, |later, earlier| {
+        let result = compare.call1((&keys[later], &keys[earlier]))?;
+        Ok(result.extract::<i32>()? < 0)
+    })?;
+    Ok(order)
 }
 
 impl NativeArray {
@@ -991,6 +1001,44 @@ impl NativeArray {
             }
         };
         Ok(result)
+    }
+
+    pub fn project<'py>(
+        &self,
+        py: Python<'py>,
+        projection: &Bound<'py, PyAny>,
+    ) -> PyResult<Vec<Bound<'py, PyAny>>> {
+        (0..self.len())
+            .map(|index| projection.call1((self.get(py, index)?,)))
+            .collect()
+    }
+
+    pub fn rearrange(&self, py: Python<'_>, order: &[usize]) -> NativeArray {
+        macro_rules! rearrange_vec {
+            ($vec:expr, $wrapper:ident) => {
+                NativeArray::$wrapper(order.iter().map(|&index| $vec[index]).collect())
+            };
+        }
+
+        match self {
+            NativeArray::Int8(vec) => rearrange_vec!(vec, Int8),
+            NativeArray::UInt8(vec) => rearrange_vec!(vec, UInt8),
+            NativeArray::Int16(vec) => rearrange_vec!(vec, Int16),
+            NativeArray::UInt16(vec) => rearrange_vec!(vec, UInt16),
+            NativeArray::Int32(vec) => rearrange_vec!(vec, Int32),
+            NativeArray::UInt32(vec) => rearrange_vec!(vec, UInt32),
+            NativeArray::Int64(vec) => rearrange_vec!(vec, Int64),
+            NativeArray::UInt64(vec) => rearrange_vec!(vec, UInt64),
+            NativeArray::Float32(vec) => rearrange_vec!(vec, Float32),
+            NativeArray::Float64(vec) => rearrange_vec!(vec, Float64),
+            NativeArray::Bool(vec) => rearrange_vec!(vec, Bool),
+            NativeArray::PyObject(vec) => NativeArray::PyObject(
+                order
+                    .iter()
+                    .map(|&index| vec[index].clone_ref(py))
+                    .collect(),
+            ),
+        }
     }
 
     /// Returns the element at the specified index as a Python object.
