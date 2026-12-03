@@ -1266,6 +1266,18 @@ let tests =
         Array.sortInPlaceBy (fun (y: string) -> y.Length, y) ys
         ys |> equal (Array.init 1001 string)
 
+    testCase "Array.sortInPlaceBy projects each element once with larger arrays" <| fun () ->
+        let xs = Array.init 1001 (fun i -> (i * 7919) % 1001)
+        let input = Array.copy xs
+        let projected = ResizeArray()
+        Array.sortInPlaceBy (fun x -> projected.Add x; -x) xs
+        projected.ToArray() |> equal input
+        xs |> equal (Array.init 1001 (fun i -> 1000 - i))
+        let ys = List.init 1001 (fun i -> (i * 7919) % 1001)
+        let projectedList = ResizeArray()
+        ys |> List.sortBy (fun y -> projectedList.Add y; y) |> equal (List.init 1001 id)
+        List.ofSeq projectedList |> equal ys
+
     testCase "Array.sortInPlaceBy works with presorted runs" <| fun () ->
         let check (xs: int[]) =
             Array.sortInPlaceBy (fun x -> -x) xs
