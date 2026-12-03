@@ -512,8 +512,14 @@ let ``test can check compiler version with constant`` () =
     #if FABLE_COMPILER_5
     x <- x + 32
     #endif
+    #if FABLE_COMPILER_6
+    x <- x + 64
+    #endif
+    #if FABLE_COMPILER_7
+    x <- x + 128
+    #endif
 
-    equal 41 x
+    equal 73 x
 
 [<Fact>]
 let ``test Can check compiler version at runtime`` () =
