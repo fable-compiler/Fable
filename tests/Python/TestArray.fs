@@ -1386,6 +1386,22 @@ let ``test Array.sortWith works`` () =
 
 
 [<Fact>]
+let ``test Array.sortWith throws the error of the comparer`` () =
+    let xs = Array.init 200 (fun i -> (i * 7919) % 1001)
+    let sorted = Array.sort xs
+    for stop in 0 .. 7 .. 1600 do
+        let mutable calls = 0
+        let comparer a b =
+            calls <- calls + 1
+            if calls > stop then failwith "boom"
+            compare a b
+        let ys = try Some (Array.sortWith comparer xs) with _ -> None
+        ys |> Option.iter (equal sorted)
+        let zs = Array.copy xs
+        let completed = try Array.sortInPlaceWith comparer zs; true with _ -> false
+        if completed then zs |> equal sorted
+
+[<Fact>]
 let ``test Array.sortInPlace works`` () =
     let xs = [|3.; 4.; 1.; 2.; 10.|]
     Array.sortInPlace xs

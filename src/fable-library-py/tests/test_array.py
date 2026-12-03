@@ -1,3 +1,4 @@
+import random
 from typing import Any, Literal, TypeVar, cast
 
 import hypothesis.strategies as st
@@ -1891,3 +1892,39 @@ class _NeverEqualComparer:
 def test_sort_by_with_a_comparer_that_never_returns_zero(values: list[int]) -> None:
     result = list(array.sort_by(lambda x: x, values, _NeverEqualComparer()))
     assert sorted(result) == sorted(values)
+
+
+@pytest.mark.parametrize("array_type", [*_INT_ARRAY_TYPES, "Generic"])
+def test_sort_raises_the_error_of_the_comparer(array_type: str) -> None:
+    rng = random.Random(1)
+
+    def check(sort: Any, elements: list[int], expected: list[int], stop: int) -> None:
+        arr = Array(array_type=array_type, elements=list(elements))
+        comparer = _FailingComparer(stop)
+        try:
+            result = sort(arr, comparer)
+        except ValueError:
+            assert comparer.calls == stop + 1
+        else:
+            assert [int(x) for x in result] == expected
+
+    for _ in range(200):
+        size = rng.randrange(2, 300)
+        elements = [rng.randrange(100) for _ in range(size)]
+        stop = rng.randrange(size * 4)
+        ascending = sorted(elements)
+        descending = ascending[::-1]
+        check(lambda arr, comparer: arr.sort(comparer), elements, ascending, stop)
+        check(lambda arr, comparer: arr.sort_with(comparer.Compare), elements, ascending, stop)
+        check(lambda arr, comparer: arr.sort_in_place(comparer) or arr, elements, ascending, stop)
+        check(lambda arr, comparer: arr.sort_in_place_with(comparer.Compare) or arr, elements, ascending, stop)
+        check(lambda arr, comparer: array.sort_descending(arr, comparer), elements, descending, stop)
+        check(lambda arr, comparer: array.sort_by_descending(lambda x: x, arr, comparer), elements, descending, stop)
+
+
+@given(values=st.lists(st.integers(min_value=0, max_value=5), min_size=0, max_size=200))
+def test_sort_with_is_stable(values: list[int]) -> None:
+    elements = list(enumerate(values))
+    arr = Array(array_type="Generic", elements=list(elements))
+    result = arr.sort_with(lambda a, b: (a[1] > b[1]) - (a[1] < b[1]))
+    assert list(result) == sorted(elements, key=lambda pair: pair[1])

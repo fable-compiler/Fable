@@ -6,8 +6,6 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::PyAnyMethods;
 use pyo3::IntoPyObjectExt;
-use std::cell::RefCell;
-use std::cmp::Ordering;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ArrayType {
@@ -219,34 +217,11 @@ macro_rules! simple_vec_operation {
     }};
 }
 
-// Helper macro for sort_by with error capture
-// Captures any Python errors that occur during comparison and returns them after sorting
-macro_rules! sort_with_error_capture {
+macro_rules! sort_vec_with {
     ($vec:expr, $comparer:expr, $py:expr, $convert:expr) => {{
-        let error: RefCell<Option<PyErr>> = RefCell::new(None);
-        $vec.sort_by(|a, b| {
-            if error.borrow().is_some() {
-                return Ordering::Equal; // Skip comparisons after first error
-            }
-            let result = (|| -> PyResult<Ordering> {
-                let py_a = $convert(*a, $py)?;
-                let py_b = $convert(*b, $py)?;
-                let cmp_result = $comparer.call1((py_a, py_b))?;
-                let cmp_int: i32 = cmp_result.extract()?;
-                Ok(cmp_int.cmp(&0))
-            })();
-            match result {
-                Ok(ordering) => ordering,
-                Err(e) => {
-                    *error.borrow_mut() = Some(e);
-                    Ordering::Equal
-                }
-            }
-        });
-        // Check if an error was captured during sorting
-        if let Some(e) = error.into_inner() {
-            return Err(e);
-        }
+        let mut sorted = $vec.clone();
+        sort_values_with(&mut sorted, $comparer, |v| Ok($convert(v, $py)?))?;
+        *$vec = sorted;
     }};
 }
 
@@ -257,6 +232,21 @@ pub fn sort_order(keys: &[Bound<'_, PyAny>], compare: &Bound<'_, PyAny>) -> PyRe
         Ok(result.extract::<i32>()? < 0)
     })?;
     Ok(order)
+}
+
+fn sort_values_with<'py, T, C>(
+    values: &mut [T],
+    compare: &Bound<'py, PyAny>,
+    convert: C,
+) -> PyResult<()>
+where
+    T: Copy,
+    C: Fn(T) -> PyResult<Bound<'py, PyAny>>,
+{
+    stable_sort_by(values, |later, earlier| {
+        let result = compare.call1((convert(later)?, convert(earlier)?))?;
+        Ok(result.extract::<i32>()? < 0)
+    })
 }
 
 impl NativeArray {
@@ -769,25 +759,25 @@ impl NativeArray {
         let py = comparer.py();
         match self {
             NativeArray::Int8(vec) => {
-                sort_with_error_capture!(vec, comparer, py, |v: i8, py| Int8(v)
+                sort_vec_with!(vec, comparer, py, |v: i8, py| Int8(v)
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
             }
             NativeArray::UInt8(vec) => {
-                sort_with_error_capture!(vec, comparer, py, |v: u8, py| UInt8(v)
+                sort_vec_with!(vec, comparer, py, |v: u8, py| UInt8(v)
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
             }
             NativeArray::Int16(vec) => {
-                sort_with_error_capture!(vec, comparer, py, |v: i16, py| Int16(v)
+                sort_vec_with!(vec, comparer, py, |v: i16, py| Int16(v)
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
             }
             NativeArray::UInt16(vec) => {
-                sort_with_error_capture!(vec, comparer, py, |v: u16, py| UInt16(v)
+                sort_vec_with!(vec, comparer, py, |v: u16, py| UInt16(v)
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
@@ -795,90 +785,50 @@ impl NativeArray {
             NativeArray::Int32(vec) => {
                 // Int32 is represented as a plain Python `int`, so the comparer -- which
                 // is generated F# code -- must be handed the plain value
-                sort_with_error_capture!(vec, comparer, py, |v: i32, py| v
+                sort_vec_with!(vec, comparer, py, |v: i32, py| v
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
             }
             NativeArray::UInt32(vec) => {
-                sort_with_error_capture!(vec, comparer, py, |v: u32, py| UInt32(v)
+                sort_vec_with!(vec, comparer, py, |v: u32, py| UInt32(v)
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
             }
             NativeArray::Int64(vec) => {
-                sort_with_error_capture!(vec, comparer, py, |v: i64, py| Int64(v)
+                sort_vec_with!(vec, comparer, py, |v: i64, py| Int64(v)
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
             }
             NativeArray::UInt64(vec) => {
-                sort_with_error_capture!(vec, comparer, py, |v: u64, py| UInt64(v)
+                sort_vec_with!(vec, comparer, py, |v: u64, py| UInt64(v)
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
             }
             NativeArray::Float32(vec) => {
-                sort_with_error_capture!(vec, comparer, py, |v: f32, py| Float32(v)
+                sort_vec_with!(vec, comparer, py, |v: f32, py| Float32(v)
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
             }
             NativeArray::Float64(vec) => {
                 // Float64 is represented as a plain Python `float`
-                sort_with_error_capture!(vec, comparer, py, |v: f64, py| v
+                sort_vec_with!(vec, comparer, py, |v: f64, py| v
                     .into_pyobject(py)
                     .map(|o| o.into_any()));
                 Ok(())
             }
             NativeArray::Bool(vec) => {
-                let error: RefCell<Option<PyErr>> = RefCell::new(None);
-                vec.sort_by(|a, b| {
-                    if error.borrow().is_some() {
-                        return Ordering::Equal;
-                    }
-                    let result = (|| -> PyResult<Ordering> {
-                        let py_a = a.into_pyobject(py)?;
-                        let py_b = b.into_pyobject(py)?;
-                        let cmp_result = comparer.call1((py_a, py_b))?;
-                        let cmp_int: i32 = cmp_result.extract()?;
-                        Ok(cmp_int.cmp(&0))
-                    })();
-                    match result {
-                        Ok(ordering) => ordering,
-                        Err(e) => {
-                            *error.borrow_mut() = Some(e);
-                            Ordering::Equal
-                        }
-                    }
-                });
-                if let Some(e) = error.into_inner() {
-                    return Err(e);
-                }
+                sort_vec_with!(vec, comparer, py, |v: bool, py| v.into_bound_py_any(py));
                 Ok(())
             }
             NativeArray::PyObject(vec) => {
-                let error: RefCell<Option<PyErr>> = RefCell::new(None);
-                vec.sort_by(|a, b| {
-                    if error.borrow().is_some() {
-                        return Ordering::Equal;
-                    }
-                    let result = (|| -> PyResult<Ordering> {
-                        let cmp_result = comparer.call1((a.bind(py), b.bind(py)))?;
-                        let cmp_int: i32 = cmp_result.extract()?;
-                        Ok(cmp_int.cmp(&0))
-                    })();
-                    match result {
-                        Ok(ordering) => ordering,
-                        Err(e) => {
-                            *error.borrow_mut() = Some(e);
-                            Ordering::Equal
-                        }
-                    }
-                });
-                if let Some(e) = error.into_inner() {
-                    return Err(e);
-                }
+                let mut sorted: Vec<&Py<PyAny>> = vec.iter().collect();
+                sort_values_with(&mut sorted, comparer, |item| Ok(item.bind(py).clone()))?;
+                *vec = sorted.into_iter().map(|item| item.clone_ref(py)).collect();
                 Ok(())
             }
         }
@@ -917,90 +867,17 @@ impl NativeArray {
         projection: &Bound<'_, PyAny>,
         comparer: &Bound<'_, PyAny>,
     ) -> PyResult<NativeArray> {
-        // Helper function that computes ordering with projection, returning Result
-        fn get_result<'a, T: Clone + IntoPyObject<'a>>(
-            a: &T,
-            b: &T,
-            py: Python<'a>,
-            projection: &Bound<'_, PyAny>,
-            comparer: &Bound<'_, PyAny>,
-        ) -> PyResult<Ordering> {
-            let py_a: Py<PyAny> = a.clone().into_py_any(py)?;
-            let py_b: Py<PyAny> = b.clone().into_py_any(py)?;
-            let proj_a = projection.call1((py_a,))?;
-            let proj_b = projection.call1((py_b,))?;
-            // Call the Compare method on the IComparer object
-            let result = comparer.call_method1(intern!(py, "Compare"), (proj_a, proj_b))?;
-            Ok(result.extract::<i32>()?.cmp(&0))
-        }
-
-        // Macro to handle sorting with error capture for each type
-        macro_rules! sort_projection_with_error {
-            ($vec:expr, $wrapper:ident) => {{
-                let error: RefCell<Option<PyErr>> = RefCell::new(None);
-                let mut new_vec = $vec.clone();
-                new_vec.sort_by(|a, b| {
-                    if error.borrow().is_some() {
-                        return Ordering::Equal;
-                    }
-                    match get_result(a, b, py, projection, comparer) {
-                        Ok(ord) => ord,
-                        Err(e) => {
-                            *error.borrow_mut() = Some(e);
-                            Ordering::Equal
-                        }
-                    }
-                });
-                if let Some(e) = error.into_inner() {
-                    return Err(e);
-                }
-                NativeArray::$wrapper(new_vec)
-            }};
-        }
-
-        let result = match self {
-            NativeArray::Int8(vec) => sort_projection_with_error!(vec, Int8),
-            NativeArray::UInt8(vec) => sort_projection_with_error!(vec, UInt8),
-            NativeArray::Int16(vec) => sort_projection_with_error!(vec, Int16),
-            NativeArray::UInt16(vec) => sort_projection_with_error!(vec, UInt16),
-            NativeArray::Int32(vec) => sort_projection_with_error!(vec, Int32),
-            NativeArray::UInt32(vec) => sort_projection_with_error!(vec, UInt32),
-            NativeArray::Int64(vec) => sort_projection_with_error!(vec, Int64),
-            NativeArray::UInt64(vec) => sort_projection_with_error!(vec, UInt64),
-            NativeArray::Float32(vec) => sort_projection_with_error!(vec, Float32),
-            NativeArray::Float64(vec) => sort_projection_with_error!(vec, Float64),
-            NativeArray::Bool(vec) => sort_projection_with_error!(vec, Bool),
-            NativeArray::PyObject(vec) => {
-                let error: RefCell<Option<PyErr>> = RefCell::new(None);
-                let mut new_vec = vec.iter().map(|x| x.clone_ref(py)).collect::<Vec<_>>();
-                new_vec.sort_by(|a, b| {
-                    if error.borrow().is_some() {
-                        return Ordering::Equal;
-                    }
-                    let result = (|| -> PyResult<Ordering> {
-                        let py_a = a.bind(py);
-                        let py_b = b.bind(py);
-                        let proj_a = projection.call1((py_a,))?;
-                        let proj_b = projection.call1((py_b,))?;
-                        let cmp_result =
-                            comparer.call_method1(intern!(py, "Compare"), (proj_a, proj_b))?;
-                        Ok(cmp_result.extract::<i32>()?.cmp(&0))
-                    })();
-                    match result {
-                        Ok(ord) => ord,
-                        Err(e) => {
-                            *error.borrow_mut() = Some(e);
-                            Ordering::Equal
-                        }
-                    }
-                });
-                if let Some(e) = error.into_inner() {
-                    return Err(e);
-                }
-                NativeArray::PyObject(new_vec)
-            }
-        };
-        Ok(result)
+        let items = (0..self.len())
+            .map(|index| self.get(py, index).map(|item| item.into_bound(py)))
+            .collect::<PyResult<Vec<_>>>()?;
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        stable_sort_by(&mut order, |later, earlier| {
+            let key_later = projection.call1((&items[later],))?;
+            let key_earlier = projection.call1((&items[earlier],))?;
+            let result = comparer.call_method1(intern!(py, "Compare"), (key_later, key_earlier))?;
+            Ok(result.extract::<i32>()? < 0)
+        })?;
+        Ok(self.rearrange(py, &order))
     }
 
     pub fn project<'py>(
