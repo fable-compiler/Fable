@@ -1,5 +1,6 @@
 ---
 last_commit_released: 1b98e05f7319e14827edfa6a1c27db52e99ac766
+pre_release: beta
 include:
   - ../fable-library-beam/
   - ../fable-library-dart/
