@@ -34,6 +34,43 @@ type ParamArrayMutable([<System.ParamArray>] xs: int[]) =
         xs.[0] <- 7
         xs
 
+type ParamArrayBase([<System.ParamArray>] xs: int[]) =
+    member _.BaseItems = xs
+
+type ParamArrayBaseArray(xs: int[]) =
+    member _.Set(i, v) = xs.[i] <- v
+    member _.Items = xs
+
+type ParamArrayDerivedAppend([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayBase(Array.append ys ys)
+
+type ParamArrayDerivedArray([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayBaseArray(ys)
+
+type ParamArrayDerivedSet([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayBaseArray((ys.[0] <- 100; ys))
+    member _.Own = ys
+
+type ParamArrayDerivedSecondary(n: int, xs: int[]) =
+    inherit ParamArrayBaseArray(xs)
+    new([<System.ParamArray>] ys: int[]) = ParamArrayDerivedSecondary(ys.Length, Array.append ys [| 0 |])
+    member _.N = n
+
+type ParamArrayThis([<System.ParamArray>] ys: int[]) as this =
+    inherit ParamArrayBaseArray(Array.append ys [| 5 |])
+    let doubled = Array.append ys ys
+    do this.Set(0, doubled.Length)
+    member _.Doubled = doubled
+
+type ParamArrayThen =
+    val Items: int[]
+    val mutable Extra: int[]
+    new([<System.ParamArray>] ys: int[]) as this =
+        { Items = Array.append ys [| 1 |]; Extra = [||] }
+        then
+            ys.[0] <- 50
+            this.Extra <- Array.append ys [| 2 |]
+
 #if FABLE_COMPILER
 open Fable.Core
 
@@ -271,6 +308,29 @@ let ``test ParamArrayAttribute argument is an array in a constructor`` () =
     m.Items |> equal [| 5; 2; 3 |]
     Array.append m.Items [| 1 |] |> equal [| 5; 2; 3; 1 |]
     ParamArrayMutable("ab", 1, 2).Items |> equal [| 1; 2; 2 |]
+
+[<Fact>]
+let ``test ParamArrayAttribute argument is an array in a base constructor call`` () =
+    ParamArrayDerivedAppend(1, 2).BaseItems |> equal [| 1; 2; 1; 2 |]
+    let d = ParamArrayDerivedArray(1, 2)
+    d.Set(0, 9)
+    d.Items |> equal [| 9; 2 |]
+    Array.append (ParamArrayDerivedArray(1, 2)).Items [| 0 |] |> equal [| 1; 2; 0 |]
+    let s = ParamArrayDerivedSet(1, 2)
+    s.Items |> equal [| 100; 2 |]
+    s.Own |> equal [| 100; 2 |]
+
+[<Fact>]
+let ``test ParamArrayAttribute argument is an array in constructors with self reference`` () =
+    let s = ParamArrayDerivedSecondary(1, 2)
+    s.N |> equal 2
+    s.Items |> equal [| 1; 2; 0 |]
+    let t = ParamArrayThis(1, 2)
+    t.Items |> equal [| 4; 2; 5 |]
+    t.Doubled |> equal [| 1; 2; 1; 2 |]
+    let t2 = ParamArrayThen(1, 2)
+    t2.Items |> equal [| 1; 2; 1 |]
+    t2.Extra |> equal [| 50; 2; 2 |]
 
 [<Fact>]
 let ``test Mapping from values to functions works`` () =

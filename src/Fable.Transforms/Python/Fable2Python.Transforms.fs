@@ -110,7 +110,11 @@ let getMemberArgsAndBody (com: IPythonCompiler) ctx kind hasSpread (args: Fable.
         Annotation.transformFunctionWithAnnotations com ctx funcName args body
 
     let args = adjustArgsForSpread hasSpread args
-    let body = convertVarArgToArray com ctx fableArgs fableBody args body
+
+    let body =
+        match kind with
+        | ClassConstructor -> body
+        | _ -> convertVarArgToArray com ctx fableArgs [ fableBody ] args @ body
 
     args, body, returnType
 
@@ -4747,6 +4751,10 @@ let transformClassWithPrimaryConstructor
             Some baseExpr, consBody
         )
         |> Option.defaultValue (None, consBody)
+
+    let consBody =
+        let usedIn = cons.Body :: Option.toList classDecl.BaseCall
+        convertVarArgToArray com ctx cons.Args usedIn consArgs @ consBody
 
     [
         yield! stmts

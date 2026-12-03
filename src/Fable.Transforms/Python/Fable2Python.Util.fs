@@ -819,18 +819,17 @@ module Util =
         (com: IPythonCompiler)
         ctx
         (fableArgs: Fable.Ident list)
-        (fableBody: Fable.Expr)
+        (usedIn: Fable.Expr list)
         (args: Arguments)
-        (body: Statement list)
         : Statement list
         =
         match args.VarArg, List.tryLast fableArgs with
         | Some varArg, Some({ Type = Fable.Array(elemType, kind) } as fableArg) when
-            kind <> Fable.ResizeArray && isIdentUsed fableArg.Name fableBody
+            kind <> Fable.ResizeArray && List.exists (isIdentUsed fableArg.Name) usedIn
             ->
             let name = Expression.name varArg.Arg
-            Statement.assign ([ name ], arrayExpr com ctx name kind elemType) :: body
-        | _ -> body
+            [ Statement.assign ([ name ], arrayExpr com ctx name kind elemType) ]
+        | _ -> []
 
     /// Creates an array from a list of Fable expressions.
     /// Use this when you have multiple expressions that should become array elements.
