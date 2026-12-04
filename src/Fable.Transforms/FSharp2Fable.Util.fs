@@ -417,7 +417,11 @@ type FsEnt(maybeAbbrevEnt: FSharpEntity) =
             ?argTypes: Fable.Type array,
             ?genArgs,
             // ?searchHierarchy: bool,
-            ?requireDispatchSlot: bool
+            ?requireDispatchSlot: bool,
+            // Resolved return type, from an FCS slot signature
+            ?returnType: Fable.Type,
+            // MemberRefInfo.ReturnType: member generic parameters are named by position ('0, '1...)
+            ?overloadReturnType: Fable.Type
         )
         =
         let doNotRequireDispatchSlot = not (defaultArg requireDispatchSlot false)
@@ -445,12 +449,42 @@ type FsEnt(maybeAbbrevEnt: FSharpEntity) =
         match argTypes with
         | None -> Seq.tryHead candidates
         | Some argTypes ->
-            let hasParamTypes strict =
+            let withParamTypes strict =
                 candidates
-                |> Seq.tryFind (fun m -> Extensions.areParamTypesEqual strict genArgs argTypes m.CurriedParameterGroups)
+                |> Seq.filter (fun m -> Extensions.areParamTypesEqual strict genArgs argTypes m.CurriedParameterGroups)
+                |> Seq.toList
 
             // A loose comparison accepts a generic parameter as equal to any type
-            hasParamTypes true |> Option.orElseWith (fun () -> hasParamTypes false)
+            let matches =
+                match withParamTypes true with
+                | [] -> withParamTypes false
+                | matches -> matches
+
+            // With several matches, the return type picks the overload, else the first match is kept
+            match matches, overloadReturnType, returnType with
+            | [], _, _ -> None
+            | [ m ], _, _
+            | m :: _, None, None -> Some m
+            | m :: _, Some overloadReturnType, _ ->
+                // Compare in the same positional form as MemberRefInfo.ReturnType
+                matches
+                |> List.tryFind (fun m ->
+                    match Helpers.tryGetOverloadReturnType m with
+                    | Some t -> typeEquals true overloadReturnType t
+                    | None -> false
+                )
+                |> Option.orElse (Some m)
+            | m :: _, None, Some returnType ->
+                let hasReturnType strict =
+                    matches
+                    |> List.tryFind (fun m ->
+                        TypeHelpers.makeType genArgs m.ReturnParameter.Type
+                        |> typeEquals strict returnType
+                    )
+
+                hasReturnType true
+                |> Option.orElseWith (fun () -> hasReturnType false)
+                |> Option.orElse (Some m)
 
     interface Fable.Entity with
         member _.Ref = FsEnt.Ref ent
@@ -474,7 +508,8 @@ type FsEnt(maybeAbbrevEnt: FSharpEntity) =
             x.TryFindMember(
                 info.CompiledName,
                 isInstance = info.IsInstance,
-                ?argTypes = (Option.map List.toArray info.NonCurriedArgTypes)
+                ?argTypes = (Option.map List.toArray info.NonCurriedArgTypes),
+                ?overloadReturnType = info.ReturnType
             )
             |> Option.map (fun m -> FsMemberFunctionOrValue(m))
 
@@ -738,14 +773,46 @@ module Helpers =
             | "op_Explicit" ->
                 let returnType = TypeHelpers.makeType Map.empty memb.ReturnParameter.Type
                 OverloadSuffix.getHashWithReturnType entGenParams paramTypeGroups returnType
+            | _ when hasAttrib Atts.allowOverloadOnReturnType memb.Attributes ->
+                let membGenParams = memb.GenericParameters |> Seq.mapToList TypeHelpers.genParamName
+                let returnType = TypeHelpers.makeType Map.empty memb.ReturnParameter.Type
+                OverloadSuffix.getReturnTypeOverloadHash entGenParams membGenParams paramTypeGroups returnType
             | _ -> OverloadSuffix.getHash entGenParams paramTypeGroups
+
+    let tryGetOverloadReturnType (memb: FSharpMemberOrFunctionOrValue) =
+        if hasAttrib Atts.allowOverloadOnReturnType memb.Attributes then
+            let entGenParams =
+                match memb.DeclaringEntity with
+                | Some ent -> ent.GenericParameters |> Seq.map TypeHelpers.genParamName |> Set
+                | None -> Set.empty
+
+            // memb.GenericParameters has the generic parameters of the entity only when memb comes from an expression
+            let genArgs =
+                memb.GenericParameters
+                |> Seq.filter (fun p -> not (entGenParams.Contains(TypeHelpers.genParamName p)))
+                |> Seq.mapi (fun i p ->
+                    TypeHelpers.genParamName p, Fable.GenericParam("'" + string<int> i, p.IsMeasure, [])
+                )
+                |> Map
+
+            TypeHelpers.makeType genArgs memb.ReturnParameter.Type |> Some
+        else
+            None
 
     let private getMemberMangledName trimRootModule (memb: FSharpMemberOrFunctionOrValue) =
         if memb.IsExtensionMember then
-            let overloadSuffix =
+            let paramTypeGroups =
                 memb.CurriedParameterGroups
                 |> Seq.mapToList (Seq.mapToList (fun p -> TypeHelpers.makeType Map.empty p.Type))
-                |> OverloadSuffix.getExtensionHash
+
+            let overloadSuffix =
+                if hasAttrib Atts.allowOverloadOnReturnType memb.Attributes then
+                    let membGenParams = memb.GenericParameters |> Seq.mapToList TypeHelpers.genParamName
+
+                    TypeHelpers.makeType Map.empty memb.ReturnParameter.Type
+                    |> OverloadSuffix.getExtensionReturnTypeOverloadHash membGenParams paramTypeGroups
+                else
+                    OverloadSuffix.getExtensionHash paramTypeGroups
 
             let entName =
                 memb.ApparentEnclosingEntity
@@ -1967,6 +2034,7 @@ module TypeHelpers =
         (compiledName: string)
         (isInstance: bool)
         (argTypes: Fable.Type array option)
+        (returnType: Fable.Type option)
         =
         let entRef = FsEnt.Ref ent
 
@@ -1974,7 +2042,13 @@ module TypeHelpers =
         |> Option.bind (fun ent ->
             match ent with
             | :? FsEnt as entity ->
-                entity.TryFindMember(compiledName, isInstance, ?argTypes = argTypes, requireDispatchSlot = true)
+                entity.TryFindMember(
+                    compiledName,
+                    isInstance,
+                    ?argTypes = argTypes,
+                    requireDispatchSlot = true,
+                    ?returnType = returnType
+                )
             | _ -> None
         )
 
@@ -2901,6 +2975,7 @@ module Util =
                     CompiledName = memb.CompiledName
                     IsInstance = memb.IsInstanceMember
                     NonCurriedArgTypes = nonCurriedArgTypes
+                    ReturnType = tryGetOverloadReturnType memb
                     AttributeFullNames = attributeFullNames
                 }
             )
@@ -2941,6 +3016,7 @@ module Util =
                     CompiledName = memb.CompiledName
                     IsInstance = memb.IsInstanceMember
                     NonCurriedArgTypes = None
+                    ReturnType = None
                     AttributeFullNames = attributeFullNames
                 }
             )
@@ -3571,23 +3647,58 @@ module Util =
                         else
                             None
 
-                    let baseEntity =
-                        entity
-                        |> tryFindBaseEntity (fun ent ->
-                            tryFindAbstractMember com ent memb.CompiledName memb.IsInstanceMember paramTypes
-                            |> Option.isSome
+                    let returnTypeOverloadSlot =
+                        memb.ImplementedAbstractSignatures
+                        |> Seq.tryHead
+                        |> Option.bind (fun sign ->
+                            tryDefinition sign.DeclaringType
+                            |> Option.bind (fun (slotEntity, _) ->
+                                let slotParamTypes =
+                                    if sign.AbstractArguments.Count = 1 then
+                                        sign.AbstractArguments[0]
+                                        |> Seq.map (fun p -> makeType Map.empty p.Type)
+                                        |> Seq.toArray
+                                        |> Some
+                                    else
+                                        None
+
+                                let slotReturnType = makeType Map.empty sign.AbstractReturnType
+
+                                tryFindAbstractMember
+                                    com
+                                    slotEntity
+                                    sign.Name
+                                    memb.IsInstanceMember
+                                    slotParamTypes
+                                    (Some slotReturnType)
+                                |> Option.filter (fun slot ->
+                                    hasAttrib Atts.allowOverloadOnReturnType slot.Attributes
+                                    && typeEquals true slotReturnType (makeType Map.empty slot.ReturnParameter.Type)
+                                )
+                                |> Option.map (fun slot -> slotEntity, slot)
+                            )
                         )
-                        |> Option.defaultValue entity
 
-                    // Also find the member from the base entity so the overload hash is computed
-                    // with matching generic parameter names. When 'memb' is an override from a
-                    // subclass with different generic param names than the base entity, the hash
-                    // would be wrong if we use the override member with the base entity. (#3895)
-                    let baseMember =
-                        tryFindAbstractMember com baseEntity memb.CompiledName memb.IsInstanceMember paramTypes
-                        |> Option.defaultValue memb
+                    match returnTypeOverloadSlot with
+                    | Some slot -> slot
+                    | None ->
+                        let baseEntity =
+                            entity
+                            |> tryFindBaseEntity (fun ent ->
+                                tryFindAbstractMember com ent memb.CompiledName memb.IsInstanceMember paramTypes None
+                                |> Option.isSome
+                            )
+                            |> Option.defaultValue entity
 
-                    baseEntity, baseMember
+                        // Also find the member from the base entity so the overload hash is computed
+                        // with matching generic parameter names. When 'memb' is an override from a
+                        // subclass with different generic param names than the base entity, the hash
+                        // would be wrong if we use the override member with the base entity. (#3895)
+                        let baseMember =
+                            tryFindAbstractMember com baseEntity memb.CompiledName memb.IsInstanceMember paramTypes None
+                            |> Option.defaultValue memb
+
+                        baseEntity, baseMember
                 | _ -> entity, memb
 
             callAttachedMember com ctx r typ callInfo entity memb

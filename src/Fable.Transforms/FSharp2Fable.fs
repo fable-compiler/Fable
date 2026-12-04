@@ -366,11 +366,22 @@ type private SignatureInfo =
         memberRef: Fable.MemberRef
     |}
 
+let private sameNameMemberError (com: Compiler) entityKind (ent: FSharpEntity) memberName implementationKind =
+    let advice =
+        match com.Options.Language with
+        | Dart
+        | Rust -> "Rename one of the members."
+        | _ when ent.IsInterface -> "Add [<Mangle>] to the interface or rename one of the members."
+        | _ -> "Rename one of the members."
+
+    $"Member %s{memberName} of %s{entityKind} %s{ent.DisplayName} has the same name as another member of the %s{implementationKind}. %s{advice}"
+
 let private getImplementedSignatureInfo
     com
     ctx
     r
     nonMangledNameConflicts
+    nonMangledNameConflictsWithKind
     (implementingEntity: FSharpEntity option)
     (sign: FSharpAbstractSignature)
     isInstance
@@ -399,7 +410,9 @@ let private getImplementedSignatureInfo
             else
                 None
 
-        tryFindAbstractMember com ent sign.Name isInstance paramTypes
+        let returnType = makeType Map.empty sign.AbstractReturnType |> Some
+
+        tryFindAbstractMember com ent sign.Name isInstance paramTypes returnType
         |> Option.map (fun m -> ent, m)
     )
     |> Option.map (fun (ent, memb) ->
@@ -411,9 +424,29 @@ let private getImplementedSignatureInfo
             && (nonMangledNameConflicts implementingEntityName info.name
                 || implementingEntityFields.Contains(info.name))
         then
-            $"Member %s{info.name} is duplicated, use Mangle attribute to prevent conflicts with interfaces"
-            // TODO: Temporarily emitting a warning, because this errors in old libraries, like Fable.React.HookBindings
-            |> addWarning com ctx.InlinePath r
+            if
+                hasAttrib Atts.allowOverloadOnReturnType memb.Attributes
+                && (implementingEntityFields.Contains(info.name)
+                    || nonMangledNameConflictsWithKind implementingEntityName info.name isInstance)
+            then
+                let entityKind =
+                    if ent.IsInterface then
+                        "interface"
+                    else
+                        "abstract class"
+
+                let implementationKind =
+                    if Option.isSome implementingEntity then
+                        "type"
+                    else
+                        "object expression"
+
+                sameNameMemberError com entityKind ent info.name implementationKind
+                |> addError com ctx.InlinePath r
+            else
+                $"Member %s{info.name} is duplicated, use Mangle attribute to prevent conflicts with interfaces"
+                // TODO: Temporarily emitting a warning, because this errors in old libraries, like Fable.React.HookBindings
+                |> addWarning com ctx.InlinePath r
 
         {|
             name = info.name
@@ -508,7 +541,7 @@ let private transformObjExpr
             let r = makeRangeFrom over.Body
 
             let info =
-                getImplementedSignatureInfo com ctx r nonMangledNameConflicts None signature true
+                getImplementedSignatureInfo com ctx r nonMangledNameConflicts (fun _ _ _ -> true) None signature true
 
             let ctx =
                 addImplementedSignatureGenericArgs ctx over.GenericParameters signature.MethodGenericParameters
@@ -2439,8 +2472,9 @@ let private transformImplementedSignature
         getImplementedSignatureInfo
             com
             ctx
-            body.Range
+            (body.Range |> Option.orElse (makeRange memb.DeclarationLocation |> Some))
             com.NonMangledAttachedMemberConflicts
+            com.NonMangledAttachedMemberConflictsWithKind
             (Some implementingEntity)
             signature
             memb.IsInstanceMember
@@ -2448,6 +2482,7 @@ let private transformImplementedSignature
     com.AddAttachedMember(
         entFullName,
         isMangled = info.isMangled,
+        isInstance = memb.IsInstanceMember,
         memb =
             {
                 Name = info.name
@@ -2479,9 +2514,20 @@ let private transformExplicitlyAttachedMember
         | Rust -> getMemberDeclarationName com memb |> fst, true
         | _ -> FsMemberFunctionOrValue.CompiledName(memb), false
 
+    if
+        not isMangled
+        && not memb.IsPropertyGetterMethod
+        && not memb.IsPropertySetterMethod
+        && hasAttrib Atts.allowOverloadOnReturnType memb.Attributes
+        && com.NonMangledAttachedMemberConflictsWithKind entFullName name memb.IsInstanceMember
+    then
+        sameNameMemberError com "class" declaringEntity name "class"
+        |> addError com ctx.InlinePath (makeRange memb.DeclarationLocation |> Some)
+
     com.AddAttachedMember(
         entFullName,
         isMangled = false,
+        isInstance = memb.IsInstanceMember,
         memb =
             {
                 Name = name
@@ -3231,6 +3277,7 @@ let resolveInlineExpr (com: IFableCompiler) ctx info expr =
 type private AttachedMembers =
     {|
         NonMangledNames: HashSet<string>
+        NonMangledNamesWithKind: HashSet<struct (string * bool)>
         Members: ResizeArray<Fable.MemberDecl>
         Cons: Fable.MemberDecl option
         BaseCall: Fable.Expr option
@@ -3247,6 +3294,7 @@ type FableCompiler(com: Compiler) =
             let members =
                 {|
                     NonMangledNames = HashSet()
+                    NonMangledNamesWithKind = HashSet()
                     Members = ResizeArray()
                     Cons = None
                     BaseCall = None
@@ -3269,12 +3317,14 @@ type FableCompiler(com: Compiler) =
                 |}
         )
 
-    member this.AddAttachedMember(entityFullName, isMangled, memb: Fable.MemberDecl) =
+    member this.AddAttachedMember(entityFullName, isMangled, isInstance: bool, memb: Fable.MemberDecl) =
         this.ReplaceAttachedMembers(
             entityFullName,
             fun members ->
                 if not isMangled then
                     members.NonMangledNames.Add(memb.Name) |> ignore
+
+                    members.NonMangledNamesWithKind.Add(struct (memb.Name, isInstance)) |> ignore
 
                 members.Members.Add(memb)
                 members
@@ -3283,6 +3333,11 @@ type FableCompiler(com: Compiler) =
     member this.NonMangledAttachedMemberConflicts entityFullName memberName =
         this.TryGetAttachedMembers(entityFullName)
         |> Option.map (fun members -> members.NonMangledNames.Contains(memberName))
+        |> Option.defaultValue false
+
+    member this.NonMangledAttachedMemberConflictsWithKind entityFullName memberName (isInstance: bool) =
+        this.TryGetAttachedMembers(entityFullName)
+        |> Option.map (fun members -> members.NonMangledNamesWithKind.Contains(struct (memberName, isInstance)))
         |> Option.defaultValue false
 
     member this.TryReplace(ctx, r, t, info, thisArg, args) =

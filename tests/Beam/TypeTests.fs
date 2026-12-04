@@ -33,6 +33,175 @@ type ConstrainedDelegateOverloads =
 let inline applyDelegateOverload< ^T, ^F when ^T: (static member Apply: ^F * int -> int)> (f: ^F) (x: int) =
     (^T: (static member Apply: ^F * int -> int) (f, x))
 
+type ReturnTypeInject =
+    [<AllowOverloadOnReturnType>] static member Pure(value: 'T) : 'T list = [ value ]
+    [<AllowOverloadOnReturnType>] static member Pure(value: 'T) : 'T option = Some value
+
+type ReturnTypeConverter(factor: int) =
+    [<AllowOverloadOnReturnType>] member _.Get(x: int) : int = x * factor
+    [<AllowOverloadOnReturnType>] member _.Get(x: int) : string = string (x * factor) + "s"
+    [<AllowOverloadOnReturnType>] member _.NoArg() : int = factor
+    [<AllowOverloadOnReturnType>] member _.NoArg() : string = "f" + string factor
+
+type ReturnTypeBox<'T>(value: 'T) =
+    [<AllowOverloadOnReturnType>] member _.Unwrap(other: 'T) : 'T list = [ value; other ]
+    [<AllowOverloadOnReturnType>] member _.Unwrap(_other: 'T) : 'T option = Some value
+
+type ReturnTypeMixed() =
+    [<AllowOverloadOnReturnType>] member _.N(i: int) : string = "n" + string i
+    [<AllowOverloadOnReturnType>] member _.N(i: int) : int = i + 10
+    member _.N(i: int, s: string) : string = s + "n" + string i
+
+type ReturnTypeGen =
+    [<AllowOverloadOnReturnType>] static member Wrap(x: 'T) : 'T list = [ x ]
+    [<AllowOverloadOnReturnType>] static member Wrap(_x: 'T) : 'U list = []
+
+type ReturnTypeGenBox<'A>(a: 'A) =
+    [<AllowOverloadOnReturnType>] member _.Pair(x: 'T) : ('A * 'T) list = [ (a, x) ]
+    [<AllowOverloadOnReturnType>] member _.Pair(_x: 'T) : ('A * 'U) list = []
+
+[<AutoOpen>]
+module ReturnTypeExtensions =
+    type System.String with
+        [<AllowOverloadOnReturnType>] member this.Append(a: int) : int = this.Length + a
+        [<AllowOverloadOnReturnType>] member this.Append(a: int) : string = this + string a
+
+type ReturnTypeScale =
+    [<AllowOverloadOnReturnType>] static member private Apply(x: int) : int = x * 100
+    [<AllowOverloadOnReturnType>] static member Apply(x: int) : string = "p" + string (ReturnTypeScale.Apply(x): int)
+
+type ReturnTypeSwappedGenerics =
+    [<AllowOverloadOnReturnType>] static member private Pick<'A, 'B>(x: obj, _y: obj) : 'A = unbox<'A> x
+    [<AllowOverloadOnReturnType>] static member Pick<'B, 'A>(_x: obj, y: obj) : 'A = unbox<'A> y
+    static member First() : int = ReturnTypeSwappedGenerics.Pick<int, string>(box 1, box "s")
+
+type ReturnTypeDelegates =
+    [<AllowOverloadOnReturnType>] static member Make(x: int) : System.Func<int, int> = System.Func<int, int>(fun y -> x * y)
+    [<AllowOverloadOnReturnType>] static member Make(x: int) : System.Func<int, string> = System.Func<int, string>(fun y -> string (x - y))
+
+[<Fable.Core.Mangle>]
+type IReturnTypeReader =
+    [<AllowOverloadOnReturnType>] abstract Read: key: string -> int
+    [<AllowOverloadOnReturnType>] abstract Read: key: string -> string
+
+type ReturnTypeReader() =
+    interface IReturnTypeReader with
+        member _.Read(key: string) : int = key.Length
+        member _.Read(key: string) : string = key + key
+
+[<Fable.Core.Mangle>]
+type IReturnTypeUnitReader =
+    [<AllowOverloadOnReturnType>] abstract Get: unit -> int
+    [<AllowOverloadOnReturnType>] abstract Get: unit -> string
+
+type ReturnTypeUnitReader() =
+    interface IReturnTypeUnitReader with
+        member _.Get() : int = 1
+        member _.Get() : string = "one"
+
+[<Fable.Core.Mangle>]
+type IReturnTypeMixed =
+    [<AllowOverloadOnReturnType>] abstract M: int -> string
+    [<AllowOverloadOnReturnType>] abstract M: int -> int
+    abstract M: int * string -> string
+
+type ReturnTypeMixedImpl() =
+    interface IReturnTypeMixed with
+        member _.M(i: int) : string = "str" + string i
+        member _.M(i: int) : int = i + 1
+        member _.M(i: int, s: string) : string = s + string i
+
+// Calls to abstract class members do not compile on Beam
+#if !FABLE_COMPILER_BEAM
+[<AbstractClass>]
+type ReturnTypeParser() =
+    [<AllowOverloadOnReturnType>] abstract Parse: s: string -> int
+    [<AllowOverloadOnReturnType>] abstract Parse: text: string -> bool
+
+type ReturnTypeDerivedParser() =
+    inherit ReturnTypeParser()
+    [<AllowOverloadOnReturnType>] override _.Parse(s: string) : int = s.Length
+    [<AllowOverloadOnReturnType>] override _.Parse(text: string) : bool = text = "true"
+
+[<AbstractClass>]
+type ReturnTypeGenericSource<'T>() =
+    [<AllowOverloadOnReturnType>] abstract Get: i: int -> 'T list
+    [<AllowOverloadOnReturnType>] abstract Get: i: int -> 'T option
+
+type ReturnTypeStringSource() =
+    inherit ReturnTypeGenericSource<string>()
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : string list = [ string i ]
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : string option = Some(string i)
+
+[<AbstractClass>]
+type ReturnTypeShape() =
+    [<AllowOverloadOnReturnType>] abstract Area: unit -> int
+    [<AllowOverloadOnReturnType>] abstract Area: unit -> string
+
+type ReturnTypeSquare(side: int) =
+    inherit ReturnTypeShape()
+    [<AllowOverloadOnReturnType>] override _.Area() : int = side * side
+    [<AllowOverloadOnReturnType>] override _.Area() : string = "sq" + string side
+
+[<AbstractClass>]
+type ReturnTypeGenMaker() =
+    [<AllowOverloadOnReturnType>] abstract Make: x: 'T -> 'T list
+    [<AllowOverloadOnReturnType>] abstract Make: x: 'T -> 'U list
+
+type ReturnTypeListMaker() =
+    inherit ReturnTypeGenMaker()
+    [<AllowOverloadOnReturnType>] override _.Make(x: 'X) : 'X list = [ x; x ]
+    [<AllowOverloadOnReturnType>] override _.Make(_x: 'X) : 'Y list = []
+
+type ReturnTypeGenericBase<'T>(value: 'T) =
+    [<AllowOverloadOnReturnType>] abstract Get: int -> 'T
+    [<AllowOverloadOnReturnType>] default _.Get(_i: int) : 'T = value
+    [<AllowOverloadOnReturnType>] abstract Get: int -> 'T list
+    [<AllowOverloadOnReturnType>] default _.Get(_i: int) : 'T list = [ value ]
+
+type ReturnTypeIntMiddle() =
+    inherit ReturnTypeGenericBase<int>(7)
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : int = i + 1
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : int list = [ i; i ]
+
+type ReturnTypeIntLeaf() =
+    inherit ReturnTypeIntMiddle()
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : int list = (base.Get(i): int list) @ [ 99 ]
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : int = (base.Get(i): int) * 100
+
+[<AbstractClass>]
+type ReturnTypeSlotBase() =
+    [<AllowOverloadOnReturnType>] abstract Get: int -> int
+    [<AllowOverloadOnReturnType>] default _.Get(i: int) : int = i
+
+type ReturnTypeSlotMiddle() =
+    inherit ReturnTypeSlotBase()
+    [<AllowOverloadOnReturnType>] abstract Get: int -> string
+    [<AllowOverloadOnReturnType>] default _.Get(i: int) : string = "a1-" + string i
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : int = i * 10
+
+type ReturnTypeSlotLeaf() =
+    inherit ReturnTypeSlotMiddle()
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : int = (base.Get(i): int) + 1
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : string = (base.Get(i): string) + "!"
+
+[<AbstractClass>]
+type ReturnTypeGenSlotBase<'T>(v: 'T) =
+    [<AllowOverloadOnReturnType>] abstract Get: int -> 'T
+    [<AllowOverloadOnReturnType>] default _.Get(_i: int) : 'T = v
+
+type ReturnTypeGenSlotMiddle<'T>(v: 'T) =
+    inherit ReturnTypeGenSlotBase<string>("gb")
+    [<AllowOverloadOnReturnType>] abstract Get: int -> 'T
+    [<AllowOverloadOnReturnType>] default _.Get(_i: int) : 'T = v
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : string = (base.Get(i): string) + "-gm"
+
+type ReturnTypeGenSlotLeaf() =
+    inherit ReturnTypeGenSlotMiddle<int>(42)
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : int = (base.Get(i): int) + 1
+    [<AllowOverloadOnReturnType>] override _.Get(i: int) : string = (base.Get(i): string) + "!"
+#endif
+
 type Type6Test(x: int) =
     let mutable i = x
     member _.Value2 = i + i
@@ -197,6 +366,149 @@ let ``test overloads distinguished by nested delegate work`` () =
 let ``test overloads distinguished by constrained delegate generics work`` () =
     ConstrainedDelegateOverloads.N(System.Func<string, int>(fun _ -> 1)) |> equal "one"
     ConstrainedDelegateOverloads.N(System.Func<int, string, int>(fun x _ -> x)) |> equal "two"
+
+[<Fact>]
+let ``test static members can be overloaded on return type`` () =
+    (ReturnTypeInject.Pure "ready": string list) |> equal [ "ready" ]
+    (ReturnTypeInject.Pure "ready": string option) |> equal (Some "ready")
+
+[<Fact>]
+let ``test instance members can be overloaded on return type`` () =
+    let converter = ReturnTypeConverter(3)
+    (converter.Get 2: int) |> equal 6
+    (converter.Get 2: string) |> equal "6s"
+
+[<Fact>]
+let ``test members without arguments can be overloaded on return type`` () =
+    let converter = ReturnTypeConverter(3)
+    (converter.NoArg(): int) |> equal 3
+    (converter.NoArg(): string) |> equal "f3"
+
+[<Fact>]
+let ``test members of generic types can be overloaded on return type`` () =
+    let box = ReturnTypeBox(5)
+    (box.Unwrap 6: int list) |> equal [ 5; 6 ]
+    (box.Unwrap 6: int option) |> equal (Some 5)
+
+[<Fact>]
+let ``test extension members can be overloaded on return type`` () =
+    ("ab".Append 2: int) |> equal 4
+    ("ab".Append 2: string) |> equal "ab2"
+
+[<Fact>]
+let ``test return type overloads do not collide with overloads having one more parameter`` () =
+    let mixed = ReturnTypeMixed()
+    (mixed.N 1: string) |> equal "n1"
+    (mixed.N 1: int) |> equal 11
+    mixed.N(1, "a") |> equal "an1"
+
+[<Fact>]
+let ``test return types using different method generic parameters can be overloaded`` () =
+    (ReturnTypeGen.Wrap<int> 1: int list) |> equal [ 1 ]
+    (ReturnTypeGen.Wrap 1: string list) |> equal []
+    let box = ReturnTypeGenBox("a")
+    (box.Pair<int> 1: (string * int) list) |> equal [ ("a", 1) ]
+    (box.Pair 1: (string * bool) list) |> equal []
+
+[<Fact>]
+let ``test a private return type overload does not hide a public one with the same parameters`` () =
+    (ReturnTypeScale.Apply 3: string) |> equal "p300"
+
+[<Fact>]
+let ``test return type overloads with generic parameters in a different order are different members`` () =
+    (ReturnTypeSwappedGenerics.Pick<int, string>(box 1, box "s"): string) |> equal "s"
+    ReturnTypeSwappedGenerics.First() |> equal 1
+
+[<Fact>]
+let ``test delegate return types with different signatures can be overloaded`` () =
+    let toInt: System.Func<int, int> = ReturnTypeDelegates.Make 3
+    let toString: System.Func<int, string> = ReturnTypeDelegates.Make 3
+    toInt.Invoke 4 |> equal 12
+    toString.Invoke 4 |> equal "-1"
+
+[<Fact>]
+let ``test mangled interface members can be overloaded on return type`` () =
+    let reader = ReturnTypeReader() :> IReturnTypeReader
+    (reader.Read "abc": int) |> equal 3
+    (reader.Read "abc": string) |> equal "abcabc"
+
+[<Fact>]
+let ``test interface members with a unit argument can be overloaded on return type`` () =
+    let reader = ReturnTypeUnitReader() :> IReturnTypeUnitReader
+    (reader.Get(): int) |> equal 1
+    (reader.Get(): string) |> equal "one"
+
+    let reader =
+        { new IReturnTypeUnitReader with
+            member _.Get() : int = 2
+            member _.Get() : string = "two"
+        }
+
+    (reader.Get(): int) |> equal 2
+    (reader.Get(): string) |> equal "two"
+
+[<Fact>]
+let ``test interface return type overloads do not collide with overloads having one more parameter`` () =
+    let mixed = ReturnTypeMixedImpl() :> IReturnTypeMixed
+    (mixed.M 1: string) |> equal "str1"
+    (mixed.M 1: int) |> equal 2
+    mixed.M(1, "a") |> equal "a1"
+
+// Calls to abstract class members do not compile on Beam
+#if !FABLE_COMPILER_BEAM
+[<Fact>]
+let ``test abstract members can be overloaded on return type`` () =
+    let parser: ReturnTypeParser = ReturnTypeDerivedParser()
+    (parser.Parse "true": int) |> equal 4
+    (parser.Parse "true": bool) |> equal true
+
+[<Fact>]
+let ``test object expressions can implement members overloaded on return type`` () =
+    let parser =
+        { new ReturnTypeParser() with
+            [<AllowOverloadOnReturnType>] member _.Parse(s: string) : int = 7
+            [<AllowOverloadOnReturnType>] member _.Parse(text: string) : bool = false
+        }
+
+    (parser.Parse "true": int) |> equal 7
+    (parser.Parse "true": bool) |> equal false
+
+[<Fact>]
+let ``test abstract members of generic types can be overloaded on return type`` () =
+    let source = ReturnTypeStringSource()
+    (source.Get 1: string list) |> equal [ "1" ]
+    ((source :> ReturnTypeGenericSource<string>).Get 1: string option) |> equal (Some "1")
+
+[<Fact>]
+let ``test abstract members with a unit argument can be overloaded on return type`` () =
+    let shape = ReturnTypeSquare(3) :> ReturnTypeShape
+    (shape.Area(): int) |> equal 9
+    (shape.Area(): string) |> equal "sq3"
+
+[<Fact>]
+let ``test abstract return types using different method generic parameters can be overloaded`` () =
+    let maker: ReturnTypeGenMaker = ReturnTypeListMaker()
+    (maker.Make<string> "s": string list) |> equal [ "s"; "s" ]
+    (maker.Make "s": bool list) |> equal []
+
+[<Fact>]
+let ``test base calls pick the overload by return type through an instantiated generic base`` () =
+    let leaf = ReturnTypeIntLeaf()
+    (leaf.Get 5: int list) |> equal [ 5; 5; 99 ]
+    (leaf.Get 5: int) |> equal 600
+
+[<Fact>]
+let ``test base calls pick the overload by return type when an intermediate class adds one`` () =
+    let leaf = ReturnTypeSlotLeaf()
+    (leaf.Get 3: string) |> equal "a1-3!"
+    ((leaf :> ReturnTypeSlotBase).Get 3: int) |> equal 31
+
+[<Fact>]
+let ``test base calls pick the slot of the called member when generic parameter names coincide`` () =
+    let leaf = ReturnTypeGenSlotLeaf()
+    ((leaf :> ReturnTypeGenSlotBase<string>).Get 1: string) |> equal "gb-gm!"
+    ((leaf :> ReturnTypeGenSlotMiddle<int>).Get 1: int) |> equal 43
+#endif
 
 [<Fact>]
 let ``test class method overload with one arg works`` () =

@@ -35,6 +35,10 @@ module Atts =
     let compiledName = "Microsoft.FSharp.Core.CompiledNameAttribute" // typeof<CompiledNameAttribute>.FullName
 
     [<Literal>]
+    let allowOverloadOnReturnType =
+        "Microsoft.FSharp.Core.AllowOverloadOnReturnTypeAttribute"
+
+    [<Literal>]
     let compiledValue = "Fable.Core.CompiledValueAttribute" // typeof<CompiledValueAttribute>.FullName
 
     [<Literal>]

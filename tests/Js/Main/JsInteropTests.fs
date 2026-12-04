@@ -202,6 +202,49 @@ type JsArray =
     abstract push: item: obj -> unit
     abstract length: int
 
+[<Global("JSON")>]
+type JsonReturnOverloads =
+    [<AllowOverloadOnReturnType>]
+    static member parse(text: string) : int = jsNative
+    [<AllowOverloadOnReturnType>]
+    static member parse(text: string) : string[] = jsNative
+
+[<Global("Date")>]
+type DateReturnOverloads(milliseconds: float) =
+    [<AllowOverloadOnReturnType>]
+    member _.getTime() : int = jsNative
+    [<AllowOverloadOnReturnType>]
+    member _.getTime() : float = jsNative
+
+type ArgsReturnOverloads =
+    [<AllowOverloadOnReturnType>]
+    abstract spreadFirst: [<ParamArray>] args: obj[] -> int
+    [<AllowOverloadOnReturnType>]
+    abstract spreadFirst: args: obj[] -> float
+    [<AllowOverloadOnReturnType>]
+    abstract spreadLast: args: obj[] -> int
+    [<AllowOverloadOnReturnType>]
+    abstract spreadLast: [<ParamArray>] args: obj[] -> float
+    [<AllowOverloadOnReturnType; ParamObject>]
+    abstract objectFirst: ?a: int * ?b: int -> int
+    [<AllowOverloadOnReturnType>]
+    abstract objectFirst: ?a: int * ?b: int -> float
+    [<AllowOverloadOnReturnType>]
+    abstract objectLast: ?a: int * ?b: int -> int
+    [<AllowOverloadOnReturnType; ParamObject>]
+    abstract objectLast: ?a: int * ?b: int -> float
+
+let countArguments () : obj =
+    emitJsExpr () "function () { return arguments.length; }"
+
+let argsReturnOverloads: ArgsReturnOverloads =
+    !!createObj [
+        "spreadFirst" ==> countArguments ()
+        "spreadLast" ==> countArguments ()
+        "objectFirst" ==> countArguments ()
+        "objectLast" ==> countArguments ()
+    ]
+
 [<StringEnum>]
 type MyStrings =
     | Vertical
@@ -1088,6 +1131,40 @@ let tests =
     testCase "Emit works with ParamArray" <| fun () ->
         let style = createEmpty<TextStyle>
         style.Sum(1.5, 2, 3, 4) |> equal 10.5
+
+    testCase "Members of Global classes can be overloaded on return type" <| fun () ->
+        let number: int = JsonReturnOverloads.parse "42"
+        let strings: string[] = JsonReturnOverloads.parse "[\"a\",\"b\"]"
+        number |> equal 42
+        strings |> equal [| "a"; "b" |]
+        let date = DateReturnOverloads(5.)
+        let asInt: int = date.getTime ()
+        let asFloat: float = date.getTime ()
+        asInt |> equal 5
+        asFloat |> equal 5.
+
+    testCase "ParamArray is read from the overload selected by return type" <| fun () ->
+        let o = argsReturnOverloads
+        let args: obj[] = [| 1; 2; 3 |]
+        let spread: int = o.spreadFirst args
+        let array: float = o.spreadFirst args
+        spread |> equal 3
+        array |> equal 1.
+        let array: int = o.spreadLast args
+        let spread: float = o.spreadLast args
+        array |> equal 1
+        spread |> equal 3.
+
+    testCase "ParamObject is read from the overload selected by return type" <| fun () ->
+        let o = argsReturnOverloads
+        let asObject: int = o.objectFirst (a = 1, b = 2)
+        let positional: float = o.objectFirst (a = 1, b = 2)
+        asObject |> equal 1
+        positional |> equal 2.
+        let positional: int = o.objectLast (a = 1, b = 2)
+        let asObject: float = o.objectLast (a = 1, b = 2)
+        positional |> equal 2
+        asObject |> equal 1.
 
     testCase "nameof works" <| fun () ->
         let record = { String = ""; Int = 0; InnerRecord = { Float = 5.0; Foo = { Bar = "z" } } }

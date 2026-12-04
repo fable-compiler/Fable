@@ -51,6 +51,8 @@ type MemberRefInfo =
         IsInstance: bool
         CompiledName: string
         NonCurriedArgTypes: Type list option
+        /// Only for members with `AllowOverloadOnReturnType`. Generic parameters of the member are named by position ('0, '1...).
+        ReturnType: Type option
         // We only store the attributes fullname otherwise deserialization of precompiled files fails
         // System.Text.Json is not able to deserialize the standard Attribute type because it is an interface
         // More about it here: https://github.com/fable-compiler/Fable/pull/3817
