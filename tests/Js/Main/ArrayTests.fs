@@ -489,6 +489,15 @@ let tests =
         Array.insertAt 1 5 (initGeneric 2 0) |> equal [| 0; 5; 0 |]
         Array.append (initGeneric 2 0.5) [| 1.5 |] |> equal [| 0.5; 0.5; 1.5 |]
 
+    testCase "Array.zeroCreate and Array.create raise ArgumentException on negative count" <| fun () ->
+        let count () = -1
+        raisedExceptionType (fun () -> Array.zeroCreate<string> (count ())) |> equal "ArgumentException"
+        raisedExceptionType (fun () -> Array.zeroCreate<int> (count ())) |> equal "ArgumentException"
+        raisedExceptionType (fun () -> Array.zeroCreate<int> -1) |> equal "ArgumentException"
+        raisedExceptionType (fun () -> Array.create (count ()) "a") |> equal "ArgumentException"
+        raisedExceptionType (fun () -> Array.create (count ()) 1) |> equal "ArgumentException"
+        throwsError "The input must be non-negative.\ncount = -1 (Parameter 'count')" (fun () -> Array.zeroCreate<int> (count ()))
+
     testCase "Mapping from values to functions works" <| fun () ->
         let a = [| "a"; "b"; "c" |]
         let b = [| 1; 2; 3 |]
@@ -552,6 +561,27 @@ let tests =
         a.[3..3] <- [|999|]
         a |> equal [|999; 2; 3; 999; 5; 6|]
 
+    testCase "Array slice assignment copies like System.Array.Copy" <| fun () ->
+        let xs = [| 1; 2; 3; 4 |]
+        xs.[1..3] <- xs
+        xs |> equal [| 1; 1; 2; 3 |]
+        let ys = [| "a"; "b"; "c"; "d" |]
+        ys.[1..3] <- ys
+        ys |> equal [| "a"; "a"; "b"; "c" |]
+        let zs = [| 1; 2; 3; 4 |]
+        zs.[2..] <- zs
+        zs |> equal [| 1; 2; 1; 2 |]
+        zs.[.. -1] <- [| 9; 8 |]
+        zs.[3..1] <- [| 9; 8 |]
+        zs.[4..] <- [| 9; 8 |]
+        zs |> equal [| 1; 2; 1; 2 |]
+        zs.[..0] <- [| 9; 8 |]
+        zs |> equal [| 9; 2; 1; 2 |]
+        raisedExceptionType (fun () -> zs.[1..3] <- [| 7 |]) |> equal "ArgumentException"
+        raisedExceptionType (fun () -> zs.[2..5] <- [| 7; 7; 7; 7 |]) |> equal "ArgumentException"
+        raisedExceptionType (fun () -> zs.[-1..1] <- [| 7; 7; 7 |]) |> equal "ArgumentOutOfRangeException"
+        zs |> equal [| 9; 2; 1; 2 |]
+
     testCase "Array slices clamp the bounds like .NET" <| fun () -> // See #5164
         let xs = [| 1; 2; 3 |]
         xs.[-1..1] |> equal [| 1; 2 |]
@@ -607,6 +637,26 @@ let tests =
         // Check empty array
         let b = [| |]
         throwsAnyError (fun () -> b.[0])
+
+    testCase "Array out of bounds access raises IndexOutOfRangeException" <| fun () ->
+        let xs = [| 1; 2; 3 |]
+        let ys = [| "a"; "b"; "c" |]
+        raisedExceptionType (fun () -> xs.[3]) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> xs.[-1]) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> ys.[3]) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> Array.get xs 3) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> Array.get ys -1) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> Array.item 3 xs) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> Array.item -1 ys) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> xs.[3] <- 0) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> xs.[-1] <- 0) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> ys.[3] <- "z") |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> Array.set xs 3 0) |> equal "IndexOutOfRangeException"
+        raisedExceptionType (fun () -> Array.set ys -1 "z") |> equal "IndexOutOfRangeException"
+        throwsError "Index was outside the bounds of the array." (fun () -> xs.[3])
+        throwsError "Index was outside the bounds of the array." (fun () -> xs.[3] <- 0)
+        xs |> equal [| 1; 2; 3 |]
+        ys |> equal [| "a"; "b"; "c" |]
 
     testCase "Array indexer evaluates the array once" <| fun () ->
         let mutable calls = 0
@@ -2021,6 +2071,19 @@ let tests =
         throwsAnyError (fun () -> Array.removeManyAt -1 2 [|1|] |> ignore)
         throwsAnyError (fun () -> Array.removeManyAt 2 2 [|1|] |> ignore)
 
+    testCase "Array.removeManyAt works with a negative count like FSharp.Core" <| fun () ->
+        Array.removeManyAt 1 -1 [|1; 2; 3|] |> equal [|1; 1; 2; 3|]
+        Array.removeManyAt 3 -1 [|1; 2; 3|] |> equal [|1; 2; 3; 3|]
+        Array.removeManyAt 2 -2 [|1; 2; 3|] |> equal [|1; 2; 1; 2; 3|]
+        Array.removeManyAt 1 -1 [|"a"; "b"; "c"|] |> equal [|"a"; "a"; "b"; "c"|]
+        raisedExceptionType (fun () -> Array.removeManyAt 0 -1 [|1; 2; 3|]) |> equal "ArgumentOutOfRangeException"
+        raisedExceptionType (fun () -> Array.removeManyAt 1 -5 [|1; 2; 3|]) |> equal "ArgumentOutOfRangeException"
+        raisedExceptionType (fun () -> Array.removeManyAt 4 -1 [|1; 2; 3|]) |> equal "ArgumentException"
+        raisedExceptionType (fun () -> Array.removeManyAt 4 0 [|1; 2; 3|]) |> equal "ArgumentException"
+        raisedExceptionType (fun () -> Array.removeManyAt 2 2 [|1; 2; 3|]) |> equal "ArgumentException"
+        Array.removeManyAt 3 0 [|1; 2; 3|] |> equal [|1; 2; 3|]
+        Array.removeManyAt 0 3 [|1; 2; 3|] |> equal [||]
+
     testCase "Array.randomShuffle works" <| fun () ->
         let xs = [|1; 2; 3; 4; 5|]
         let shuffled = Array.randomShuffle xs
@@ -2209,6 +2272,11 @@ let tests =
         System.Array.Resize(&xs, 0)
         xs |> equal [||]
 
+    testCase "System.Array.Resize raises ArgumentOutOfRangeException for a negative size" <| fun () ->
+        let mutable xs = [|1; 2; 3|]
+        raisedExceptionType (fun () -> System.Array.Resize(&xs, -1)) |> equal "ArgumentOutOfRangeException"
+        xs |> equal [|1; 2; 3|]
+
     testCase "Array IReadOnlyCollection.Count works" <| fun _ ->
         let xs = [| ("A", 1); ("B", 2); ("C", 3) |]
         let coll = xs :> IReadOnlyCollection<_>
@@ -2343,6 +2411,51 @@ let tests =
         raisedExceptionType (fun () -> Array.randomChoiceBy (fun () -> 1.0) [|1; 2|]) |> equal "ArgumentOutOfRangeException"
         raisedExceptionType (fun () -> Array.randomChoicesBy (fun () -> 1.0) 2 [|1; 2|]) |> equal "ArgumentOutOfRangeException"
         raisedExceptionType (fun () -> Array.randomSampleBy (fun () -> -0.1) 1 [|1; 2|]) |> equal "ArgumentOutOfRangeException"
+
+    testCase "hash, equality and comparison work with a null array" <| fun () ->
+        let mutable xs: int[] = null
+        let mutable ys: string[] = null
+        hash xs |> equal 0
+        hash ys |> equal 0
+        hash (xs, 1) |> equal (hash (xs, 1))
+        xs = [| 1 |] |> equal false
+        [| 1 |] = xs |> equal false
+        xs = null |> equal true
+        compare xs [| 1 |] |> equal -1
+        compare [| 1 |] xs |> equal 1
+        compare xs [||] |> equal -1
+        compare ys ys |> equal 0
+
+    testCase "Array functions raise ArgumentNullException for a null array" <| fun () ->
+        let mutable xs: int[] = null
+        let mutable ys: string[] = null
+        let zs = [| 1; 2; 3 |]
+        raisedExceptionType (fun () -> Array.fill xs 0 1 5) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.fill ys -1 0 "a") |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.blit xs 0 zs 0 1) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.blit zs 0 xs 0 1) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.blit xs -1 zs 0 1) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> System.Array.Copy(xs, 0, zs, 0, 1)) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> System.Array.Copy(zs, 0, xs, 0, 1)) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> System.Array.Copy(xs, zs, 1)) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.sortInPlace xs) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.sortInPlace ys) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.sortInPlaceBy id xs) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> xs.[0..1] <- [| 1; 2 |]) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> zs.[0..1] <- xs) |> equal "ArgumentNullException"
+        zs.[2..1] <- xs
+        raisedExceptionType (fun () -> Array.removeAt 0 xs) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.removeManyAt 0 1 xs) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.insertAt 0 1 xs) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.insertManyAt 0 [ 1 ] xs) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.updateAt 0 1 xs) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> Array.sub xs 0 1) |> equal "ArgumentNullException"
+        throwsError "Value cannot be null. (Parameter 'target')" (fun () -> Array.fill xs 0 1 5)
+        throwsError "Value cannot be null. (Parameter 'sourceArray')" (fun () -> Array.blit xs 0 zs 0 1)
+        throwsError "Value cannot be null. (Parameter 'destinationArray')" (fun () -> Array.blit zs 0 xs 0 1)
+        throwsError "Value cannot be null. (Parameter 'array')" (fun () -> Array.sortInPlace xs)
+        throwsError "Value cannot be null. (Parameter 'source')" (fun () -> Array.removeAt 0 xs)
+        zs |> equal [| 1; 2; 3 |]
 
     testCase "Array.sub raises FSharp.Core's exception types for out of range arguments" <| fun () ->
         let xs = [|1; 2; 3|]

@@ -484,6 +484,9 @@ export function dateHash(x: Date): number {
 }
 
 export function arrayHash<T>(x: ArrayLike<T>): number {
+  if (x == null) {
+    return 0;
+  }
   let h = 0;
   for (let i = 0; i < x.length; i++) {
     h = combineHashCode(h, structuralHash(x[i]));
