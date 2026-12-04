@@ -179,7 +179,7 @@ pub mod NativeArray_ {
 
     fn binary_search_by<T: Clone, F>(a: Array<T>, index: i32, count: i32, mut compare: F) -> i32
     where
-        F: FnMut(&T) -> std::cmp::Ordering,
+        F: FnMut(&T) -> core::cmp::Ordering,
     {
         let len = a.len() as i32;
         if index < 0 || index > len || count < 0 || count > len - index {
@@ -192,9 +192,9 @@ pub mod NativeArray_ {
         while low <= high {
             let mid = low + (high - low) / 2;
             match compare(&a[mid]) {
-                std::cmp::Ordering::Less => low = mid + 1,
-                std::cmp::Ordering::Greater => high = mid - 1,
-                std::cmp::Ordering::Equal => return mid,
+                core::cmp::Ordering::Less => low = mid + 1,
+                core::cmp::Ordering::Greater => high = mid - 1,
+                core::cmp::Ordering::Equal => return mid,
             }
         }
 

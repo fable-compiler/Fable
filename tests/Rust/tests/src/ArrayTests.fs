@@ -616,8 +616,10 @@ let ``Array indexer evaluates the array once`` () =
         3
     (Array.zeroCreate<int> (size ()))[1] |> equal 0
     calls |> equal 1
+#if !NO_STD_NO_EXCEPTIONS
     throwsAnyError (fun () -> (Array.zeroCreate<int> (size ()))[5])
     calls |> equal 2
+#endif
 
 [<Fact>]
 let ``Array getter returns None for an in-bounds option element`` () =
@@ -643,8 +645,10 @@ let ``Array getter evaluates the array and the index once`` () =
         ys
     (pick()).[1] |> equal "b"
     calls |> equal 2
+#if !NO_STD_NO_EXCEPTIONS
     throwsAnyError (fun () -> xs[next ()])
     calls |> equal 3
+#endif
 
 [<Fact>]
 let ``Array setter throws an exception when out of bounds`` () =
