@@ -472,6 +472,9 @@ let tests () =
     testCase "pown works" <| fun () ->
         pown 2.2 3 |> checkTo3dp 10648.
 
+    testCase "pow works" <| fun () ->
+        2.2 ** 3.0 |> checkTo3dp 10648.
+
     testCase "sqrt works" <| fun () ->
         sqrt 4.5 |> checkTo3dp 2121.
 

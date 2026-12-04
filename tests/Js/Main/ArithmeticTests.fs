@@ -945,6 +945,9 @@ let tests =
         throwsError "Attempted to divide by zero." (fun () -> pown zero -1)
         throwsError "Attempted to divide by zero." (fun () -> pown zeroL -1)
 
+    testCase "pow works" <| fun () ->
+        2.2 ** 3.0 |> checkTo3dp 10648.
+
     testCase "sqrt works" <| fun () ->
         sqrt 4.5 |> checkTo3dp 2121.
 

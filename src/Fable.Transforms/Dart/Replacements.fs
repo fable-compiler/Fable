@@ -931,6 +931,13 @@ let printJsTaggedTemplate
     sb.Append("`") |> ignore
     sb.ToString()
 
+let dartPow r t (args: Expr list) argTypes =
+    let call = Helper.ImportedCall("dart:math", "pow", t, args, argTypes, ?loc = r)
+
+    match t with
+    | Number((Float32 | Float64), _) -> Helper.InstanceCall(call, "toDouble", t, [], ?loc = r)
+    | _ -> call
+
 let fsFormat (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName, thisArg, args with
     | "get_Value", Some callee, _ -> getFieldWith None t callee "input" |> Some
@@ -947,21 +954,16 @@ let fsFormat (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr op
         | _ ->
             Helper.LibCall(com, "String", "toText", t, args, i.SignatureArgTypes, ?loc = r)
             |> Some
-    | "PrintFormatLine", _, _ ->
-        Helper.LibCall(com, "String", "toConsole", t, args, i.SignatureArgTypes, ?loc = r)
-        |> Some
+    | "PrintFormatLine", _, _ -> Helper.GlobalCall("print", t, args, ?loc = r) |> Some
     | ("PrintFormatToError" | "PrintFormatLineToError"), _, _ ->
         // addWarning com ctx.FileName r "eprintf will behave as eprintfn"
-        Helper.LibCall(com, "String", "toConsoleError", t, args, i.SignatureArgTypes, ?loc = r)
-        |> Some
+        Helper.GlobalCall("print", t, args, ?loc = r) |> Some
     | ("PrintFormatToTextWriter" | "PrintFormatLineToTextWriter"), _, _ :: args ->
         // addWarning com ctx.FileName r "fprintfn will behave as printfn"
-        Helper.LibCall(com, "String", "toConsole", t, args, i.SignatureArgTypes, ?loc = r)
-        |> Some
+        Helper.GlobalCall("print", t, args, ?loc = r) |> Some
     | "PrintFormat", _, _ ->
         // addWarning com ctx.FileName r "Printf will behave as printfn"
-        Helper.LibCall(com, "String", "toConsole", t, args, i.SignatureArgTypes, ?loc = r)
-        |> Some
+        Helper.GlobalCall("print", t, args, ?loc = r) |> Some
     | "PrintFormatThen", _, arg :: callee :: _ -> Helper.InstanceCall(callee, "cont", t, [ arg ]) |> Some
     | "PrintFormatToStringThenFail", _, _ ->
         Helper.LibCall(com, "String", "toFail", t, args, i.SignatureArgTypes, ?loc = r)
@@ -2237,9 +2239,7 @@ let parseNum (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr op
 
         let style = int System.Globalization.NumberStyles.Any
         parseCall meth str args style
-    | "Pow", _ ->
-        Helper.GlobalCall("Math", t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, memb = "pow", ?loc = r)
-        |> Some
+    | "Pow", _ -> dartPow r t args i.SignatureArgTypes |> Some
     | "ToString", [ ExprTypeAs(String, format) ] ->
         let format = emitExpr r String [ format ] "'{0:' + $0 + '}'"
 
@@ -2516,9 +2516,7 @@ let intrinsicFunctions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisAr
     // reference: https://msdn.microsoft.com/visualfsharpdocs/conceptual/operatorintrinsics.powdouble-function-%5bfsharp%5d
     // Type: PowDouble : float -> int -> float
     // Usage: PowDouble x n
-    | "PowDouble", None, _ ->
-        Helper.GlobalCall("Math", t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, memb = "pow", ?loc = r)
-        |> Some
+    | "PowDouble", None, _ -> dartPow r t args i.SignatureArgTypes |> Some
     | "PowDecimal", None, _ ->
         Helper.LibCall(com, "Decimal", "pow", t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
         |> Some
@@ -2790,7 +2788,7 @@ let log (com: ICompiler) r t (i: CallInfo) (_: Expr option) (args: Expr list) =
         | (StringConst _) :: _ -> [ Helper.LibCall(com, "String", "format", t, args, i.SignatureArgTypes) ]
         | _ -> [ args.Head ]
 
-    Helper.GlobalCall("console", t, args, memb = "log", ?loc = r)
+    Helper.GlobalCall("print", t, args, ?loc = r)
 
 let bitConvert (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr option) (args: Expr list) =
     match i.CompiledName with
