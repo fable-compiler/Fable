@@ -35,6 +35,14 @@ module LanguagePrimitives =
 module Operators =
     let Failure message = new System.Exception(message)
 
+    [<CompiledName("InvalidArg")>]
+    let invalidArg (argumentName: string) (message: string) : 'T =
+        raise (System.ArgumentException(message, argumentName))
+
+    [<CompiledName("InvalidOp")>]
+    let invalidOp (message: string) : 'T =
+        raise (System.InvalidOperationException(message))
+
     [<CompiledName("FailurePattern")>]
     let (|Failure|_|) (exn: exn) = Some exn.Message
 

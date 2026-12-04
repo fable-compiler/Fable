@@ -67,6 +67,19 @@ module Testing =
             with e ->
                 e.Message.Contains(expected)
             |> equal true
+
+        let raisedExceptionType (f: unit -> 'a): string =
+            try
+                f () |> ignore
+                "no exception"
+            with
+            | :? System.ArgumentOutOfRangeException -> "ArgumentOutOfRangeException"
+            | :? System.ArgumentNullException -> "ArgumentNullException"
+            | :? System.ArgumentException -> "ArgumentException"
+            | :? System.InvalidOperationException -> "InvalidOperationException"
+            | :? System.IndexOutOfRangeException -> "IndexOutOfRangeException"
+            | :? System.Collections.Generic.KeyNotFoundException -> "KeyNotFoundException"
+            | _ -> "Unexpected exception"
 #endif
 
 // let rec sumFirstSeq (zs: seq<float>) (n: int): float =

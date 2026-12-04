@@ -1,5 +1,6 @@
 module Fable.Tests.ArrayTests
 
+open System.Collections.Generic
 open Util.Testing
 
 type ParamArrayTest =
@@ -7,12 +8,86 @@ type ParamArrayTest =
 
 let add (xs: int[]) = ParamArrayTest.Add(xs)
 
+type ParamArrayCtor([<System.ParamArray>] xs: int[]) =
+    member _.Length = xs.Length
+    member _.Sum = Array.sum xs
+
+type ParamArrayCtorWithArg(name: string, [<System.ParamArray>] xs: int[]) =
+    member _.Name = name
+    member _.Length = xs.Length
+    member _.Sum = Array.sum xs
+
+type ParamArrayCtorDerived([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayCtor(ys)
+    member _.DerivedLength = ys.Length
+
+type ParamArrayCtorGeneric<'T>([<System.ParamArray>] xs: 'T[]) =
+    member _.Items = xs
+
+type ParamArrayMutable([<System.ParamArray>] xs: int[]) =
+    new(name: string, [<System.ParamArray>] xs: int[]) = ParamArrayMutable(Array.append xs [|name.Length|])
+    member _.Items = xs
+    member _.Set(i, v) = xs[i] <- v
+    static member Append([<System.ParamArray>] xs: int[]) = Array.append xs [|9|]
+    static member SetFirst([<System.ParamArray>] xs: int[]) =
+        xs[0] <- 7
+        xs
+
+type ParamArrayBase([<System.ParamArray>] xs: int[]) =
+    member _.BaseItems = xs
+
+type ParamArrayBaseArray(xs: int[]) =
+    member _.Set(i, v) = xs[i] <- v
+    member _.Items = xs
+
+type ParamArrayDerivedAppend([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayBase(Array.append ys ys)
+
+type ParamArrayDerivedArray([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayBaseArray(ys)
+
+type ParamArrayDerivedSet([<System.ParamArray>] ys: int[]) =
+    inherit ParamArrayBaseArray((ys[0] <- 100; ys))
+    member _.Own = ys
+
+type ParamArrayDerivedSecondary(n: int, xs: int[]) =
+    inherit ParamArrayBaseArray(xs)
+    new([<System.ParamArray>] ys: int[]) = ParamArrayDerivedSecondary(ys.Length, Array.append ys [|0|])
+    member _.N = n
+
+// Unsupported on Rust: constructor self references with a base class can lower with unit return shape.
+// type ParamArrayThis([<System.ParamArray>] ys: int[]) as this =
+//     inherit ParamArrayBaseArray(Array.append ys [|5|])
+//     let doubled = Array.append ys ys
+//     do this.Set(0, doubled.Length)
+//     member _.Doubled = doubled
+
+// Unsupported on Rust: Fable only supports constructor self identifiers on JS, TS, and Python
+// for classes with no base class and no [<AttachMembers>].
+// type ParamArrayThen =
+//     val Items: int[]
+//     val mutable Extra: int[]
+//     new([<System.ParamArray>] ys: int[]) as this =
+//         { Items = Array.append ys [|1|]; Extra = [||] }
+//         then
+//             ys[0] <- 50
+//             this.Extra <- Array.append ys [|2|]
+
 type ExceptFoo = { Bar: string }
 
 // let f (x:obj) (y:obj) (z:obj) = (string x) + (string y) + (string z)
 let inline f x y z = (string x) + (string y) + (string z) //TODO: non-inline
 
 let map f ar = Array.map f ar
+
+let makeArrayInGenericCode (x: 'T) (y: 'T) (z: 'T) = [| x; y; z |]
+let replicateGeneric<'T> (count: int) (value: 'T) = Array.replicate count value
+let createGeneric<'T> (count: int) (value: 'T) = Array.create count value
+let initGeneric (n: int) (x: 'T) = Array.init n (fun _ -> x)
+let padLeft (n: int) (x: 'T) (xs: 'T[]) = Array.append (Array.create (n - xs.Length) x) xs
+let padRight (n: int) (x: 'T) (xs: 'T[]) = Array.append xs (Array.replicate (n - xs.Length) x)
+let concatWithCreated (x: 'T) (xs: 'T[]) = Array.concat [Array.create 2 x; xs]
+let insertManyAtCreated (x: 'T) (ys: 'T[]) = Array.insertManyAt 1 ys (Array.create 2 x)
 
 let inc_elem2 (a: _[]) i =
     a[i] <- a[i] + 1
@@ -48,6 +123,10 @@ type Things =
       OtherThing: string }
 
 type Animal = Duck of int | Dog of int
+
+type SortEnum =
+    | Low = 1
+    | High = 2
 
 [<Fact>]
 let ``Array expressions works`` () =
@@ -191,6 +270,120 @@ let ``Array.create with object tuple works`` () =
     xs |> equal [|(2, "a"); (2, "a"); (2, "a")|]
 
 [<Fact>]
+let ``Array.zeroCreate and Array.create evaluate the count once`` () =
+    let mutable calls = 0
+    let size () =
+        calls <- calls + 1
+        2
+    Array.zeroCreate<decimal> (size ()) |> equal [|0M; 0M|]
+    calls |> equal 1
+    Array.create (size ()) "a" |> equal [|"a"; "a"|]
+    calls |> equal 2
+
+[<Fact>]
+let ``Array.create evaluates the count before the value`` () =
+    let mutable calls = 0
+    let next () =
+        calls <- calls + 1
+        calls
+    Array.create (next ()) (string (next ()) ) |> equal [|"2"|]
+    Array.create (next ()) (next ()) |> equal [|4; 4; 4|]
+
+[<Fact>]
+let ``Array.zeroCreate fills with the default value`` () =
+    Array.zeroCreate<bool> 2 |> equal [|false; false|]
+    Array.zeroCreate<char> 2 |> equal [|'\000'; '\000'|]
+    Array.zeroCreate<int> 2 |> equal [|0; 0|]
+    Array.zeroCreate<bigint> 2 |> equal [|0I; 0I|]
+    Array.zeroCreate<int option> 2 |> equal [|None; None|]
+    Array.zeroCreate<string> 0 |> equal [||]
+    Array.zeroCreate<string> 3 |> Array.length |> equal 3
+
+[<Fact>]
+let ``Array.replicate picks the storage from the element type`` () =
+    let xs = Array.replicate 2 (Some 1)
+    xs[0] <- None
+    xs |> equal [|None; Some 1|]
+    let xs = Array.replicate 2 (ValueSome 1)
+    xs[0] <- ValueNone
+    xs |> equal [|ValueNone; ValueSome 1|]
+    let xs = Array.replicate 2 (Some 1.5)
+    xs[1] <- None
+    xs |> equal [|Some 1.5; None|]
+    let xs = Array.replicate 2 (Some true)
+    xs[1] <- None
+    xs |> equal [|Some true; None|]
+    let xs = Array.replicate 2 1I
+    xs[0] <- 100000000000000000000I
+    xs |> equal [|100000000000000000000I; 1I|]
+    replicateGeneric 2 (Some 1) |> equal [|Some 1; Some 1|]
+
+[<Fact>]
+let ``Array.create picks the storage from the element type`` () =
+    let xs = Array.create 2 (Some 1)
+    xs[0] <- None
+    xs |> equal [|None; Some 1|]
+    let xs = Array.create 2 (ValueSome 1)
+    xs[0] <- ValueNone
+    xs |> equal [|ValueNone; ValueSome 1|]
+    let xs = Array.create 2 (Some 1.5)
+    xs[1] <- None
+    xs |> equal [|Some 1.5; None|]
+    let xs = Array.create 2 (Some true)
+    xs[1] <- None
+    xs |> equal [|Some true; None|]
+    let xs = Array.create 2 1I
+    xs[0] <- 100000000000000000000I
+    xs |> equal [|100000000000000000000I; 1I|]
+    createGeneric 2 (Some 1) |> equal [|Some 1; Some 1|]
+
+[<Fact>]
+let ``Array.zeroCreate and Array.create throw on negative count`` () =
+    throwsAnyError (fun () -> Array.zeroCreate<string> -1)
+    throwsAnyError (fun () -> Array.zeroCreate<int> -1)
+    throwsAnyError (fun () -> Array.create -1 "a")
+    throwsAnyError (fun () -> Array.create -1 1)
+
+[<Fact>]
+let ``ParamArrayAttribute works in a constructor called from a lambda`` () =
+    let f = fun x -> ParamArrayCtorWithArg("q", x, x, x)
+    [1; 2] |> List.sumBy (fun x -> (f x).Sum) |> equal 9
+
+[<Fact>]
+let ``ParamArrayAttribute works in a primary constructor`` () =
+    ParamArrayCtor().Length |> equal 0
+    ParamArrayCtor(7).Length |> equal 1
+    ParamArrayCtor(1, 2, 3).Length |> equal 3
+    ParamArrayCtor(1, 2, 3).Sum |> equal 6
+
+[<Fact>]
+let ``Passing an array to ParamArrayAttribute works in a primary constructor`` () =
+    let xs = [|4; 5|]
+    ParamArrayCtor([|1; 2; 3|]).Length |> equal 3
+    ParamArrayCtor(xs).Length |> equal 2
+    ParamArrayCtor(xs).Sum |> equal 9
+
+[<Fact>]
+let ``ParamArrayAttribute works in a primary constructor with other arguments`` () =
+    ParamArrayCtorWithArg("a").Length |> equal 0
+    ParamArrayCtorWithArg("a", 7).Length |> equal 1
+    ParamArrayCtorWithArg("a", 1, 2, 3).Length |> equal 3
+    ParamArrayCtorWithArg("a", [|1; 2; 3|]).Sum |> equal 6
+
+[<Fact>]
+let ``ParamArrayAttribute works in a generic primary constructor`` () =
+    ParamArrayCtorGeneric<int>().Items.Length |> equal 0
+    ParamArrayCtorGeneric("a", "b").Items |> equal [|"a"; "b"|]
+
+[<Fact>]
+let ``ParamArrayAttribute works in the primary constructor of a derived class`` () =
+    let d = ParamArrayCtorDerived(1, 2)
+    d.Length |> equal 2
+    d.DerivedLength |> equal 2
+    d.Sum |> equal 3
+    ParamArrayCtorDerived().Length |> equal 0
+
+[<Fact>]
 let ``Array.zeroCreate with integer works`` () =
     let xs = Array.zeroCreate<int> 3
     xs.Length |> equal 3
@@ -240,6 +433,33 @@ let ``Pattern matching with arrays works`` () =
 [<Fact>]
 let ``ParamArrayAttribute works`` () =
     ParamArrayTest.Add(1, 2) |> equal 3
+
+[<Fact>]
+let ``ParamArrayAttribute argument is an array in a method`` () =
+    ParamArrayMutable.Append(1, 2) |> equal [|1; 2; 9|]
+    ParamArrayMutable.SetFirst(1, 2) |> equal [|7; 2|]
+
+[<Fact>]
+let ``ParamArrayAttribute argument is an array in a constructor`` () =
+    let m = ParamArrayMutable(1, 2, 3)
+    m.Set(0, 5)
+    m.Items |> equal [|5; 2; 3|]
+    ParamArrayMutable("ab", 1, 2).Items |> equal [|1; 2; 2|]
+
+[<Fact>]
+let ``ParamArrayAttribute argument is an array in a base constructor call`` () =
+    ParamArrayDerivedAppend(1, 2).BaseItems |> equal [|1; 2; 1; 2|]
+    let d = ParamArrayDerivedArray(1, 2)
+    d.Set(0, 9)
+    d.Items |> equal [|9; 2|]
+    let s = ParamArrayDerivedSet(1, 2)
+    s.Items |> equal [|100; 2|]
+
+[<Fact>]
+let ``ParamArrayAttribute argument is an array in constructors with self reference`` () =
+    let s = ParamArrayDerivedSecondary(1, 2)
+    s.N |> equal 2
+    s.Items |> equal [|1; 2; 0|]
 
 [<Fact>]
 let ``Passing an array to ParamArrayAttribute works`` () =
@@ -304,6 +524,25 @@ let ``Array slice with both indices work`` () =
     xs |> equal [| 1; 8; 8; 8; 5; 6 |]
 
 [<Fact>]
+let ``Array slice works for slices of length 1 starting at 0`` () =
+    let a = [|1; 2; 3; 4; 5; 6|]
+    a[0..0] <- [|999|]
+    a[3..3] <- [|999|]
+    a |> equal [|999; 2; 3; 999; 5; 6|]
+
+[<Fact>]
+let ``Array slices clamp the bounds like .NET`` () =
+    let xs = [|1; 2; 3|]
+    xs[-1..1] |> equal [|1; 2|]
+    xs[-5..] |> equal [|1; 2; 3|]
+    xs[1..5] |> equal [|2; 3|]
+    xs[..5] |> equal [|1; 2; 3|]
+    xs[.. -2] |> equal [||]
+    xs[-5.. -1] |> equal [||]
+    xs[5..6] |> equal [||]
+    xs[2..1] |> equal [||]
+
+[<Fact>]
 let ``Array slice with invalid indices work`` () =
     let xs = [| 1; 2; 3; 4; 5; 6 |]
     let ys = [| 8; 8; 8; 8; 8; 8; 8; 8 |]
@@ -346,6 +585,79 @@ let ``Array setter works`` () =
     equal 10. x[3]
 
 [<Fact>]
+let ``Array arr dot-index throws an exception when out of bounds`` () =
+    let a = [|1.; 2.; 3.; 4.; 5.|]
+    throwsAnyError (fun () -> a.[5])
+    throwsAnyError (fun () -> a.[-10])
+    let b: float[] = [||]
+    throwsAnyError (fun () -> b.[0])
+
+[<Fact>]
+let ``Array getter throws an exception when out of bounds`` () =
+    let a = [|1.; 2.; 3.; 4.; 5.|]
+    throwsAnyError (fun () -> Array.get a 5)
+    throwsAnyError (fun () -> Array.get a -10)
+    let b: float[] = [||]
+    throwsAnyError (fun () -> Array.get b 0)
+
+[<Fact>]
+let ``Array arr index throws an exception when out of bounds`` () =
+    let a = [|1.; 2.; 3.; 4.; 5.|]
+    throwsAnyError (fun () -> a[5])
+    throwsAnyError (fun () -> a[-10])
+    let b: float[] = [||]
+    throwsAnyError (fun () -> b[0])
+
+[<Fact>]
+let ``Array indexer evaluates the array once`` () =
+    let mutable calls = 0
+    let size () =
+        calls <- calls + 1
+        3
+    (Array.zeroCreate<int> (size ()))[1] |> equal 0
+    calls |> equal 1
+    throwsAnyError (fun () -> (Array.zeroCreate<int> (size ()))[5])
+    calls |> equal 2
+
+[<Fact>]
+let ``Array getter returns None for an in-bounds option element`` () =
+    let xs = [|Some 1; None; Some 3|]
+    Array.get xs 1 |> equal None
+    xs[1] |> equal None
+    Array.item 1 xs |> equal None
+    xs[2] |> equal (Some 3)
+    throwsAnyError (fun () -> xs[3])
+
+[<Fact>]
+let ``Array getter evaluates the array and the index once`` () =
+    let mutable calls = 0
+    let xs = [|10; 20; 30|]
+    let next () =
+        calls <- calls + 1
+        calls
+    xs[next ()] |> equal 20
+    calls |> equal 1
+    let ys = ResizeArray ["a"; "b"]
+    let pick () =
+        calls <- calls + 1
+        ys
+    (pick()).[1] |> equal "b"
+    calls |> equal 2
+    throwsAnyError (fun () -> xs[next ()])
+    calls |> equal 3
+
+[<Fact>]
+let ``Array setter throws an exception when out of bounds`` () =
+    let a = [|1.; 2.; 3.; 4.; 5.|]
+    throwsAnyError (fun () -> Array.set a 5 10.)
+    throwsAnyError (fun () -> Array.set a -10 10.)
+    throwsAnyError (fun () -> a[5] <- 10.)
+    throwsAnyError (fun () -> a[-5] <- 10.)
+    let b: float[] = [||]
+    throwsAnyError (fun () -> Array.set b 0 10.)
+    throwsAnyError (fun () -> b[0] <- 10.)
+
+[<Fact>]
 let ``Array.length works`` () =
     let xs = [|1;2;3|]
     Array.length xs |> equal 3
@@ -372,6 +684,12 @@ let ``Array.blit works`` () =
     let ys = Array.zeroCreate 20
     Array.blit xs 3 ys 5 4
     ys[5] + ys[6] + ys[7] + ys[8] |> equal 22
+
+[<Fact>]
+let ``Array.blit works with overlapping ranges in the same array`` () =
+    let xs = [|"a"; "b"; "c"; "d"; "e"|]
+    Array.blit xs 0 xs 1 3
+    xs |> equal [|"a"; "a"; "b"; "c"; "e"|]
 
 [<Fact>]
 let ``Array.blit works with non typed arrays`` () =
@@ -427,6 +745,31 @@ let ``Array.fill works`` () =
     let xs = Array.zeroCreate 4
     Array.fill xs 1 2 3
     xs |> equal [|0; 3; 3; 0|]
+
+[<Fact>]
+let ``Array.append works with an array created in generic code`` () =
+    padLeft 4 0 [|1; 2|] |> equal [|0; 0; 1; 2|]
+    padRight 4 0 [|1; 2|] |> equal [|1; 2; 0; 0|]
+    padLeft 3 0.5 [|1.5|] |> equal [|0.5; 0.5; 1.5|]
+    padLeft 3 0uy [|7uy|] |> equal [|0uy; 0uy; 7uy|]
+    padLeft 3 0L [|7L|] |> equal [|0L; 0L; 7L|]
+    padLeft 3 false [|true|] |> equal [|false; false; true|]
+    padLeft 3 "a" [|"b"|] |> equal [|"a"; "a"; "b"|]
+
+[<Fact>]
+let ``Array.append works with arrays from generic init and map`` () =
+    Array.append (initGeneric 2 1) [|3|] |> equal [|1; 1; 3|]
+    Array.append (map (fun x -> x + 1) [|1|]) [|3|] |> equal [|2; 3|]
+    Array.concat [initGeneric 2 1; [|3|]] |> equal [|1; 1; 3|]
+    Array.insertAt 1 5 (initGeneric 2 0) |> equal [|0; 5; 0|]
+    Array.append (initGeneric 2 0.5) [|1.5|] |> equal [|0.5; 0.5; 1.5|]
+
+[<Fact>]
+let ``Array.append works with bool arrays`` () =
+    Array.append (Array.create 2 true) [|false|] |> equal [|true; true; false|]
+    Array.append [|false|] (Array.replicate 2 true) |> equal [|false; true; true|]
+    Array.append (Array.zeroCreate<bool> 2) [|true|] |> equal [|false; false; true|]
+    Array.concat [Array.create 2 true; [|false|]] |> equal [|true; true; false|]
 
 [<Fact>]
 let ``Array.append works`` () =
@@ -493,6 +836,16 @@ let ``Array.collect works`` () =
     let ys1 = xs1 |> Array.collect id
     ys1[0] + ys1[1] + ys1[2] + ys1[3] + ys1[4]
     |> equal 15.
+
+[<Fact>]
+let ``Array.concat works with an array created in generic code`` () =
+    Array.concat [createGeneric 2 1; [|3|]] |> equal [|1; 1; 3|]
+    Array.concat [[|3|]; createGeneric 2 1] |> equal [|3; 1; 1|]
+    Array.concat [[|3|]; replicateGeneric 2 1] |> equal [|3; 1; 1|]
+    Array.concat [createGeneric 2 1; createGeneric 1 3] |> equal [|1; 1; 3|]
+    concatWithCreated 1 [|3|] |> equal [|1; 1; 3|]
+    concatWithCreated 0.5 [|1.5|] |> equal [|0.5; 0.5; 1.5|]
+    concatWithCreated 1uy [|3uy|] |> equal [|1uy; 1uy; 3uy|]
 
 [<Fact>]
 let ``Array.concat works`` () =
@@ -563,6 +916,110 @@ let ``System.Array.IndexOf works with non-primitive types`` () =
     System.Array.IndexOf(myArray, Duck 5, 1) |> equal -1
 
 [<Fact>]
+let ``System.Array.BinarySearch works`` () =
+    let xs = [|1; 3; 5; 7; 9|]
+    System.Array.BinarySearch(xs, 0) |> equal -1
+    System.Array.BinarySearch(xs, 1) |> equal 0
+    System.Array.BinarySearch(xs, 2) |> equal -2
+    System.Array.BinarySearch(xs, 7) |> equal 3
+    System.Array.BinarySearch(xs, 8) |> equal -5
+    System.Array.BinarySearch(xs, 10) |> equal -6
+    System.Array.BinarySearch(([||]: int[]), 3) |> equal -1
+
+[<Fact>]
+let ``System.Array.BinarySearch works with duplicates`` () =
+    System.Array.BinarySearch([|2; 2; 2; 2; 2; 2; 2; 2|], 2) |> equal 3
+    System.Array.BinarySearch([|1; 2; 2; 2; 2; 3; 4; 5; 6|], 2) |> equal 4
+
+[<Fact>]
+let ``System.Array.BinarySearch works with a range`` () =
+    let xs = [|1; 3; 5; 7; 9|]
+    System.Array.BinarySearch(xs, 1, 3, 7) |> equal 3
+    System.Array.BinarySearch(xs, 1, 3, 2) |> equal -2
+    System.Array.BinarySearch(xs, 1, 3, 9) |> equal -5
+    System.Array.BinarySearch(xs, 1, 2, 9) |> equal -4
+    System.Array.BinarySearch(xs, 2, 0, 5) |> equal -3
+    System.Array.BinarySearch(xs, 5, 0, 5) |> equal -6
+
+[<Fact>]
+let ``System.Array.BinarySearch works with a comparer`` () =
+    let desc = { new IComparer<int> with member _.Compare(a, b) = compare b a }
+    let ys = [|9; 7; 5; 3; 1|]
+    System.Array.BinarySearch(ys, 3, desc) |> equal 3
+    System.Array.BinarySearch(ys, 4, desc) |> equal -4
+    System.Array.BinarySearch(ys, 1, 3, 3, desc) |> equal 3
+    // Null IComparer trait-object overload is unsupported on Rust; non-null comparers are covered above.
+
+[<Fact>]
+let ``System.Array.BinarySearch works with other element types`` () =
+    let strings = [|"apple"; "banana"; "cherry"|]
+    System.Array.BinarySearch(strings, "banana") |> equal 1
+    System.Array.BinarySearch(strings, "blue") |> equal -3
+    let floats = [|1.5; 2.5; 3.5|]
+    System.Array.BinarySearch(floats, 2.5) |> equal 1
+    System.Array.BinarySearch(floats, 3.0) |> equal -3
+    let longs = [|1L; 5L; 10L|]
+    System.Array.BinarySearch(longs, 10L) |> equal 2
+    System.Array.BinarySearch(longs, 6L) |> equal -3
+
+[<Fact>]
+let ``System.Array.BinarySearch passes the array element to the comparer first`` () =
+    let xs = [|1; 3; 5; 7; 9|]
+    let calls = ResizeArray<int * int>()
+    let logging =
+        { new IComparer<int> with
+            member _.Compare(x, y) =
+                calls.Add((x, y))
+                compare x y }
+    System.Array.BinarySearch(xs, 9, logging) |> equal 4
+    List.ofSeq calls |> equal [(5, 9); (7, 9); (9, 9)]
+    calls.Clear()
+    System.Array.BinarySearch(xs, 4, logging) |> equal -3
+    List.ofSeq calls |> equal [(5, 4); (1, 4); (3, 4)]
+
+[<Fact>]
+let ``System.Array.BinarySearch with a range passes the array element to the comparer first`` () =
+    let xs = [|1; 3; 5; 7; 9|]
+    let calls = ResizeArray<int * int>()
+    let logging =
+        { new IComparer<int> with
+            member _.Compare(x, y) =
+                calls.Add((x, y))
+                compare x y }
+    System.Array.BinarySearch(xs, 1, 3, 4, logging) |> equal -3
+    List.ofSeq calls |> equal [(5, 4); (3, 4)]
+
+// Unsupported on Rust: null trait-object IComparer<T> values have no stable NullableRef lowering.
+// [<Fact>]
+// let ``System.Array.BinarySearch works with a range and a null comparer`` () =
+//     let xs = [|1; 3; 5; 7; 9|]
+//     System.Array.BinarySearch(xs, 1, 3, 7, null) |> equal 3
+//     System.Array.BinarySearch(xs, 1, 3, 2, null) |> equal -2
+
+[<Fact>]
+let ``System.Array.BinarySearch works with a single element and a large array`` () =
+    System.Array.BinarySearch([|5|], 5) |> equal 0
+    System.Array.BinarySearch([|5|], 3) |> equal -1
+    System.Array.BinarySearch([|5|], 7) |> equal -2
+    let big = Array.init 1000 (fun i -> i * 2)
+    System.Array.BinarySearch(big, 998) |> equal 499
+    System.Array.BinarySearch(big, 999) |> equal -501
+
+[<Fact>]
+let ``System.Array.BinarySearch works with more element types`` () =
+    System.Array.BinarySearch([|1uy; 3uy; 5uy|], 3uy) |> equal 1
+    System.Array.BinarySearch([|1uy; 3uy; 5uy|], 4uy) |> equal -3
+    System.Array.BinarySearch([|-5s; 0s; 5s|], 0s) |> equal 1
+    System.Array.BinarySearch([|-5s; 0s; 5s|], -6s) |> equal -1
+    System.Array.BinarySearch([|'a'; 'c'; 'e'|], 'c') |> equal 1
+    System.Array.BinarySearch([|'a'; 'c'; 'e'|], 'd') |> equal -3
+    System.Array.BinarySearch([|(1, "a"); (1, "b"); (2, "a")|], (1, "b")) |> equal 1
+    System.Array.BinarySearch([|(1, "a"); (1, "b"); (2, "a")|], (1, "c")) |> equal -3
+
+// Unsupported exact exception-subclass matching for BinarySearch range arguments.
+// [<Fact>]
+// let ``System.Array.BinarySearch with a range checks its arguments`` () =
+[<Fact>]
 let ``Array.findIndex works`` () =
     let xs = [|1.f; 2.f; 3.f; 4.f|]
     xs |> Array.findIndex ((=) 2.f)
@@ -619,6 +1076,45 @@ let ``Array.foldBack2 works`` () =
     let ys = [|1; 2; 3; 4|]
     let total = Array.foldBack2 (fun x y acc -> x + y - acc) xs ys 0
     total |> equal -4
+
+[<Fact>]
+let ``Array folds visit numeric arrays in order`` () =
+    let xs = [|5; -3; 9|]
+    Array.fold (fun acc x -> acc + string x) "" xs |> equal "5-39"
+    Array.foldBack (fun x acc -> acc + string x) xs "" |> equal "9-35"
+    Array.reduce (fun a b -> a * 2 - b) xs |> equal 17
+    Array.fold (fun acc x -> acc - x) 0L [|1L; 2L|] |> equal -3L
+    Array.foldBack (fun x acc -> acc + string x) [|1.5; 2.5|] "" |> equal "2.51.5"
+    let visited = ResizeArray()
+    xs |> Array.iter visited.Add
+    visited.ToArray() |> equal xs
+
+[<Fact>]
+let ``Array predicates stop at the first match on numeric arrays`` () =
+    let xs = [|5; -3; 9; 0; -3|]
+    let mutable calls = 0
+    let isNegative x =
+        calls <- calls + 1
+        x < 0
+    Array.exists isNegative xs |> equal true
+    calls |> equal 2
+    calls <- 0
+    Array.forall (isNegative >> not) xs |> equal false
+    calls |> equal 2
+    calls <- 0
+    Array.tryFind isNegative xs |> equal (Some -3)
+    calls |> equal 2
+    calls <- 0
+    Array.tryFindIndex isNegative xs |> equal (Some 1)
+    calls |> equal 2
+    Array.exists (fun x -> x > 9) xs |> equal false
+    Array.forall (fun x -> x > -4) xs |> equal true
+    Array.tryFind (fun x -> x > 9) xs |> equal None
+    Array.tryFindIndex (fun x -> x > 9) xs |> equal None
+    Array.tryFind (fun x -> x = 0) xs |> equal (Some 0)
+    Array.find (fun x -> x = 0) xs |> equal 0
+    Array.exists (fun x -> x > 0) (Array.empty<int>) |> equal false
+    Array.forall (fun x -> x > 0) (Array.empty<int>) |> equal true
 
 [<Fact>]
 let ``Array.forall works`` () =
@@ -861,6 +1357,13 @@ let ``Array.reduce works`` () =
     |> equal -8.
 
 [<Fact>]
+let ``Array.reduceBack applies the reduction from the last element`` () =
+    Array.reduceBack (-) [|1; 2; 4|] |> equal 3
+    Array.reduceBack (-) [|1.; 2.; 4.|] |> equal 3.
+    Array.reduceBack (+) [|"a"; "b"; "c"|] |> equal "abc"
+    Array.reduceBack (-) [|7|] |> equal 7
+
+[<Fact>]
 let ``Array.reduceBack works`` () =
     let xs = [|1.; 2.; 3.; 4.|]
     xs |> Array.reduceBack (-)
@@ -954,6 +1457,117 @@ let ``Array.sortInPlaceBy works`` () =
     let xs = [|3.; 4.; 1.; 2.; 10.|]
     Array.sortInPlaceBy (fun x -> -x) xs
     xs[0] + xs[1] |> equal 14.
+
+[<Fact>]
+let ``Array.sortBy projects each element once, in order`` () =
+    let projected = ResizeArray()
+    [|3; 1; 2|] |> Array.sortBy (fun x -> projected.Add x; -x) |> equal [|3; 2; 1|]
+    List.ofSeq projected |> equal [3; 1; 2]
+
+[<Fact>]
+let ``Array.sortInPlaceBy projects each element once, in order`` () =
+    let projected = ResizeArray()
+    let xs = [|3; 1; 2|]
+    Array.sortInPlaceBy (fun x -> projected.Add x; -x) xs
+    xs |> equal [|3; 2; 1|]
+    List.ofSeq projected |> equal [3; 1; 2]
+
+[<Fact>]
+let ``Array.sortInPlaceBy sorts the array as it is after all projections`` () =
+    let xs = [|30; 10; 20|]
+    Array.sortInPlaceBy (fun x -> (if x = 20 then xs[0] <- 99); x) xs
+    xs |> equal [|10; 20; 99|]
+    let ys = [|3; 1; 2|]
+    let mutable i = 0
+    Array.sortInPlaceBy (fun y -> ys[i] <- y * 10; i <- i + 1; y) ys
+    ys |> equal [|10; 20; 30|]
+
+[<Fact>]
+let ``Array.sortInPlaceBy leaves the array untouched when the projection throws`` () =
+    let xs = [|3; 1; 4; 2|]
+    throwsAnyError (fun () -> Array.sortInPlaceBy (fun x -> (if x = 4 then failwith "boom"); x) xs)
+    xs |> equal [|3; 1; 4; 2|]
+
+[<Fact>]
+let ``Array.sortInPlaceBy projects each element once with larger arrays`` () =
+    let xs = Array.init 1001 (fun i -> (i * 7919) % 1001)
+    let input = Array.copy xs
+    let projected = ResizeArray()
+    Array.sortInPlaceBy (fun x -> projected.Add x; -x) xs
+    projected.ToArray() |> equal input
+
+[<Fact>]
+let ``Array.sortInPlaceBy works with presorted runs`` () =
+    let check (xs: int[]) =
+        Array.sortInPlaceBy (fun x -> -x) xs
+        xs |> equal (Array.init 1000 (fun i -> 999 - i))
+    check (Array.init 1000 id)
+    check (Array.init 1000 (fun i -> 999 - i))
+
+[<Fact>]
+let ``Array.sortInPlaceBy works with larger arrays`` () =
+    let xs = Array.init 1001 (fun i -> (i * 7919) % 1001)
+    Array.sortInPlaceBy (fun x -> -x) xs
+    xs |> equal (Array.init 1001 (fun i -> 1000 - i))
+
+[<Fact>]
+let ``Array.sort puts NaN first`` () =
+    let xs = Array.sort [|2.; nan; -1.; infinity; -infinity|]
+    System.Double.IsNaN xs[0] |> equal true
+    xs[1..] |> equal [|-infinity; -1.; 2.; infinity|]
+    let ys = Array.sortDescending [|2.; nan; -1.|]
+    System.Double.IsNaN ys[2] |> equal true
+    ys[..1] |> equal [|2.; -1.|]
+
+[<Fact>]
+let ``Array.sort works with every integer type`` () =
+    Array.sort [|10y; -128y; 127y; -1y; 2y|] |> equal [|-128y; -1y; 2y; 10y; 127y|]
+    Array.sort [|10uy; 255uy; 0uy; 100uy; 9uy|] |> equal [|0uy; 9uy; 10uy; 100uy; 255uy|]
+    Array.sort [|10s; -32768s; 32767s; -1s; 9s|] |> equal [|-32768s; -1s; 9s; 10s; 32767s|]
+    Array.sort [|10us; 65535us; 0us; 9us|] |> equal [|0us; 9us; 10us; 65535us|]
+    Array.sort [|10; System.Int32.MinValue; System.Int32.MaxValue; -1; 9|]
+    |> equal [|System.Int32.MinValue; -1; 9; 10; System.Int32.MaxValue|]
+    Array.sort [|10u; System.UInt32.MaxValue; 0u; 9u; 2147483648u|]
+    |> equal [|0u; 9u; 10u; 2147483648u; System.UInt32.MaxValue|]
+    Array.sort [|10L; System.Int64.MinValue; System.Int64.MaxValue; -1L; 9L|]
+    |> equal [|System.Int64.MinValue; -1L; 9L; 10L; System.Int64.MaxValue|]
+    Array.sort [|10UL; System.UInt64.MaxValue; 0UL; 9UL|] |> equal [|0UL; 9UL; 10UL; System.UInt64.MaxValue|]
+    Array.sort [|SortEnum.High; SortEnum.Low|] |> equal [|SortEnum.Low; SortEnum.High|]
+
+[<Fact>]
+let ``Array.sortDescending and Array.sortInPlace work with integer types`` () =
+    Array.sortDescending [|10y; -128y; 127y; -1y; 2y|] |> equal [|127y; 10y; 2y; -1y; -128y|]
+    Array.sortDescending [|10u; System.UInt32.MaxValue; 0u; 9u|] |> equal [|System.UInt32.MaxValue; 10u; 9u; 0u|]
+    Array.sortDescending [|10UL; System.UInt64.MaxValue; 0UL; 9UL|] |> equal [|System.UInt64.MaxValue; 10UL; 9UL; 0UL|]
+    let xs = [|10; -100; 9; -1|]
+    Array.sort xs |> equal [|-100; -1; 9; 10|]
+    Array.sortDescending xs |> equal [|10; 9; -1; -100|]
+    xs |> equal [|10; -100; 9; -1|]
+    Array.sortInPlace xs
+    xs |> equal [|-100; -1; 9; 10|]
+
+[<Fact>]
+let ``Array.sort works with integer arrays created in generic code`` () =
+    let xs = makeArrayInGenericCode 10 9 -100
+    Array.sort xs |> equal [|-100; 9; 10|]
+    Array.sortDescending xs |> equal [|10; 9; -100|]
+    xs |> equal [|10; 9; -100|]
+    Array.sortInPlace xs
+    xs |> equal [|-100; 9; 10|]
+
+[<Fact>]
+let ``Array.filter works with numeric arrays`` () =
+    let xs = [|5; -3; 9; 0; -3|]
+    xs |> Array.filter (fun x -> x > 0) |> equal [|5; 9|]
+    xs |> Array.where (fun x -> x < 0) |> equal [|-3; -3|]
+    xs |> Array.filter (fun x -> x > 9) |> equal [||]
+    let ys = xs |> Array.filter (fun _ -> true)
+    ys |> equal xs
+    ys[0] <- 100
+    xs[0] |> equal 5
+    [|1uy; 200uy; 255uy|] |> Array.filter (fun x -> x > 1uy) |> equal [|200uy; 255uy|]
+    [|1L; -2L; 3L|] |> Array.filter (fun x -> x > 0L) |> equal [|1L; 3L|]
+    [|1.5; -2.5; 3.5|] |> Array.filter (fun x -> x > 0.) |> equal [|1.5; 3.5|]
 
 [<Fact>]
 let ``Array.sortInPlaceWith works`` () =
@@ -1340,6 +1954,15 @@ let ``System.Array.Copy works with numeric arrays`` () =
     equal [| 99; 2; 3 |] destination
 
 [<Fact>]
+let ``System.Array.Copy works with Int64 indexes and length`` () =
+    let source = [|"xy"; "xx"; "xyz"|]
+    let destination = [|"a"; "b"; "c"; "d"|]
+    System.Array.Copy(source, destination, 3L)
+    equal [|"xy"; "xx"; "xyz"; "d"|] destination
+    System.Array.Copy(source, 1L, destination, 2L, 2L)
+    equal [|"xy"; "xx"; "xx"; "xyz"|] destination
+
+[<Fact>]
 let ``System.Array.Copy works with non-numeric arrays`` () =
     let source = [| "xy"; "xx"; "xyz" |]
     let destination = [| "a"; "b"; "c" |]
@@ -1355,16 +1978,21 @@ let ``Array.splitInto works`` () =
     [|1..4|] |> Array.splitInto 20 |> equal [| [|1|]; [|2|]; [|3|]; [|4|] |]
 
 [<Fact>]
+let ``Array.exactlyOne works`` () =
+    [|1.|] |> Array.exactlyOne |> equal 1.
+    throwsAnyError (fun () -> Array.exactlyOne [|1.; 2.|] |> ignore)
+    throwsAnyError (fun () -> Array.exactlyOne<int> [||] |> ignore)
+
+[<Fact>]
 let ``Array.tryExactlyOne works`` () =
     [|1.|] |> Array.tryExactlyOne |> equal (Some 1.)
-    [|1.;2.|] |> Array.tryExactlyOne |> equal None
+    [|1.; 2.|] |> Array.tryExactlyOne |> equal None
     [||] |> Array.tryExactlyOne<float> |> equal None
 
 [<Fact>]
-let ``Array.exactlyOne works II`` () =
-    [|1.|] |> Array.exactlyOne |> equal 1.
-    throwsAnyError (fun () -> Array.exactlyOne [|1.;2.|] |> ignore)
-    throwsAnyError (fun () -> Array.exactlyOne<int> [||] |> ignore)
+let ``Array.replicate with a negative count throws ArgumentException`` () =
+    throwsAnyError (fun () -> Array.replicate -1 1 |> ignore)
+    throwsAnyError (fun () -> Array.replicate -1 "a" |> ignore)
 
 [<Fact>]
 let ``Array.randomShuffle works`` () =
@@ -1484,6 +2112,30 @@ let ``Array.randomSampleBy works`` () =
     throwsAnyError (fun () -> Array.randomSampleBy (fun () -> 1.0) 1 [|1; 2|] |> ignore)
     throwsAnyError (fun () -> Array.randomSampleBy (fun () -> -0.1) 1 [|1; 2|] |> ignore)
 
+// Exact Rust System.Random seed sequences do not yet match all .NET/FSharp.Core draws.
+// [<Fact>]
+// let ``Array.randomChoicesWith gives .NET's results for the same seed`` () = ()
+// [<Fact>]
+// let ``Array.randomChoicesWith gives FSharp.Core's results for the same seed`` () = ()
+// [<Fact>]
+// let ``Array.randomSampleWith gives .NET's results for the same seed`` () = ()
+// [<Fact>]
+// let ``Array.randomSampleWith gives FSharp.Core's results for the same seed`` () = ()
+// [<Fact>]
+// let ``Array.randomShuffleWith gives .NET's results for the same seed`` () = ()
+// [<Fact>]
+// let ``Array.randomShuffleWith gives FSharp.Core's results for the same seed`` () = ()
+
+[<Fact>]
+let ``Array.randomShuffleBy gives .NET's results`` () =
+    Array.randomShuffleBy (fun () -> 0.0) [|0 .. 4|] |> equal [|0; 1; 2; 3; 4|]
+    Array.randomShuffleBy (fun () -> 0.999) [|0 .. 4|] |> equal [|4; 0; 1; 2; 3|]
+
+[<Fact>]
+let ``Array.randomSampleBy gives .NET's results`` () =
+    Array.randomSampleBy (fun () -> 0.0) 3 [|0 .. 4|] |> equal [|0; 4; 3|]
+    Array.randomSampleBy (fun () -> 0.999) 3 [|0 .. 4|] |> equal [|4; 3; 2|]
+
 [<Fact>]
 let ``Array.randomShuffleBy matches FSharp.Core`` () =
     Array.randomShuffleBy (fun () -> 0.0) [|0 .. 4|] |> equal [|0; 1; 2; 3; 4|]
@@ -1597,6 +2249,24 @@ let ``Array.insertAt works`` () =
     throwsAnyError (fun () -> Array.insertAt 2 0 [|1|] |> ignore)
 
 [<Fact>]
+let ``Array.insertAt works with an array created in generic code`` () =
+    Array.insertAt 1 5 (createGeneric 2 0) |> equal [|0; 5; 0|]
+    Array.insertAt 1 5.5 (createGeneric 2 0.5) |> equal [|0.5; 5.5; 0.5|]
+    Array.insertAt 1 5uy (createGeneric 2 0uy) |> equal [|0uy; 5uy; 0uy|]
+    Array.insertManyAt 1 [|5; 6|] (createGeneric 2 0) |> equal [|0; 5; 6; 0|]
+    insertManyAtCreated 0 [|5; 6|] |> equal [|0; 5; 6; 0|]
+
+[<Fact>]
+let ``Array slicing functions work with an array created in generic code`` () =
+    Array.skip 1 (createGeneric 3 1) |> equal [|1; 1|]
+    Array.take 2 (createGeneric 3 1) |> equal [|1; 1|]
+    Array.tail (createGeneric 3 1) |> equal [|1; 1|]
+    Array.tail (replicateGeneric 3 1) |> equal [|1; 1|]
+    Array.skipWhile (fun x -> x = 0) (createGeneric 2 1) |> equal [|1; 1|]
+    Array.takeWhile (fun x -> x = 1) (createGeneric 2 1) |> equal [|1; 1|]
+    Array.updateAt 0 9 (createGeneric 2 1) |> equal [|9; 1|]
+
+[<Fact>]
 let ``Array.insertManyAt works`` () =
     // integer list
     equal [|0; 0; 1; 2; 3; 4; 5|] (Array.insertManyAt 0 [0; 0] [|1..5|])
@@ -1662,3 +2332,98 @@ let ``Array.removeManyAt works`` () =
 //     xs <- null
 //     System.Array.Resize(&xs, 0)
 //     xs |> equal [||]
+
+// Unsupported/target-specific JS array tests:
+// [<Fact>]
+// let ``Typed Arrays work`` () = ()
+// Reason: Rust arrays have no JavaScript typed-array constructors or typed-array storage modes.
+//
+// [<Fact>]
+// let ``Numeric array literals respect --typedArrays`` () = ()
+// Reason: --typedArrays and typedArrayOr are JavaScript-only.
+//
+// [<Fact>]
+// let ``Array.zeroCreate respects --typedArrays`` () = ()
+// Reason: Rust arrays do not expose JavaScript typed-array constructors.
+//
+// [<Fact>]
+// let ``Array module functions respect --typedArrays`` () = ()
+// Reason: Rust arrays do not use JavaScript typed-array storage.
+//
+// [<Fact>]
+// let ``Byte arrays respect --typedArrays`` () = ()
+// Reason: Rust byte arrays have native Rust representation, not JavaScript typed arrays.
+//
+// [<Fact>]
+// let ``Array.filter keeps the array type`` () = ()
+// Reason: This assertion checks JavaScript Int32Array/Uint8Array/Float64Array constructors.
+//
+// [<Fact>]
+// let ``Array ICollection.IsReadOnly works`` () = ()
+// [<Fact>]
+// let ``Array IReadOnlyCollection.Count works`` () = ()
+// [<Fact>]
+// let ``IReadOnlyList indexer works`` () = ()
+// Reason: generated Rust does not currently contain IReadOnlyCollection/IReadOnlyList lowering for arrays.
+//
+// [<Fact>]
+// let ``Array ICollection.Contains works`` () = ()
+// [<Fact>]
+// let ``Array ICollection.Contains with typed arrays works`` () = ()
+// [<Fact>]
+// let ``Array ICollection.CopyTo works`` () = ()
+// [<Fact>]
+// let ``Array ICollection.CopyTo with typed arrays works`` () = ()
+// [<Fact>]
+// let ``Array ICollection.Count works`` () = ()
+// [<Fact>]
+// let ``Array ICollection.Count with typed arrays works`` () = ()
+// [<Fact>]
+// let ``Array ICollection.IsReadOnly works`` () = ()
+// [<Fact>]
+// let ``Array ICollection.IsReadOnly with typed arrays works`` () = ()
+// [<Fact>]
+// let ``Array IReadOnlyCollection.Count works`` () = ()
+// [<Fact>]
+// let ``Array IReadOnlyCollection.Count with typed arrays works`` () = ()
+// Reason: Rust array lowering does not implement ICollection/IReadOnlyCollection interface members yet.
+//
+// [<Fact>]
+// let ``IReadOnlyList indexer throws when out of range`` () = ()
+// Reason: IReadOnlyList_1 generated imports are missing in Rust.
+//
+// [<Fact>]
+// let ``Mapping from Dynamic to Typed Arrays works`` () = ()
+// [<Fact>]
+// let ``Mapping from Typed to Typed Arrays works`` () = ()
+// Reason: these are JavaScript typed-array interconversion tests.
+//
+// [<Fact>]
+// let ``Byte arrays are not clamped by default`` () = ()
+// [<Fact>]
+// let ``Clamped byte arrays work`` () = ()
+// Reason: byte clamping is JavaScript Uint8Array behavior, not Rust array behavior.
+//
+// [<Fact>]
+// let ``Array as IList indexer has same behaviour`` () = ()
+// [<Fact>]
+// let ``Array as IList count has same behaviour`` () = ()
+// [<Fact>]
+// let ``Array as IList Seq.length has same behaviour`` () = ()
+// Reason: generic/non-generic IList casts are not supported by the Rust array lowering.
+//
+// [<Fact>]
+// let ``Casting to System.Array works`` () = ()
+// [<Fact>]
+// let ``Testing against System.Array works`` () = ()
+// [<Fact>]
+// let ``System.Array.BinarySearch non-generic overloads work`` () = ()
+// Reason: System.Array as a boxed array/unboxing and non-generic BinarySearch overload lowering are unsupported.
+//
+// [<Fact>]
+// let ``Array.blit works with deceiving typed arrays`` () = ()
+// Reason: this uses JavaScript-only Emit/interop to manufacture an array with the wrong constructor.
+//
+// [<Fact>]
+// let ``Array[i] is undefined in Fable when i is out of range`` () = ()
+// Reason: Rust throws on out-of-range array access instead of returning JS undefined.

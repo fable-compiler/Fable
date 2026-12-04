@@ -916,7 +916,8 @@ let bclType (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
 let fsharpModule (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     let moduleName, memberName = getModuleAndMemberName i thisArg
 
-    makeLibCall com r t i moduleName memberName args |> Some
+    Helper.LibCall(com, moduleName, memberName, t, args, i.SignatureArgTypes, i.GenericArgs, ?loc = r)
+    |> Some
 
 // Maps a .NET standard numeric format specifier (e.g. "X4", "D5", "F2") to a
 // Rust format spec body { flags; width; precision; type } so it can be merged
@@ -1328,10 +1329,8 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
     | ("IsNull" | "IsNotNull" | "IsNullV" | "NonNull" | "NonNullV" | "NullMatchPattern" | "NullValueMatchPattern" | "NonNullQuickPattern" | "NonNullQuickValuePattern" | "WithNull" | "WithNullV" | "NullV" | "NullArgCheck"),
       _ -> fsharpModule com ctx r t i thisArg args
     // Exceptions
-    | ("FailWith" | "InvalidOp"), [ msg ] -> makeThrow r t (error com msg) |> Some
-    | "InvalidArg", [ argName; msg ] ->
-        let msg = add msg (add (add (str " (Parameter '") argName) (str "')"))
-        makeThrow r t (error com msg) |> Some
+    | "FailWith", [ msg ] -> makeThrow r t (error com msg) |> Some
+    | ("InvalidOp" | "InvalidArg"), _ -> fsharpModule com ctx r t i thisArg args
     | "Raise", [ arg ] -> makeThrow r t arg |> Some
     | "Reraise", _ ->
         match ctx.CaughtException with
@@ -1992,14 +1991,48 @@ let createArray (com: ICompiler) ctx r t i count value =
     | Array(typ, _), None ->
         let value = getZero com ctx typ
 
-        Value(NewArray(makeTuple None true [ value; count ] |> ArrayFrom, typ, MutableArray), r)
+        let countIdent =
+            FSharp2Fable.Helpers.getIdentUniqueName com ctx "count"
+            |> makeTypedIdent Int32.Number
+
+        let body =
+            Value(NewArray(makeTuple None true [ value; IdentExpr countIdent ] |> ArrayFrom, typ, MutableArray), r)
+
+        Fable.Let(countIdent, count, body)
     | Array(typ, _), Some value ->
-        Value(NewArray(makeTuple None true [ value; count ] |> ArrayFrom, typ, MutableArray), r)
+        let countIdent =
+            FSharp2Fable.Helpers.getIdentUniqueName com ctx "count"
+            |> makeTypedIdent Int32.Number
+
+        let body =
+            Value(NewArray(makeTuple None true [ value; IdentExpr countIdent ] |> ArrayFrom, typ, MutableArray), r)
+
+        Fable.Let(countIdent, count, body)
     | _ ->
         $"Expecting an array type but got %A{t}"
         |> addErrorAndReturnNull com ctx.InlinePath r
 
 let copyToArray (com: ICompiler) r t (i: CallInfo) args =
+    let args =
+        match args with
+        | [ source; sourceIndex; target; targetIndex; count ] ->
+            [
+                source
+                TypeCast(sourceIndex, Int32.Number)
+                target
+                TypeCast(targetIndex, Int32.Number)
+                TypeCast(count, Int32.Number)
+            ]
+        | [ source; target; count ] ->
+            [
+                source
+                makeIntConst 0
+                target
+                makeIntConst 0
+                TypeCast(count, Int32.Number)
+            ]
+        | _ -> args
+
     makeLibCall com r t i "Array" "copyTo" args |> Some
 
 let arrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =

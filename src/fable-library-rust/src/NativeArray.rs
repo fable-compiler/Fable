@@ -1,7 +1,7 @@
 pub mod NativeArray_ {
     use crate::Global_::SR::indexOutOfBounds;
+    use crate::Native_::{make_compare, make_compare_from, mkRefMut, partial_compare, seq_to_iter, vec};
     use crate::Native_::{Func1, Func2, Hashable, Lrc, LrcPtr, MutCell, NullableRef, Seq, Vec};
-    use crate::Native_::{make_compare, mkRefMut, partial_compare, seq_to_iter, vec};
     use crate::System::Collections::Generic::IComparer_1;
 
     // -----------------------------------------------------------
@@ -177,12 +177,33 @@ pub mod NativeArray_ {
         array_from(it.collect())
     }
 
-    pub fn binarySearch<T: Clone + PartialOrd>(a: Array<T>, v: T) -> i32 {
-        let res = a.binary_search_by(|x| partial_compare(x, &v));
-        match res {
-            Ok(i) => i as i32,
-            Err(i) => !i as i32,
+    fn binary_search_by<T: Clone, F>(a: Array<T>, index: i32, count: i32, mut compare: F) -> i32
+    where
+        F: FnMut(&T) -> std::cmp::Ordering,
+    {
+        let len = a.len() as i32;
+        if index < 0 || index > len || count < 0 || count > len - index {
+            panic!("{}", indexOutOfBounds());
         }
+
+        let mut low = index;
+        let mut high = index + count - 1;
+
+        while low <= high {
+            let mid = low + (high - low) / 2;
+            match compare(&a[mid]) {
+                std::cmp::Ordering::Less => low = mid + 1,
+                std::cmp::Ordering::Greater => high = mid - 1,
+                std::cmp::Ordering::Equal => return mid,
+            }
+        }
+
+        !low
+    }
+
+    pub fn binarySearch<T: Clone + PartialOrd>(a: Array<T>, v: T) -> i32 {
+        let count = a.len() as i32;
+        binary_search_by(a, 0, count, |x| partial_compare(x, &v))
     }
 
     pub fn binarySearch2<T: Clone + 'static>(
@@ -190,12 +211,13 @@ pub mod NativeArray_ {
         v: T,
         comparer: LrcPtr<dyn IComparer_1<T>>,
     ) -> i32 {
-        let cmp = make_compare(Func2::new(move |x: T, y: T| comparer.Compare(x, y)));
-        let res = a.binary_search_by(|x| cmp(x, &v));
-        match res {
-            Ok(i) => i as i32,
-            Err(i) => !i as i32,
-        }
+        let count = a.len() as i32;
+        let cmp = make_compare_from(comparer);
+        binary_search_by(a, 0, count, |x| cmp(x, &v))
+    }
+
+    pub fn binarySearch3<T: Clone + PartialOrd>(a: Array<T>, index: i32, count: i32, v: T) -> i32 {
+        binary_search_by(a, index, count, |x| partial_compare(x, &v))
     }
 
     pub fn binarySearch4<T: Clone + 'static>(
@@ -205,17 +227,8 @@ pub mod NativeArray_ {
         v: T,
         comparer: LrcPtr<dyn IComparer_1<T>>,
     ) -> i32 {
-        let len = a.len() as i32;
-        if index < 0 || index >= len || count < 0 || index + count > len {
-            panic!("{}", indexOutOfBounds());
-        }
-        let range = index as usize..(index + count) as usize;
-        let cmp = make_compare(Func2::new(move |x: T, y: T| comparer.Compare(x, y)));
-        let res = a.as_slice()[range].binary_search_by(|x| cmp(x, &v));
-        match res {
-            Ok(i) => (index as usize + i) as i32,
-            Err(i) => !(index as usize + i) as i32,
-        }
+        let cmp = make_compare_from(comparer);
+        binary_search_by(a, index, count, |x| cmp(x, &v))
     }
 
     pub fn exists<T: Clone + 'static>(a: Array<T>, predicate: Func1<T, bool>) -> bool {
@@ -388,8 +401,7 @@ pub mod NativeArray_ {
     }
 
     pub fn sortWith<T: Clone + 'static>(a: Array<T>, comparer: LrcPtr<dyn IComparer_1<T>>) {
-        let cmp = Func2::new(move |x: T, y: T| comparer.Compare(x, y));
-        a.get_mut().sort_by(make_compare(cmp));
+        a.get_mut().sort_by(make_compare_from(comparer));
     }
 
     pub fn sortWith2<T: Clone + 'static>(
@@ -403,8 +415,7 @@ pub mod NativeArray_ {
             panic!("{}", indexOutOfBounds());
         }
         let range = index as usize..(index + count) as usize;
-        let cmp = Func2::new(move |x: T, y: T| comparer.Compare(x, y));
-        a.get_mut()[range].sort_by(make_compare(cmp));
+        a.get_mut()[range].sort_by(make_compare_from(comparer));
     }
 
     pub fn toArray<T: Clone>(a: Array<T>) -> Array<T> {
