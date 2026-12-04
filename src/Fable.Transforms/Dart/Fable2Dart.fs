@@ -1202,6 +1202,9 @@ module Util =
 
     let transformCast (com: IDartCompiler) (ctx: Context) targetType returnStrategy (expr: Fable.Expr) =
         match targetType, expr with
+        | Fable.DeclaredType({ FullName = fullName }, _), _ when fullName.StartsWith("Microsoft.FSharp.Core.Printf") ->
+            com.Transform(ctx, returnStrategy, expr)
+
         | Fable.DeclaredType(baseEnt, _), _ when typeImplementsOrExtends com baseEnt expr.Type ->
             com.Transform(ctx, returnStrategy, expr)
 
