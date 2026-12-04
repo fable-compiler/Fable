@@ -16,6 +16,10 @@ let private indexNotFound () =
 let private differentLengths (paramName: string) =
     invalidArg paramName "The arrays have different lengths."
 
+let private checkNonNull (paramName: string) (array: 'T[]) =
+    if isNull (box array) then
+        nullArg paramName
+
 // Pay attention when benchmarking to append and filter functions below
 // if implementing via native JS array .concat() and .filter() do not fall behind due to js-native transitions.
 
@@ -58,6 +62,8 @@ let filter (predicate: 'T -> bool) (array: 'T[]) =
 
 // intentionally returns target instead of unit
 let fill (target: 'T[]) (targetIndex: int) (count: int) (value: 'T) : 'T[] =
+    checkNonNull "target" target
+
     if targetIndex < 0 then
         invalidArg "targetIndex" SR.inputMustBeNonNegative
 
@@ -71,6 +77,8 @@ let fill (target: 'T[]) (targetIndex: int) (count: int) (value: 'T) : 'T[] =
     fillImpl target value targetIndex count
 
 let getSubArray (array: 'T[]) (start: int) (count: int) : 'T[] =
+    checkNonNull "array" array
+
     if start < 0 then
         invalidArg "startIndex" SR.inputMustBeNonNegative
 
@@ -371,6 +379,12 @@ let replicate count initial ([<OptionalArgument; Inject>] cons: Cons<'T>) =
 
     result
 
+let checkNonNegativeCount (count: int) : int =
+    if count < 0 then
+        invalidArg "count" (SR.inputMustBeNonNegative + "\ncount = " + string count)
+
+    count
+
 let copy (array: 'T[]) =
     // if isTypedArrayImpl array then
     //     let res = allocateArrayFrom array array.Length
@@ -391,6 +405,9 @@ let private argumentOutOfRange (paramName: string) (value: int) (requirement: st
 
 // System.Array.Copy compiles to this function, so it cannot call System.Array.Copy itself
 let copyTo (source: 'T[]) (sourceIndex: int) (target: 'T[]) (targetIndex: int) (count: int) =
+    checkNonNull "sourceArray" source
+    checkNonNull "destinationArray" target
+
     if count < 0 then
         argumentOutOfRange "length" count "a non-negative value."
 
@@ -772,20 +789,16 @@ let permute f (array: 'T[]) =
 
 let setSlice (target: 'T[]) (lower: int option) (upper: int option) (source: 'T[]) =
     let lower = defaultArg lower 0
-    let upper = defaultArg upper -1
 
-    let length =
-        (if upper >= 0 then
-             upper
-         else
-             target.Length - 1)
-        - lower
-    // can't cast to TypedArray, so can't use TypedArray-specific methods
-    // if isTypedArrayImpl target && source.Length <= length then
-    //     typedArraySetImpl target source lower
-    // else
-    for i = 0 to length do
-        target.[i + lower] <- source.[i]
+    let upper =
+        match upper with
+        | Some upper -> upper
+        | None -> target.Length - 1
+
+    let count = upper - lower + 1
+
+    if count > 0 then
+        copyTo source 0 target lower count
 
 // Sorts xs by the keys that projection returns, like Array.sortInPlaceBy in FSharp.Core:
 // - projection is called once for each element, in order, before any comparison, and not at all when
@@ -806,6 +819,7 @@ let setSlice (target: 'T[]) (lower: int option) (upper: int option) (source: 'T[
 // smaller?". Do not rewrite one as Compare(earlier, later) > 0: the two differ for a comparer that
 // never returns 0, and this form gives the same order as .NET and V8 (see the NeverEqualKey tests).
 let sortInPlaceBy (projection: 'a -> 'b) (xs: 'a[]) ([<Inject>] comparer: IComparer<'b>) : unit =
+    checkNonNull "array" xs
     let len = xs.Length
 
     if len > 1 then
@@ -967,6 +981,7 @@ let sortInPlaceBy (projection: 'a -> 'b) (xs: 'a[]) ([<Inject>] comparer: ICompa
             arraySetItemImpl xs i (arrayGetItemImpl items (arrayGetItemImpl order i))
 
 let sortInPlace (xs: 'T[]) ([<Inject>] comparer: IComparer<'T>) =
+    checkNonNull "array" xs
     sortInPlaceWithImpl (fun x y -> comparer.Compare(x, y)) xs
 
 let inline internal sortInPlaceWith (comparer: 'T -> 'T -> int) (xs: 'T[]) =
@@ -991,6 +1006,8 @@ let sortWith (comparer: 'T -> 'T -> int) (xs: 'T[]) : 'T[] = sortInPlaceWith com
 
 // `comparer` must be the default comparer of an integer type, a typed array then sorts the same way without it
 let sortIntegersInPlace (xs: 'T[]) (comparer: IComparer<'T>) : unit =
+    checkNonNull "array" xs
+
     if isTypedArrayImpl xs then
         sortInPlaceNumericImpl xs
     else
@@ -1233,19 +1250,42 @@ let tail (array: 'T[]) =
 
     skipImpl array 1
 
+let private resizeArrayIndexOutOfRange () =
+    raise (
+        System.ArgumentOutOfRangeException(
+            "index",
+            "Index was out of range. Must be non-negative and less than the size of the collection."
+        )
+    )
+
 let item (index: int) (array: 'T[]) : 'T =
     let value = arrayAccessImpl index array
 
     // Only an out-of-range index reads undefined, so the bounds are checked on that path alone
     if emitJsExpr value "$0 === undefined" && (index < 0 || index >= array.Length) then
-        invalidArg "index" "Index was outside the bounds of the array."
+        resizeArrayIndexOutOfRange ()
     else
         value
 
 // Using `set` seems to cause issues with the TS
 let setItem (array: 'T[]) (index: int) (value: 'T) =
     if index < 0 || index >= array.Length then
-        invalidArg "index" "Index was outside the bounds of the array."
+        resizeArrayIndexOutOfRange ()
+    else
+        arraySetItemImpl array index value
+
+let arrayItem (index: int) (array: 'T[]) : 'T =
+    let value = arrayAccessImpl index array
+
+    // Only an out-of-range index reads undefined, so the bounds are checked on that path alone
+    if emitJsExpr value "$0 === undefined" && (index < 0 || index >= array.Length) then
+        raise (System.IndexOutOfRangeException())
+    else
+        value
+
+let arraySetItem (array: 'T[]) (index: int) (value: 'T) =
+    if index < 0 || index >= array.Length then
+        raise (System.IndexOutOfRangeException())
     else
         arraySetItemImpl array index value
 
@@ -1521,6 +1561,7 @@ let transpose (arrays: 'T[] seq) ([<OptionalArgument; Inject>] cons: Cons<'T>) :
         result
 
 let insertAt (index: int) (y: 'T) (xs: 'T[]) ([<OptionalArgument; Inject>] cons: Cons<'T>) : 'T[] =
+    checkNonNull "source" xs
     let len = xs.Length
 
     if index < 0 || index > len then
@@ -1539,6 +1580,7 @@ let insertAt (index: int) (y: 'T) (xs: 'T[]) ([<OptionalArgument; Inject>] cons:
     target
 
 let insertManyAt (index: int) (ys: seq<'T>) (xs: 'T[]) ([<OptionalArgument; Inject>] cons: Cons<'T>) : 'T[] =
+    checkNonNull "source" xs
     let len = xs.Length
 
     if index < 0 || index > len then
@@ -1696,6 +1738,8 @@ let randomSample (count: int) (xs: 'T[]) : 'T[] =
     randomSampleWith (System.Random()) count xs
 
 let removeAt (index: int) (xs: 'T[]) : 'T[] =
+    checkNonNull "source" xs
+
     if index < 0 || index >= xs.Length then
         invalidArg "index" SR.indexOutOfBounds
 
@@ -1708,19 +1752,26 @@ let removeAt (index: int) (xs: 'T[]) : 'T[] =
     )
 
 let removeManyAt (index: int) (count: int) (xs: 'T[]) : 'T[] =
-    // Unlike FSharp.Core, a negative count removes nothing instead of duplicating items
-    if index < 0 || index > xs.Length - count || index > xs.Length then
+    checkNonNull "source" xs
+
+    if index < 0 || index > xs.Length - count then
         invalidArg "index" "index must be within bounds of the array"
 
-    let mutable i = -1
+    let length = xs.Length - count
+    let result = allocateArrayFrom xs length
 
-    xs
-    |> filter (fun _ ->
-        i <- i + 1
-        i < index || i >= index + count
-    )
+    if index > 0 then
+        copyTo xs 0 result 0 index
+
+    let remaining = length - index
+
+    if remaining > 0 then
+        copyTo xs (index + count) result index remaining
+
+    result
 
 let updateAt (index: int) (y: 'T) (xs: 'T[]) ([<OptionalArgument; Inject>] cons: Cons<'T>) : 'T[] =
+    checkNonNull "source" xs
     let len = xs.Length
 
     if index < 0 || index >= len then
@@ -1747,7 +1798,7 @@ let resize
     : unit
     =
     if newSize < 0 then
-        invalidArg "newSize" "The input must be non-negative."
+        raise (System.ArgumentOutOfRangeException("newSize", "Non-negative number required."))
 
     let zero = defaultArg zero Unchecked.defaultof<_>
 

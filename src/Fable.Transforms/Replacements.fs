@@ -2650,14 +2650,19 @@ let binarySearch (com: ICompiler) ctx r t rangeMeth (ar: Expr) args =
     | [ index; length; value; comparer ] -> call rangeMeth [ index; length; value ] (Some comparer)
     | _ -> None
 
-let arrayGetItem (com: ICompiler) r (t: Type) (args: Expr list) (signatureArgTypes: Type list) =
-    let item =
-        Helper.LibCall(com, "Array", "item", t, args, signatureArgTypes, ?loc = r)
+let private getItemWith (meth: string) (com: ICompiler) r (t: Type) (args: Expr list) (signatureArgTypes: Type list) =
+    let item = Helper.LibCall(com, "Array", meth, t, args, signatureArgTypes, ?loc = r)
 
     match args with
     // V8 cannot specialise the read inside the shared `item` once it sees many array kinds
     | [ idx; ar ] -> readAtCallSite com r t ar idx item |> Some
     | _ -> Some item
+
+let arrayGetItem (com: ICompiler) r (t: Type) (args: Expr list) (signatureArgTypes: Type list) =
+    getItemWith "arrayItem" com r t args signatureArgTypes
+
+let resizeArrayGetItem (com: ICompiler) r (t: Type) (args: Expr list) (signatureArgTypes: Type list) =
+    getItemWith "item" com r t args signatureArgTypes
 
 let resizeArrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName, thisArg, args with
@@ -2670,7 +2675,7 @@ let resizeArrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (this
         Helper.GlobalCall("Array", t, args, memb = "from", ?loc = r)
         |> withTag "array"
         |> Some
-    | "get_Item", Some ar, [ idx ] -> arrayGetItem com r t [ idx; ar ] []
+    | "get_Item", Some ar, [ idx ] -> resizeArrayGetItem com r t [ idx; ar ] []
     | "set_Item", Some ar, [ idx; value ] ->
         Helper.LibCall(com, "Array", "setItem", t, [ ar; idx; value ], ?loc = r) |> Some
     | "CopyTo", Some ar, [ target ] ->
@@ -2861,6 +2866,11 @@ let arrayModule (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (_: Ex
         Value(NewArray(ArrayAlloc size, t, MutableArray), None)
 
     let createArray size value =
+        let size =
+            match size with
+            | Value(NumberConstant(NumberValue.Int32 n, _), _) when n >= 0 -> size
+            | _ -> Helper.LibCall(com, "Array", "checkNonNegativeCount", size.Type, [ size ], ?loc = r)
+
         match t, value with
         | Array(TypedArrayCompatible com MutableArray _ as t2, _), None -> newArrayAlloc size t2
         | Array(t2, _), value ->
@@ -2899,7 +2909,7 @@ let arrayModule (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (_: Ex
     | "Item", [ idx; ar ] -> arrayGetItem com r t [ idx; ar ] i.SignatureArgTypes
     | "Get", [ ar; idx ] -> arrayGetItem com r t [ idx; ar ] (i.SignatureArgTypes |> List.rev)
     | "Set", [ ar; idx; value ] ->
-        Helper.LibCall(com, "Array", "setItem", t, [ ar; idx; value ], i.SignatureArgTypes, ?loc = r)
+        Helper.LibCall(com, "Array", "arraySetItem", t, [ ar; idx; value ], i.SignatureArgTypes, ?loc = r)
         |> Some
     | "ZeroCreate", [ count ] -> createArray count None |> Some
     | "Create", [ count; value ] -> createArray count (Some value) |> Some

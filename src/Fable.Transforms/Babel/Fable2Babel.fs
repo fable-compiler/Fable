@@ -2878,10 +2878,16 @@ but thanks to the optimisation done below we get
         match fableExpr with
         | Fable.IdentExpr ident ->
             match ident.Type with
-            | Fable.Type.Array _ ->
+            | Fable.Type.Array(_, arrayKind) ->
                 match kind with
                 | Fable.ExprSet(TransformExpr com ctx index) ->
-                    libCall com ctx range "Array" "setItem" [] [ expr; index; value ]
+                    let meth =
+                        match arrayKind with
+                        | Fable.ResizeArray -> "setItem"
+                        | Fable.MutableArray
+                        | Fable.ImmutableArray -> "arraySetItem"
+
+                    libCall com ctx range "Array" meth [] [ expr; index; value ]
 
                 | _ -> assign range ret value
             | _ -> assign range ret value

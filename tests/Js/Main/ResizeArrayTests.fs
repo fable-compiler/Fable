@@ -468,6 +468,16 @@ let tests =
         throwsAnyError (fun () -> xs.[-1] <- 42)
         throwsAnyError (fun () -> xs.[10] <- 42)
 
+    testCase "ResizeArray index out of bounds raises ArgumentOutOfRangeException" <| fun _ ->
+        let xs = ResizeArray [1; 2; 3]
+        raisedExceptionType (fun () -> xs.[3]) |> equal "ArgumentOutOfRangeException"
+        raisedExceptionType (fun () -> xs.[-1]) |> equal "ArgumentOutOfRangeException"
+        raisedExceptionType (fun () -> xs.[3] <- 0) |> equal "ArgumentOutOfRangeException"
+        raisedExceptionType (fun () -> xs.[-1] <- 0) |> equal "ArgumentOutOfRangeException"
+        throwsError "Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')" (fun () -> xs.[3])
+        throwsError "Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index')" (fun () -> xs.[3] <- 0)
+        xs.Count |> equal 3
+
     testCase "ResizeArray uses reference equality not structural equality" <| fun _ -> // See #3718
         let xs = ResizeArray [0; 1; 2]
         let ys = ResizeArray [0; 1; 2]
