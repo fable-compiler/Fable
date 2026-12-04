@@ -1,7 +1,8 @@
 pub mod Exception_ {
     use crate::Native_::{Any, Box, Func0, LrcPtr};
     use crate::String_::{fromSlice, string};
-    use crate::System::Exception;
+    use crate::System::{ArgumentException, ArgumentNullException, ArgumentOutOfRangeException, Exception, IndexOutOfRangeException, InvalidOperationException};
+    use crate::System::Collections::Generic::KeyNotFoundException;
     use crate::Util_::new_Exception;
 
     #[cfg(feature = "no_std")]
@@ -25,7 +26,25 @@ pub mod Exception_ {
                 Some(s) => new_Exception(fromSlice(s)),
                 None => match err.downcast_ref::<LrcPtr<Exception>>() {
                     Some(ex) => ex.clone(),
-                    None => new_Exception(string("Unknown error")),
+                    None => match err.downcast_ref::<LrcPtr<ArgumentException>>() {
+                        Some(ex) => new_Exception(ex.as_ref().get_Message()),
+                        None => match err.downcast_ref::<LrcPtr<ArgumentNullException>>() {
+                            Some(ex) => new_Exception(ex.as_ref().get_Message()),
+                            None => match err.downcast_ref::<LrcPtr<ArgumentOutOfRangeException>>() {
+                                Some(ex) => new_Exception(ex.as_ref().get_Message()),
+                                None => match err.downcast_ref::<LrcPtr<InvalidOperationException>>() {
+                                    Some(ex) => new_Exception(ex.as_ref().get_Message()),
+                                    None => match err.downcast_ref::<LrcPtr<IndexOutOfRangeException>>() {
+                                        Some(ex) => new_Exception(ex.as_ref().get_Message()),
+                                        None => match err.downcast_ref::<LrcPtr<KeyNotFoundException>>() {
+                                            Some(ex) => new_Exception(ex.as_ref().get_Message()),
+                                            None => new_Exception(string("Unknown error")),
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
                 },
             },
         }

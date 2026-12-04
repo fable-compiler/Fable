@@ -383,17 +383,11 @@ let reduceBack reduction (source: 'T[]) : 'T =
     if isEmpty source then
         invalidOp SR.arrayWasEmpty
 
-    let folder i x acc =
-        if i = 0 then
-            x
-        else
-            reduction acc x
-
     let len = source.Length
     let mutable acc = source[len - 1]
 
-    for i = 1 to len do
-        acc <- folder (i - 1) source[len - i] acc
+    for i = len - 2 downto 0 do
+        acc <- reduction source[i] acc
 
     acc
 
@@ -467,12 +461,24 @@ let truncate (count: int) (source: 'T[]) : 'T[] =
 
     getSubArray source 0 count
 
-// TODO: Check array lengths
 let copyTo (source: 'T[]) sourceIndex (target: 'T[]) targetIndex count =
-    let diff = targetIndex - sourceIndex
+    if sourceIndex < 0 || targetIndex < 0 || count < 0 then
+        invalidArg "index" SR.indexOutOfBounds
 
-    for i = sourceIndex to sourceIndex + count - 1 do
-        target[i + diff] <- source[i]
+    if
+        sourceIndex > source.Length
+        || count > source.Length - sourceIndex
+        || targetIndex > target.Length
+        || count > target.Length - targetIndex
+    then
+        invalidArg "index" SR.indexOutOfBounds
+
+    if sourceIndex < targetIndex then
+        for i = count - 1 downto 0 do
+            target[targetIndex + i] <- source[sourceIndex + i]
+    else
+        for i = 0 to count - 1 do
+            target[targetIndex + i] <- source[sourceIndex + i]
 
 let tryFind (predicate: 'T -> bool) (source: 'T[]) : 'T option =
     let rec inner_loop i (predicate: 'T -> bool) (source: 'T[]) =
@@ -693,19 +699,33 @@ let inline private computeSlice bound lower upper length =
 
 let getSlice (source: 'T[]) (lower: int option) (upper: int option) : 'T[] =
     let start, stop = computeSlice 0 lower upper source.Length
-    getSubArray source start (stop - start + 1)
+
+    if start > stop then
+        [||]
+    else
+        getSubArray source start (stop - start + 1)
 
 let setSlice (target: 'T[]) (lower: int option) (upper: int option) (source: 'T[]) : unit =
-    let start = defaultArg lower 0
-    let stop = defaultArg upper (target.Length - 1)
-    setSubArray target start (stop - start + 1) source
+    let start, stop = computeSlice 0 lower upper target.Length
+
+    if start <= stop then
+        setSubArray target start (stop - start + 1) source
 
 let sortInPlaceWith (comparer: 'T -> 'T -> int) (source: 'T[]) : unit = System.Array.Sort(source, comparer)
 
 let sortInPlace (source: 'T[]) : unit = sortInPlaceWith compare source
 
 let sortInPlaceBy (projection: 'T -> 'U) (source: 'T[]) : unit =
-    sortInPlaceWith (fun x y -> compare (projection x) (projection y)) source
+    let len = source.Length
+
+    if len > 1 then
+        let decorated = Array.init len (fun i -> i, projection source[i])
+        sortInPlaceWith (fun (_, x) (_, y) -> compare x y) decorated
+        let current = Array.copy source
+
+        for i = 0 to len - 1 do
+            let sourceIndex, _ = decorated[i]
+            source[i] <- current[sourceIndex]
 
 // let sortInPlaceWithComparer (source: 'T[]) (comparer: IComparer<'T>): 'T[] =
 //     sortInPlaceWith (fun x y -> comparer.Compare(x, y)) source

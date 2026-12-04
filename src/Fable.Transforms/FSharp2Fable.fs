@@ -53,7 +53,7 @@ let private transformBaseConsCall
 
         makeCall r Fable.Unit callInfo baseRef
     | None ->
-        if not baseCons.IsImplicitConstructor then
+        if not baseCons.IsImplicitConstructor && not (com.Options.Language = Rust) then
             WarningCodes.nonPrimaryBaseConstructor |> addWarningWithCode com [] r
 
         match makeCallFrom com ctx r Fable.Unit genArgs None baseArgs baseCons with

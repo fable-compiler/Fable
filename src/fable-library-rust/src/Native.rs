@@ -67,6 +67,7 @@ pub mod Native_ {
     }
 
     use crate::System::Collections::Generic::EqualityComparer_1;
+    use crate::System::Collections::Generic::IComparer_1;
     use crate::System::Collections::Generic::IEnumerable_1;
     use crate::System::Collections::Generic::IEnumerator_1;
     use crate::System::Collections::Generic::IEqualityComparer_1;
@@ -426,6 +427,16 @@ pub mod Native_ {
         comparer: Func2<T, T, i32>,
     ) -> impl Fn(&T, &T) -> Ordering {
         move |x, y| match comparer(x.clone(), y.clone()) {
+            i if i < 0 => Ordering::Less,
+            i if i > 0 => Ordering::Greater,
+            _ => Ordering::Equal,
+        }
+    }
+
+    pub fn make_compare_from<T: Clone + 'static>(
+        comparer: LrcPtr<dyn IComparer_1<T>>,
+    ) -> impl Fn(&T, &T) -> Ordering {
+        move |x, y| match comparer.Compare(x.clone(), y.clone()) {
             i if i < 0 => Ordering::Less,
             i if i > 0 => Ordering::Greater,
             _ => Ordering::Equal,

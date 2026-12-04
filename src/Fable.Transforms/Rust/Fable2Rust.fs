@@ -796,6 +796,39 @@ module TypeInfo =
     let transformGenArgs com ctx genArgs : Rust.GenericArgs option =
         genArgs |> transformGenTypes com ctx |> mkTypesGenericArgs
 
+    let transformCallGenArgs com ctx (callInfo: Fable.CallInfo) (callArgs: Fable.Expr list) (selector: string) =
+        let parameterTypes =
+            (callInfo.ThisArg
+             |> Option.toList
+             |> List.map (fun (arg: Fable.Expr) -> arg.Type))
+            @ (callArgs |> List.map (fun (arg: Fable.Expr) -> arg.Type))
+
+        let rec contains (genArg: Fable.Type) (typ: Fable.Type) =
+            typ = genArg || typ.Generics |> List.exists (contains genArg)
+
+        let rec isInferred (genArg: Fable.Type) =
+            parameterTypes |> List.exists (contains genArg)
+            || (not (List.isEmpty genArg.Generics) && genArg.Generics |> List.forall isInferred)
+
+        let genArgsOpt =
+            callInfo.GenericArgs
+            |> List.choose (fun genArg ->
+                if isUnitOfMeasure genArg then
+                    None
+                elif isInferred genArg then
+                    Some(mkInferTy ())
+                else
+                    Some(transformType com ctx genArg)
+            )
+            |> mkTypesGenericArgs
+
+        let needGenArgs =
+            List.isEmpty callArgs
+            || selector.EndsWith("::new_with_capacity", StringComparison.Ordinal)
+            || (callInfo.GenericArgs |> List.exists (isInferred >> not))
+
+        genArgsOpt, needGenArgs
+
     // // if type cannot be resolved, make it unit type
     // let resolveType com ctx t =
     //     match t with
@@ -2999,10 +3032,8 @@ module Util =
             | _ -> makeInstanceCall com ctx info.Name calleeExpr args
 
         | Fable.Import(info, t, r) ->
-            // library imports without args need explicit genArgs
-            // this is for imports like Array.empty, Seq.empty etc.
-            let needGenArgs =
-                List.isEmpty callArgs || info.Selector.EndsWith("::new_with_capacity")
+            let explicitGenArgsOpt, needGenArgs =
+                transformCallGenArgs com ctx callInfo callArgs info.Selector
 
             match callInfo.ThisArg, info.Kind with
             | Some thisArg, Fable.MemberImport memberRef ->
@@ -3038,6 +3069,7 @@ module Util =
                                                                                                  [ _delegateType
                                                                                                    argsType ]) ->
                             transformGenArgs com ctx [ argsType ]
+                        | _ when not (List.isEmpty callInfo.GenericArgs) -> explicitGenArgsOpt
                         | _ -> transformGenArgs com ctx typ.Generics
                     else
                         None
@@ -3559,12 +3591,20 @@ module Util =
         | Some expr ->
             let err = transformExpr com ctx expr
 
-            let msg =
-                match expr.Type with
-                | Fable.String -> err
-                | _ -> mkMethodCallExpr "get_Message" None err []
-
-            mkMacroExpr "panic" [ mkStrLitExpr "{}"; msg ]
+            match expr.Type with
+            | Fable.String -> mkMacroExpr "panic" [ mkStrLitExpr "{}"; err ]
+            | Fable.DeclaredType(ent, _) when
+                ent.FullName = "System.Exception"
+                || ent.FullName.EndsWith("Exception", StringComparison.Ordinal)
+                ->
+                let msg = mkMethodCallExpr "get_Message" None err []
+                mkMacroExpr "panic" [ mkStrLitExpr "{}"; msg ]
+            | Fable.Any ->
+                let panicAny = mkGenericPathExpr [ "std"; "panic"; "panic_any" ] None
+                mkCallExpr panicAny [ err ]
+            | _ ->
+                let msg = mkMethodCallExpr "get_Message" None err []
+                mkMacroExpr "panic" [ mkStrLitExpr "{}"; msg ]
 
     let transformCurry (com: IRustCompiler) (ctx: Context) arity (expr: Fable.Expr) : Rust.Expr =
         com.TransformExpr(ctx, Replacements.Api.curryExprAtRuntime com arity expr)
