@@ -1,5 +1,5 @@
 ---
-last_commit_released: 9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a
+last_commit_released: 35345a734d33ee1cb03c114a22e7b1ddb89ea51a
 pre_release: beta
 include:
   - ../fable-library-beam/
@@ -28,6 +28,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 6.0.0-beta.2 - 2026-12-04
+
+### 🐞 Bug Fixes
+
+* *(dart)* Fix printfn and ** operator (#5405) ([35345a73](https://github.com/fable-compiler/Fable/commit/35345a734d33ee1cb03c114a22e7b1ddb89ea51a))
+
+<strong><small>[View changes on Github](https://github.com/fable-compiler/Fable/compare/9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a..35345a734d33ee1cb03c114a22e7b1ddb89ea51a)</small></strong>
 
 ## 6.0.0-beta.1 - 2026-12-04
 
