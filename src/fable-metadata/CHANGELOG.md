@@ -1,5 +1,5 @@
 ---
-last_commit_released: 5ee8bbb832d9677ad702104ded8e00c09619393f
+last_commit_released: 9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a
 updaters:
   - package.json:
       file: package.json
@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 2.2.1 - 2026-12-04
+
+### 🐞 Bug Fixes
+
+* *(repl)* Update fable-metadata to .NET 11 / F# Core 11 (#5392) ([1f13ee32](https://github.com/fable-compiler/Fable/commit/1f13ee32140c9682060c52efe58d121a0fa6a106))
+
+<strong><small>[View changes on Github](https://github.com/fable-compiler/Fable/compare/5ee8bbb832d9677ad702104ded8e00c09619393f..9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a)</small></strong>
 
 ## 2.2.0 - 2026-10-21
 
