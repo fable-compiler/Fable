@@ -946,16 +946,44 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
 
     let comparer = StringOrdinalComparer()
     let dllPath = PrecompiledInfoImpl.GetDllPath(fableModulesDir)
+    let baseDir = PrecompiledInfoImpl.GetBaseDir(fableModulesDir)
+
+    let resolve (path: string) =
+        if IO.Path.IsPathRooted path then
+            path
+        else
+            IO.Path.Combine(baseDir, path) |> Fable.Path.normalizeFullPath
+
+    let files =
+        info.Files
+        |> Map.map (fun _ file -> { file with OutPath = file.OutPath |> Option.map resolve })
+
+    // A fable-library that is not a directory (a package name) has no "./" or "../" prefix
+    let fableLibDir =
+        if Fable.Path.isRelativePath info.FableLibDir then
+            resolve info.FableLibDir
+        else
+            info.FableLibDir
 
     member _.CompilerVersion = info.CompilerVersion
     member _.CompilerOptions = info.CompilerOptions
-    member _.Files = info.Files
-    member _.FableLibDir = info.FableLibDir
+    member _.Files = files
+    member _.FableLibDir = fableLibDir
     member _.Packages = info.Packages
     member _.DllPath = dllPath
 
     member _.TryPrecompiledOutPath(normalizedFullPath: string) =
-        Map.tryFind normalizedFullPath info.Files |> Option.bind (fun f -> f.OutPath)
+        Map.tryFind normalizedFullPath files |> Option.bind (fun f -> f.OutPath)
+
+    static member private GetBaseDir(fableModulesDir: string) : string =
+        Fable.Path.normalizeFullPath fableModulesDir |> IO.Path.GetDirectoryName
+
+    static member private ToRelativePath(baseDir: string, isDir: bool, path: string) : string =
+        if IO.Path.IsPathRooted path then
+            Fable.Path.getRelativeFileOrDirPath true baseDir isDir (Fable.Path.normalizeFullPath path)
+            |> Fable.Path.normalizePath
+        else
+            path
 
     static member GetDllPath(fableModulesDir: string) : string =
         IO.Path.Combine(fableModulesDir, Fable.Naming.fablePrecompile + ".dll")
@@ -1047,11 +1075,23 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
 
         let inlineExprHeaders = inlineExprs |> Array.map (snd >> Array.head >> fst)
 
+        let baseDir = PrecompiledInfoImpl.GetBaseDir(fableModulesDir)
+
+        let files =
+            files
+            |> Map.map (fun _ (file: PrecompiledFileJson) ->
+                { file with
+                    OutPath =
+                        file.OutPath
+                        |> Option.map (fun path -> PrecompiledInfoImpl.ToRelativePath(baseDir, false, path))
+                }
+            )
+
         {
             CompilerVersion = Fable.Literals.VERSION
             CompilerOptions = compilerOptions
             Files = files
-            FableLibDir = fableLibDir
+            FableLibDir = PrecompiledInfoImpl.ToRelativePath(baseDir, true, fableLibDir)
             InlineExprHeaders = inlineExprHeaders
             Packages = defaultArg packages [||]
         }

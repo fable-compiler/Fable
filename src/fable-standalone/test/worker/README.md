@@ -34,8 +34,9 @@ The parsed fixture carries one warning and one error, checked for their FCS code
 Finally it tokenizes a snippet with a multi-line string and an inactive `#if` block, and asks for the
 semantic classification of the parsed fixture.
 
-With `--precompiled`, it compiles a call to an inline member of the precompiled library and checks
-that every import of the output comes from `fable-library-js`.
+With `--precompiled`, it compiles a call to an inline member and a call to a member that is not
+inline of the precompiled library. It checks that the inline member imports from `fable-library-js`
+and that the other member is imported from the output file of the precompiled library.
 
 Beyond "the compile finished and returned a module per file", it measures the **stack headroom the
 compiler is handed for each file** and fails if it drifts between files.
