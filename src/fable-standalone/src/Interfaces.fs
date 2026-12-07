@@ -264,8 +264,11 @@ type IFableManager =
 
     /// `otherOptions` are the F# compiler options. Fable reads `--define` and the `DEBUG` define
     /// from them. Fable does not use the optimized F# AST, also with `--optimize+`.
-    /// `FABLE_STANDALONE` is always defined.
-    abstract CreateChecker: references: string[] * readAllBytes: (string -> byte[]) * otherOptions: string[] -> IChecker
+    /// `FABLE_STANDALONE`, `FABLE_COMPILER` and `FABLE_COMPILER_6` are always defined.
+    /// `language` is the language given later to `CompileToTargetAst`: it adds the
+    /// define of that language (`FABLE_COMPILER_JAVASCRIPT`, `FABLE_COMPILER_PYTHON`, ...).
+    abstract CreateChecker:
+        references: string[] * readAllBytes: (string -> byte[]) * otherOptions: string[] * ?language: string -> IChecker
 
     abstract ClearCache: checker: IChecker -> unit
 

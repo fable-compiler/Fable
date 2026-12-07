@@ -50,6 +50,7 @@ type FableState =
         References: string[]
         Reader: string -> byte[]
         OtherFSharpOptions: string[]
+        Language: string option
         PrecompiledInfo: PrecompiledState option
     }
 
@@ -109,7 +110,7 @@ type SourceWriter(sourceMaps: bool, language: string, precompiledInfo: Precompil
 
     member _.Result = sb.ToString()
 
-let makeFableState (config: FableStateConfig) otherFSharpOptions =
+let makeFableState (config: FableStateConfig) otherFSharpOptions (language: string option) =
     async {
         match config with
         | Init(refsDirUrl, extraRefs, refsExtraSuffix, precompiledInfo) ->
@@ -138,7 +139,9 @@ let makeFableState (config: FableStateConfig) otherFSharpOptions =
             let! reader = getAssemblyReader (getBlobUrl, references) |> Async.AwaitPromise
 
             let (checker, checkerTime) =
-                measureTime (fun () -> manager.CreateChecker(references, reader, otherFSharpOptions)) ()
+                measureTime
+                    (fun () -> manager.CreateChecker(references, reader, otherFSharpOptions, ?language = language))
+                    ()
 
             return
                 {
@@ -148,17 +151,28 @@ let makeFableState (config: FableStateConfig) otherFSharpOptions =
                     References = references
                     Reader = reader
                     OtherFSharpOptions = otherFSharpOptions
+                    Language = language
                     PrecompiledInfo = precompiledFiles
                 }
 
         | Initialized fable ->
             // We don't need to recreate the checker
-            if fable.OtherFSharpOptions = otherFSharpOptions then
+            let sameLanguage =
+                Option.map fableLibraryDir fable.Language = Option.map fableLibraryDir language
+
+            if fable.OtherFSharpOptions = otherFSharpOptions && sameLanguage then
                 return fable
             else
                 let (checker, checkerTime) =
                     measureTime
-                        (fun () -> fable.Manager.CreateChecker(fable.References, fable.Reader, otherFSharpOptions))
+                        (fun () ->
+                            fable.Manager.CreateChecker(
+                                fable.References,
+                                fable.Reader,
+                                otherFSharpOptions,
+                                ?language = language
+                            )
+                        )
                         ()
 
                 return
@@ -166,6 +180,7 @@ let makeFableState (config: FableStateConfig) otherFSharpOptions =
                         Checker = checker
                         LoadTime = checkerTime
                         OtherFSharpOptions = otherFSharpOptions
+                        Language = language
                     }
     }
 
@@ -228,8 +243,7 @@ let private compileCode fable fileName fsharpNames fsharpCodes language otherFSh
     async {
         let fableOptions, otherFSharpOptions = splitOptions otherFSharpOptions
 
-        // Check if we need to recreate the FableState because otherFSharpOptions have changed
-        let! fable = makeFableState (Initialized fable) otherFSharpOptions
+        let! fable = makeFableState (Initialized fable) otherFSharpOptions (Some language)
 
         let (parseResults, parsingTime) =
             measureTime
@@ -266,14 +280,14 @@ let private compileCode fable fileName fsharpNames fsharpCodes language otherFSh
                 Fable_transform = fableTransformTime
             }
 
-        return (compiledCode, errors, stats)
+        return (fable, compiledCode, errors, stats)
     }
 
 let private compileFiles fable fsharpNames fsharpCodes (filesToEmit: string[]) language otherFSharpOptions =
     async {
         let fableOptions, otherFSharpOptions = splitOptions otherFSharpOptions
 
-        let! fable = makeFableState (Initialized fable) otherFSharpOptions
+        let! fable = makeFableState (Initialized fable) otherFSharpOptions (Some language)
 
         let (parseResults, parsingTime) =
             measureTime
@@ -313,7 +327,7 @@ let private compileFiles fable fsharpNames fsharpCodes (filesToEmit: string[]) l
                 Fable_transform = fableTransformTime
             }
 
-        return (compiledCode.ToArray(), errors.ToArray(), stats)
+        return (fable, compiledCode.ToArray(), errors.ToArray(), stats)
     }
 
 let private describeError (er: exn) =
@@ -345,8 +359,13 @@ let rec loop (box: MailboxProcessor<Result<WorkerRequest, string>>) (state: Stat
         | None, Ok(CreateChecker(refsDirUrl, extraRefs, refsExtraSuffix, otherFSharpOptions, precompiledInfo)) ->
 
             try
+                let _, otherFSharpOptions = splitOptions otherFSharpOptions
+
                 let! fable =
-                    makeFableState (Init(refsDirUrl, extraRefs, refsExtraSuffix, precompiledInfo)) otherFSharpOptions
+                    makeFableState
+                        (Init(refsDirUrl, extraRefs, refsExtraSuffix, precompiledInfo))
+                        otherFSharpOptions
+                        None
 
                 state.Worker.Post(Loaded fable.Manager.Version)
                 return! loop box { state with Fable = Some fable }
@@ -374,9 +393,9 @@ let rec loop (box: MailboxProcessor<Result<WorkerRequest, string>>) (state: Stat
         | Some _, Ok(CreateChecker _) -> return! loop box state
 
         | Some fable, Ok(ParseCode(fsharpCode, otherFSharpOptions)) ->
-            // Check if we need to recreate the FableState because otherFSharpOptions have changed
-            let! fable = makeFableState (Initialized fable) otherFSharpOptions
-            // let res = fable.Manager.ParseFSharpScript(fable.Checker, FILE_NAME, fsharpCode, otherFSharpOptions)
+            let _, otherFSharpOptions = splitOptions otherFSharpOptions
+            let! fable = makeFableState (Initialized fable) otherFSharpOptions fable.Language
+
             let res =
                 fable.Manager.ParseAndCheckFileInProject(
                     fable.Checker,
@@ -388,14 +407,18 @@ let rec loop (box: MailboxProcessor<Result<WorkerRequest, string>>) (state: Stat
 
             ParsedCode res.Errors |> state.Worker.Post
 
-            return! loop box { state with CurrentResults = state.CurrentResults.Add(FILE_NAME, res) }
+            return!
+                loop
+                    box
+                    { state with
+                        Fable = Some fable
+                        CurrentResults = state.CurrentResults.Add(FILE_NAME, res)
+                    }
 
         | Some fable, Ok(ParseFile(file, fsharpCode, otherFSharpOptions)) ->
             try
-                // Check if we need to recreate the FableState because otherFSharpOptions have changed
-                let! fable = makeFableState (Initialized fable) otherFSharpOptions
-
-                // let res = fable.Manager.ParseFSharpScript(fable.Checker, FILE_NAME, fsharpCode, otherFSharpOptions)
+                let _, otherFSharpOptions = splitOptions otherFSharpOptions
+                let! fable = makeFableState (Initialized fable) otherFSharpOptions fable.Language
 
                 let names = fsharpCode |> Array.map (fun x -> x.Name)
                 let contents = fsharpCode |> Array.map (fun x -> x.Content)
@@ -406,51 +429,68 @@ let rec loop (box: MailboxProcessor<Result<WorkerRequest, string>>) (state: Stat
                 ParsedCode res.Errors |> state.Worker.Post
 
                 let newResults = state.CurrentResults.Add(file, res)
-                return! loop box { state with CurrentResults = newResults }
+
+                return!
+                    loop
+                        box
+                        { state with
+                            Fable = Some fable
+                            CurrentResults = newResults
+                        }
             with err ->
                 JS.console.error ("ParseNamedCode", err)
                 return! loop box state
 
         | Some fable, Ok(CompileCode(fsharpCode, language, otherFSharpOptions)) ->
-            try
-                let! (compiledCode, errors, stats) =
-                    compileCode fable FILE_NAME ([| FILE_NAME |]) ([| fsharpCode |]) language otherFSharpOptions
+            let! fable =
+                async {
+                    try
+                        let! (fable, compiledCode, errors, stats) =
+                            compileCode fable FILE_NAME ([| FILE_NAME |]) ([| fsharpCode |]) language otherFSharpOptions
 
-                CompilationFinished(compiledCode, language, errors, stats) |> state.Worker.Post
-            with er ->
-                JS.console.error er
-                CompilerCrashed(describeError er) |> state.Worker.Post
+                        CompilationFinished(compiledCode, language, errors, stats) |> state.Worker.Post
+                        return fable
+                    with er ->
+                        JS.console.error er
+                        CompilerCrashed(describeError er) |> state.Worker.Post
+                        return fable
+                }
 
-            return! loop box state
+            return! loop box { state with Fable = Some fable }
 
         | Some fable, Ok(CompileFiles(fsharpCode, filesToEmit, language, otherFSharpOptions)) ->
-            try
-                let codes = fsharpCode |> Array.map (fun c -> c.Content)
+            let! fable =
+                async {
+                    try
+                        let codes = fsharpCode |> Array.map (fun c -> c.Content)
 
-                let names =
-                    fsharpCode
-                    |> Array.mapi (fun i c ->
-                        if c.Name = "" then
-                            $"test{i}.fs"
-                        else
-                            c.Name
-                    )
+                        let names =
+                            fsharpCode
+                            |> Array.mapi (fun i c ->
+                                if c.Name = "" then
+                                    $"test{i}.fs"
+                                else
+                                    c.Name
+                            )
 
-                let filesToEmit =
-                    if Array.isEmpty filesToEmit then
-                        names
-                    else
-                        filesToEmit
+                        let filesToEmit =
+                            if Array.isEmpty filesToEmit then
+                                names
+                            else
+                                filesToEmit
 
-                let! (code, errors, stats) =
-                    compileFiles fable names codes filesToEmit language otherFSharpOptions
+                        let! (fable, code, errors, stats) =
+                            compileFiles fable names codes filesToEmit language otherFSharpOptions
 
-                CompilationsFinished(code, language, errors, stats) |> state.Worker.Post
-            with er ->
-                JS.console.error er
-                CompilerCrashed(describeError er) |> state.Worker.Post
+                        CompilationsFinished(code, language, errors, stats) |> state.Worker.Post
+                        return fable
+                    with er ->
+                        JS.console.error er
+                        CompilerCrashed(describeError er) |> state.Worker.Post
+                        return fable
+                }
 
-            return! loop box state
+            return! loop box { state with Fable = Some fable }
 
         | Some fable, Ok(Tokenize(id, source, defines)) ->
             Tokenized(id, fable.Manager.Tokenize(source, defines)) |> state.Worker.Post

@@ -8,6 +8,21 @@ module Literals =
     let JS_LIBRARY_VERSION = "2.14.0"
 
 type CompilerOptionsHelper =
+    static member StandardDefines(?language: Language) =
+        [
+            "FABLE_COMPILER"
+            "FABLE_COMPILER_6"
+            match language with
+            | Some Php -> "FABLE_COMPILER_PHP"
+            | Some Rust -> "FABLE_COMPILER_RUST"
+            | Some Dart -> "FABLE_COMPILER_DART"
+            | Some Python -> "FABLE_COMPILER_PYTHON"
+            | Some TypeScript -> "FABLE_COMPILER_TYPESCRIPT"
+            | Some JavaScript -> "FABLE_COMPILER_JAVASCRIPT"
+            | Some Beam -> "FABLE_COMPILER_BEAM"
+            | None -> ()
+        ]
+
     static member Make
         (
             ?language,

@@ -13,9 +13,10 @@ open FSharp.Compiler.SourceCodeServices
 open FSharp.Compiler.Symbols
 open FSharp.Compiler.Tokenization
 
-type CheckerImpl(checker: InteractiveChecker, otherOptions: string[]) =
+type CheckerImpl(checker: InteractiveChecker, otherOptions: string[], language: Language option) =
     member _.Checker = checker
     member _.OtherOptions = otherOptions
+    member _.Language = language
     interface IChecker
 
 let mapError (error: FSharpDiagnostic) =
@@ -42,7 +43,8 @@ type ParseAndCheckResults
         parseFileResultsOpt: FSharpParseFileResults option,
         checkFileResultsOpt: FSharpCheckFileResults option,
         checkProjectResults: FSharpCheckProjectResults,
-        otherFSharpOptions: string[]
+        otherFSharpOptions: string[],
+        checkerLanguage: Language option
     )
     =
 
@@ -56,6 +58,7 @@ type ParseAndCheckResults
     member _.ParseFileResultsOpt = parseFileResultsOpt
     member _.CheckFileResultsOpt = checkFileResultsOpt
     member _.CheckProjectResults = checkProjectResults
+    member _.CheckerLanguage = checkerLanguage
 
     interface IParseAndCheckResults with
         member _.OtherFSharpOptions = otherFSharpOptions
@@ -151,6 +154,7 @@ let makeCompiler fableLibrary typedArrays language fsharpOptions project fileNam
                 None
         )
         |> Array.toList
+        |> List.distinct
 
     let debugMode = define |> List.contains "DEBUG"
 
@@ -250,7 +254,7 @@ let parseAndCheckProject (checker: CheckerImpl) projectFileName fileNames source
     let project =
         lazy (makeProject projectOptions checkResults precompiledInfo projectLogs)
 
-    ParseAndCheckResults(project, projectLogs, None, None, checkResults, checker.OtherOptions)
+    ParseAndCheckResults(project, projectLogs, None, None, checkResults, checker.OtherOptions, checker.Language)
 
 let parseAndCheckFileInProject (checker: CheckerImpl) fileName projectFileName fileNames sources precompiledInfo =
     let results, checkResults, projectResults =
@@ -263,7 +267,15 @@ let parseAndCheckFileInProject (checker: CheckerImpl) fileName projectFileName f
     let project =
         lazy (makeProject projectOptions projectResults precompiledInfo projectLogs)
 
-    ParseAndCheckResults(project, projectLogs, Some results, Some checkResults, projectResults, checker.OtherOptions)
+    ParseAndCheckResults(
+        project,
+        projectLogs,
+        Some results,
+        Some checkResults,
+        projectResults,
+        checker.OtherOptions,
+        checker.Language
+    )
 
 type private FcsTextTag = FSharp.Compiler.Text.TextTag
 
@@ -666,6 +678,13 @@ let transformToTargetAst (com: CompilerImpl) (fableAst: Fable.File) : IFableResu
 
 let compileToTargetAst (results: IParseAndCheckResults) fileName fableLibrary typedArrays language : IFableResult =
     let res = results :?> ParseAndCheckResults
+
+    match res.CheckerLanguage with
+    | Some checkerLanguage when checkerLanguage <> language ->
+        failwith
+            $"Cannot compile to %A{language}: the checker was created for %A{checkerLanguage}. CreateChecker sets the language define, create one checker for each language."
+    | _ -> ()
+
     let project = res.GetProject()
 
     let com =
@@ -709,8 +728,16 @@ let init () =
     { new IFableManager with
         member _.Version = Fable.Literals.VERSION
 
-        member _.CreateChecker(references, readAllBytes, otherOptions) =
-            let otherOptions = Array.append [| "--define:FABLE_STANDALONE" |] otherOptions
+        member _.CreateChecker(references, readAllBytes, otherOptions, ?language) =
+            let language = language |> Option.map getLanguage
+
+            let otherOptions =
+                "FABLE_STANDALONE"
+                :: CompilerOptionsHelper.StandardDefines(?language = language)
+                |> List.map (fun define -> "--define:" + define)
+                |> List.toArray
+                |> Array.append otherOptions
+                |> Array.distinct
 
             let readAssembly (fileName: string) =
                 let bytes = readAllBytes fileName
@@ -725,7 +752,8 @@ let init () =
 
                 bytes
 
-            CheckerImpl(InteractiveChecker.Create(references, readAssembly, otherOptions), otherOptions) :> IChecker
+            CheckerImpl(InteractiveChecker.Create(references, readAssembly, otherOptions), otherOptions, language)
+            :> IChecker
 
         member _.ClearCache(checker) =
             let c = checker :?> CheckerImpl

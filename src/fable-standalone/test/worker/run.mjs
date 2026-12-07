@@ -471,20 +471,90 @@ if (precompiledInfo) {
     }
 }
 
-// The options of the checker are the options that Fable reads.
+// Defines: the standard Fable defines come from the compiler, and the options of the checker
+// are the options that Fable reads.
 {
-    const source = ["module Test", `let debug = if Fable.Core.Compiler.debugMode then "mark-debug" else "no-debug"`].join("\n")
+    const defineNames = ["FABLE_STANDALONE", "FABLE_COMPILER", "FABLE_COMPILER_6", "FABLE_COMPILER_JAVASCRIPT", "FABLE_COMPILER_PYTHON", "CUSTOM"]
+    const source = [
+        "module Test",
+        ...defineNames.flatMap((name) => [`#if ${name}`, `let mark${name} = "mark-${name}"`, "#endif"]),
+        `let debug = if Fable.Core.Compiler.debugMode then "mark-debug" else "no-debug"`,
+    ].join("\n")
+    const marksOf = (text) => [...new Set([...text.matchAll(/mark-([A-Za-z0-9_]+)/g)].map((m) => m[1]))].sort().join(" ")
+    const standard = "FABLE_COMPILER FABLE_COMPILER_6 FABLE_STANDALONE"
+    const hostDefines = ["--define:FABLE_COMPILER", "--define:FABLE_COMPILER_6", "--define:FABLE_COMPILER_PYTHON", "--define:CUSTOM", "--define:DEBUG"]
+    const expectMarks = (label, actual, expected) => {
+        const wanted = expected.split(" ").sort().join(" ")
+        if (actual !== wanted) failures.push(`defines (${label}): expected ${wanted}, got ${actual}`)
+        console.log(`  defines (${label}): ${actual}`)
+    }
+
     const assemblies = fs.readdirSync(libDir).filter((f) => f.endsWith(".dll"))
     const references = assemblies.map((f) => f.slice(0, -4))
     const readAllBytes = (name) => new Uint8Array(fs.readFileSync(path.join(libDir, name)))
-    const manager = ctx.__FABLE_STANDALONE__.init()
-    const checker = manager.CreateChecker(references, readAllBytes, ["--define:DEBUG"])
-    const results = manager.ParseAndCheckFileInProject(checker, "test.fs", "test.fsproj", ["test.fs"], [source])
-    // 'ast' is the field that Fable makes for the constructor argument of the result classes
-    const { ast } = manager.CompileToTargetAst("fable-library", results, "test.fs", undefined, "javascript")
-    const debug = JSON.stringify(ast).includes("mark-debug")
-    if (!debug) failures.push("Fable did not read --define:DEBUG from the options of the checker")
-    console.log(`  checker options: debugMode is ${debug} with --define:DEBUG`)
+    const direct = (otherOptions, checkerLanguage, language) => {
+        const manager = ctx.__FABLE_STANDALONE__.init()
+        const checker = manager.CreateChecker(references, readAllBytes, otherOptions, checkerLanguage)
+        const results = manager.ParseAndCheckFileInProject(checker, "test.fs", "test.fsproj", ["test.fs"], [source])
+        // 'ast' is the field that Fable makes for the constructor argument of the result classes
+        const { ast } = manager.CompileToTargetAst("fable-library", results, "test.fs", undefined, language)
+        return { marks: marksOf(JSON.stringify(ast)), options: results.OtherFSharpOptions }
+    }
+    const attempt = (label, run) => {
+        try {
+            run()
+        } catch (e) {
+            failures.push(`defines (${label}): ${e?.message ?? e}`)
+        }
+    }
+
+    attempt("direct, javascript", () =>
+        expectMarks("direct, javascript", direct([], "javascript", "javascript").marks, `${standard} FABLE_COMPILER_JAVASCRIPT`))
+    attempt("direct, no language", () =>
+        expectMarks("direct, no language", direct([], undefined, "javascript").marks, standard))
+    attempt("direct, host passes the defines", () => {
+        const { marks, options } = direct(hostDefines, "python", "python")
+        expectMarks("direct, host passes the defines", marks, `${standard} FABLE_COMPILER_PYTHON CUSTOM debug`)
+        if (new Set(options).size !== options.length) failures.push(`defines: the options have duplicates: ${options.join(" ")}`)
+    })
+
+    let mismatch = "no error"
+    try {
+        direct([], "python", "javascript")
+    } catch (e) {
+        mismatch = e?.message ?? String(e)
+    }
+    if (!/python/i.test(mismatch) || !/javascript/i.test(mismatch)) {
+        failures.push(`a checker for python must not compile to javascript: ${mismatch}`)
+    }
+    console.log(`  defines (direct, python checker to javascript): ${mismatch}`)
+
+    post(["CompileCode", source, "python", []])
+    const [, pythonCode, , pythonErrors, pythonStats] = await answer("CompilationFinished")
+    if (pythonErrors.some((e) => e.Severity === "error")) failures.push(`defines (worker, python): ${pythonErrors[0].Message}`)
+    expectMarks("worker, python", marksOf(pythonCode), `${standard} FABLE_COMPILER_PYTHON`)
+
+    post(["CompileFiles", [{ Name: "Test.fs", Content: source }], [], "javascript", []])
+    const [, javascriptCode] = await answer("CompilationsFinished")
+    expectMarks("worker, javascript", marksOf(javascriptCode.join("\n")), `${standard} FABLE_COMPILER_JAVASCRIPT`)
+
+    post(["CompileCode", source, "python", ["--typedArrays", ...hostDefines]])
+    const [, hostCode, , , hostStats] = await answer("CompilationFinished")
+    expectMarks("worker, host passes the defines", marksOf(hostCode), `${standard} FABLE_COMPILER_PYTHON CUSTOM debug`)
+
+    // The worker must keep its checker when the options and the language do not change.
+    post(["ParseCode", source, ["--typedArrays", ...hostDefines]])
+    await answer("ParsedCode")
+    post(["CompileCode", source, "python", ["--typedArrays", ...hostDefines]])
+    const [, , , , sameStats] = await answer("CompilationFinished")
+    if (sameStats.FCS_checker !== hostStats.FCS_checker) failures.push("the worker made a new checker for the same options and language")
+    if (hostStats.FCS_checker === pythonStats.FCS_checker) failures.push("the worker did not make a new checker for new options")
+
+    for (const alias of ["Python", "py"]) {
+        post(["CompileCode", source, alias, ["--typedArrays", ...hostDefines]])
+        const [, , , , aliasStats] = await answer("CompilationFinished")
+        if (aliasStats.FCS_checker !== hostStats.FCS_checker) failures.push(`the worker made a new checker for the same language with the name ${alias}`)
+    }
 }
 
 if (failures.length) {
