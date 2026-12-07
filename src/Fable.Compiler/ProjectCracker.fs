@@ -843,20 +843,9 @@ let removeFilesInObjFolder (sourceFiles: string array) =
     let reg = Regex(@"[\\\/]obj[\\\/]")
     sourceFiles |> Array.filter (reg.IsMatch >> not)
 
-let loadPrecompiledInfo (opts: CrackerOptions) otherOptions sourceFiles =
-    // Sources in fable_modules correspond to packages and they're qualified with the version
-    // (e.g. fable_modules/Fable.Promise.2.1.0/Promise.fs) so we assume they're the same wherever they are
-    // TODO: Check if this holds true also for Python which may not include the version number in the path
-    let normalizePath (path: string) =
-        let i = path.IndexOf(Naming.fableModules, StringComparison.Ordinal)
-
-        if i >= 0 then
-            path[i..]
-        else
-            path
-
-    match opts.PrecompiledLib with
-    | Some precompiledLib ->
+let private readPrecompiledInfo (opts: CrackerOptions) =
+    opts.PrecompiledLib
+    |> Option.map (fun precompiledLib ->
         let fableModulesDir = getFableModulesFromDir precompiledLib
 
         // Check if precompiled compiler version and options match
@@ -872,9 +861,20 @@ let loadPrecompiledInfo (opts: CrackerOptions) otherOptions sourceFiles =
         // Load PrecompiledInfo
         let info = PrecompiledInfoImpl.Load fableModulesDir
 
-        // Sometimes it may be necessary to use different options for the precompiled lib so don't throw an error here
-        //if info.CompilerOptions <> opts.FableOptions then
-        //    FableError($"Library was precompiled using different compiler options. Please use same options.") |> raise
+        let precompiledLanguage = info.CompilerOptions.Language
+        let language = opts.FableOptions.Language
+
+        if precompiledLanguage <> language then
+            let hint =
+                match language with
+                | Rust
+                | Beam -> $"Fable does not support precompiled libraries for %O{language} yet."
+                | _ -> $"Precompile it again with --lang %s{language.ToString().ToLowerInvariant()}."
+
+            Fable.FableError(
+                $"Library was precompiled for %O{precompiledLanguage} but you're compiling to %O{language}. %s{hint}"
+            )
+            |> raise
 
         let missing =
             info.Files
@@ -889,6 +889,27 @@ let loadPrecompiledInfo (opts: CrackerOptions) otherOptions sourceFiles =
                 $"Cannot find these files of the precompiled library in %s{precompiledLib}:%s{Log.newLine}%s{missing}%s{Log.newLine}Please precompile the library again."
             )
             |> raise
+
+        info
+    )
+
+let private applyPrecompiledInfo (precompiledInfo: PrecompiledInfoImpl option) otherOptions sourceFiles =
+    // Sources in fable_modules correspond to packages and they're qualified with the version
+    // (e.g. fable_modules/Fable.Promise.2.1.0/Promise.fs) so we assume they're the same wherever they are
+    // TODO: Check if this holds true also for Python which may not include the version number in the path
+    let normalizePath (path: string) =
+        let i = path.IndexOf(Naming.fableModules, StringComparison.Ordinal)
+
+        if i >= 0 then
+            path[i..]
+        else
+            path
+
+    match precompiledInfo with
+    | Some info ->
+        // Sometimes it may be necessary to use different options for the precompiled lib so don't throw an error here
+        //if info.CompilerOptions <> opts.FableOptions then
+        //    FableError($"Library was precompiled using different compiler options. Please use same options.") |> raise
 
         // Check if precompiled files are up-to-date
         try
@@ -1010,6 +1031,8 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
     if not (IO.File.Exists(opts.ProjFile)) then
         Fable.FableError("Project file does not exist: " + opts.ProjFile) |> raise
 
+    let precompiledInfo = readPrecompiledInfo opts
+
     // Make sure cache info corresponds to same compiler version and is not outdated
     let cacheInfo =
         opts.CacheInfo
@@ -1110,7 +1133,7 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
             .Write()
 
         let precompiledInfo, otherOptions, sourcePaths =
-            loadPrecompiledInfo opts cacheInfo.FSharpOptions cacheInfo.SourcePaths
+            applyPrecompiledInfo precompiledInfo cacheInfo.FSharpOptions cacheInfo.SourcePaths
 
         {
             ProjectOptions = makeProjectOptions opts otherOptions sourcePaths
@@ -1246,7 +1269,7 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
             cacheInfo.Write()
 
         let precompiledInfo, otherOptions, sourcePaths =
-            loadPrecompiledInfo opts otherOptions sourcePaths
+            applyPrecompiledInfo precompiledInfo otherOptions sourcePaths
 
         {
             ProjectOptions = makeProjectOptions opts otherOptions sourcePaths
