@@ -38,6 +38,10 @@ With `--precompiled`, it compiles a call to an inline member and a call to a mem
 inline of the precompiled library. It checks that the inline member imports from `fable-library-js`
 and that the other member is imported from the output file of the precompiled library.
 
+It creates checkers with a reference for which `readAllBytes` returns no bytes or bytes that are not
+an assembly, and checks that each error
+names the assembly.
+
 Beyond "the compile finished and returned a module per file", it measures the **stack headroom the
 compiler is handed for each file** and fails if it drifts between files.
 
