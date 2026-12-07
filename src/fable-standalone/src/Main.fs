@@ -727,7 +727,20 @@ let init () =
         member _.CreateChecker(references, readAllBytes, otherOptions) =
             let otherOptions = Array.append [| "--define:FABLE_STANDALONE" |] otherOptions
 
-            InteractiveChecker.Create(references, readAllBytes, otherOptions) |> CheckerImpl :> IChecker
+            let readAssembly (fileName: string) =
+                let bytes = readAllBytes fileName
+
+                if isNull (box bytes) || bytes.Length = 0 then
+                    failwith
+                        $"Cannot read assembly %s{fileName}: it is in the references but readAllBytes returned nothing"
+
+                if bytes.Length < 2 || bytes[0] <> 0x4Duy || bytes[1] <> 0x5Auy then
+                    failwith
+                        $"Cannot read assembly %s{fileName}: the bytes that readAllBytes returned are not an assembly"
+
+                bytes
+
+            InteractiveChecker.Create(references, readAssembly, otherOptions) |> CheckerImpl :> IChecker
 
         member _.ClearCache(checker) =
             let c = checker :?> CheckerImpl

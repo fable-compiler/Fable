@@ -317,6 +317,35 @@ if (precompiledInfo) {
     console.log(`  precompiled inline imports: ${imports.join(", ")}`)
 }
 
+// A reference that the host cannot read must be named in the error.
+{
+    const assemblies = fs.readdirSync(libDir).filter((f) => f.endsWith(".dll"))
+    const references = assemblies.map((f) => f.slice(0, -4)).concat("Ghost.Lib")
+    const cases = [
+        ["undefined", undefined, "returned nothing"],
+        ["null", null, "returned nothing"],
+        ["empty array", new Uint8Array(0), "returned nothing"],
+        ["one byte", new Uint8Array([0x4d]), "not an assembly"],
+        ["not an assembly", new TextEncoder().encode("<!DOCTYPE html><title>404 Not Found</title>"), "not an assembly"],
+    ]
+    for (const [label, ghost, expected] of cases) {
+        const manager = ctx.__FABLE_STANDALONE__.init()
+        const readAllBytes = (name) =>
+            assemblies.includes(name) ? new Uint8Array(fs.readFileSync(path.join(libDir, name))) : ghost
+        let message = "no error"
+        try {
+            const checker = manager.CreateChecker(references, readAllBytes, [])
+            manager.ParseAndCheckFileInProject(checker, "test.fs", "test.fsproj", ["test.fs"], ["module Test\nlet x = 1"])
+        } catch (e) {
+            message = e?.message ?? String(e)
+        }
+        if (!message.includes("Ghost.Lib.dll") || !message.includes("readAllBytes") || !message.includes(expected)) {
+            failures.push(`an unreadable reference (${label}) should be named in the error: ${message}`)
+        }
+        console.log(`  unreadable reference (${label}): ${message}`)
+    }
+}
+
 if (failures.length) {
     console.error("\nFAILED")
     for (const f of failures) console.error(`  - ${f}`)

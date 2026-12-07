@@ -37,6 +37,10 @@ semantic classification of the parsed fixture.
 With `--precompiled`, it compiles a call to an inline member of the precompiled library and checks
 that every import of the output comes from `fable-library-js`.
 
+It creates checkers with a reference for which `readAllBytes` returns no bytes or bytes that are not
+an assembly, and checks that each error
+names the assembly.
+
 Beyond "the compile finished and returned a module per file", it measures the **stack headroom the
 compiler is handed for each file** and fails if it drifts between files.
 
