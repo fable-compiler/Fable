@@ -216,13 +216,14 @@ module Util =
                 if not (IO.Directory.Exists dir) then
                     IO.Directory.CreateDirectory dir |> ignore
 
-                do! Pipeline.compileFile com cliArgs pathResolver isSilent outPath
+                let! hasOutput = Pipeline.compileFile com cliArgs pathResolver isSilent outPath
 
                 return
                     Ok
                         {|
                             File = fileName
                             OutPath = outPath
+                            HasOutput = hasOutput
                             Logs = com.Logs
                             InlineExprs = Array.empty<string * InlineExpr>
                             WatchDependencies = com.WatchDependencies
@@ -480,6 +481,7 @@ type FableCompileResult =
         {|
             File: string
             OutPath: string
+            HasOutput: bool
             Logs: LogEntry[]
             InlineExprs: (string * InlineExpr)[]
             WatchDependencies: string[]
@@ -1750,7 +1752,13 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                             ||> List.fold (fun acc res ->
                                 match acc, res with
                                 | Some(outPaths, inlineExprs), Ok res ->
-                                    Some(Map.add res.File res.OutPath outPaths, res.InlineExprs :: inlineExprs)
+                                    let outPath =
+                                        if res.HasOutput then
+                                            Some res.OutPath
+                                        else
+                                            None
+
+                                    Some(Map.add res.File outPath outPaths, res.InlineExprs :: inlineExprs)
                                 | _ -> None
                             )
 

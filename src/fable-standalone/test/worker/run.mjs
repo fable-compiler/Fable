@@ -28,7 +28,7 @@ const precompiledInfo = (() => {
     const info = JSON.parse(fs.readFileSync(path.join(precompiledModules, "precompiled_info.json"), "utf8"))
     return {
         CompilerVersion: info.CompilerVersion,
-        Files: Object.entries(info.Files).map(([file, { RootModule, OutPath }]) => ({ Path: file, RootModule, OutPath })),
+        Files: Object.entries(info.Files).map(([file, { RootModule, OutPath }]) => ({ Path: file, RootModule, OutPath: OutPath?.[1] ?? null })),
         InlineExprHeaders: info.InlineExprHeaders,
         InlineExprChunks: info.InlineExprHeaders.map((_, i) =>
             fs.readFileSync(path.join(precompiledModules, "inline_exprs", `inline_exprs_${i}.browser.json`), "utf8")),

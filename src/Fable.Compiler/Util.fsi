@@ -151,7 +151,8 @@ module Performance =
 type PrecompiledFileJson =
     {
         RootModule: string
-        OutPath: string
+        /// None when the file compiled to nothing
+        OutPath: string option
     }
 
 type PrecompiledInfoJson =
@@ -180,6 +181,7 @@ type PrecompiledInfoImpl =
 
     static member GetBrowserInlineExprsPath: fableModulesDir: string * index: int -> string
 
+    static member ReadCompilerVersion: fableModulesDir: string -> string
     static member Load: fableModulesDir: string -> PrecompiledInfoImpl
 
     static member Save:

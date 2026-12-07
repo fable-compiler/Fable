@@ -212,6 +212,79 @@ let private precompiledInlineTest =
                     Directory.Delete(tempDir, true)
         })
 
+let private precompiledVersionTest =
+    testCaseAsync
+        "A precompiled library from another Fable version gives the version message"
+        (async {
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+            let precompiledDir = Path.Combine(tempDir, "precompiled")
+            let fableModulesDir = Path.Combine(precompiledDir, "fable_modules")
+            let project = Path.Combine(tempDir, "Test.fsproj")
+
+            try
+                Directory.CreateDirectory fableModulesDir |> ignore
+
+                File.WriteAllText(
+                    project,
+                    """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Main.fs" />
+  </ItemGroup>
+</Project>
+"""
+                )
+
+                File.WriteAllText(Path.Combine(tempDir, "Main.fs"), "module Main\n\nlet value = 1\n")
+
+                // The earlier format: OutPath is a string
+                File.WriteAllText(
+                    PrecompiledInfoImpl.GetPath fableModulesDir,
+                    """{"CompilerVersion":"0.0.0","CompilerOptions":{"TypedArrays":true,"ClampByteArrays":false,"Language":["JavaScript"],"Define":["FABLE_COMPILER"],"DebugMode":false,"OptimizeFSharpAst":false,"Verbosity":["Normal"],"FileExtension":".js","TriggeredByDependency":false,"NoReflection":false,"JsTemporal":false},"FableLibDir":"/lib/fable_modules/fable-library-js.0.0.0","Files":{"/lib/Library.fs":{"RootModule":"Library","OutPath":"/lib/Library.js"}},"InlineExprHeaders":[]}"""
+                )
+
+                let startInfo =
+                    System.Diagnostics.ProcessStartInfo(
+                        "dotnet",
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        UseShellExecute = false
+                    )
+
+                [
+                    Path.Combine(System.AppContext.BaseDirectory, "fable.dll")
+                    project
+                    "--cwd"
+                    tempDir
+                    "--outDir"
+                    Path.Combine(tempDir, "out")
+                    "--noCache"
+                    "--precompiledLib"
+                    precompiledDir
+                ]
+                |> List.iter startInfo.ArgumentList.Add
+
+                use fable = System.Diagnostics.Process.Start startInfo
+                let! ct = Async.CancellationToken
+                let stdout = fable.StandardOutput.ReadToEndAsync ct
+                let stderr = fable.StandardError.ReadToEndAsync ct
+                do! fable.WaitForExitAsync ct |> Async.AwaitTask
+                let output = stdout.Result + stderr.Result
+
+                Expect.notEqual fable.ExitCode 0 "Expected the compilation to fail"
+
+                Expect.stringContains
+                    output
+                    $"Library was precompiled using Fable v0.0.0 but you're using v{Fable.Literals.VERSION}. Please use same version."
+                    "Expected the version message"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
 let tests =
     Directory.EnumerateDirectories(data)
     |> Seq.map (fun testCaseDir -> //
@@ -302,5 +375,6 @@ let tests =
             precompiledBaseTest "Inheriting a precompiled class with a self identifier is an error" "selfBase" false
             precompiledBaseTest "Inheriting a precompiled class with a static let binding compiles" "staticInit" true
             precompiledInlineTest
+            precompiledVersionTest
         ]
     |> testList "Compilation"

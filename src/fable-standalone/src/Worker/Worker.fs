@@ -96,7 +96,7 @@ type SourceWriter(sourceMaps: bool, language: string, precompiledInfo: Precompil
             let path =
                 precompiledInfo
                 |> Option.bind (fun info -> Map.tryFind path info.Files)
-                |> Option.map (fun file -> file.OutPath)
+                |> Option.bind (fun file -> file.OutPath)
                 |> Option.defaultValue path
 
             match language with
