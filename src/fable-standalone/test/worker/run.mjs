@@ -62,7 +62,9 @@ const ctx = {
             .filter(Boolean)
             .map((dir) => path.join(dir, path.basename(url)))
             .find((candidate) => fs.existsSync(candidate))
-        if (!file) return { ok: false, status: 404, statusText: `no such assembly: ${url}` }
+        if (url.includes("Offline.Lib")) throw new TypeError("fetch failed")
+        if (url.includes("Html.Lib")) return { ok: true, arrayBuffer: async () => new TextEncoder().encode("<!DOCTYPE html>").buffer }
+        if (!file) return { ok: false, status: 404, statusText: "Not Found" }
         const b = fs.readFileSync(file)
         return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
     },
@@ -98,7 +100,7 @@ async function answer(expected) {
             const parsed = JSON.parse(answers.shift())
             if (parsed[0] === expected) return parsed
             if (parsed[0] === "CompilerCrashed") throw new Error(`CompilerCrashed: ${parsed[1]}`)
-            if (parsed[0] === "LoadFailed") throw new Error("LoadFailed")
+            if (parsed[0] === "LoadFailed") throw new Error(`LoadFailed: ${parsed[1]}`)
         }
         await new Promise((r) => setTimeout(r, 0))
     }
@@ -122,8 +124,85 @@ const fixture = Array.from({ length: fileCount }, (_, i) => ({
 const sizeKb = Math.round(fixture.reduce((n, f) => n + f.Content.length, 0) / 1024)
 console.log(`worker: ${path.relative(process.cwd(), dist)}`)
 
-post(["CreateChecker", "file:///assemblies", precompiledInfo ? ["Fable.Precompiled"] : [], null, [], precompiledInfo])
-await answer("Loaded")
+const failures = []
+
+// A checker that cannot load must answer LoadFailed with a message that names the cause.
+{
+    const loadFailure = async (request) => {
+        post(request)
+        const deadline = Date.now() + 30000
+        while (Date.now() < deadline) {
+            if (answers.length) {
+                const [kind, message] = [].concat(JSON.parse(answers.shift()))
+                return kind === "LoadFailed" ? message ?? "LoadFailed without a message" : `unexpected ${kind}`
+            }
+            await new Promise((r) => setTimeout(r, 10))
+        }
+        return "no answer"
+    }
+    const fableVersion = ctx.__FABLE_STANDALONE__.init().Version
+    const precompiledBy = (version) => ({ CompilerVersion: version, Files: [], InlineExprHeaders: [], InlineExprChunks: [] })
+    // precompiled_info.json has an object here, the worker takes an array
+    const rawFiles = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`/lib/File${i}.fs`, { RootModule: `File${i}` }]))
+    const cases = [
+        ["version mismatch", [], precompiledBy("0.0.1"), ["v0.0.1", `v${fableVersion}`]],
+        ["HTTP error", ["Ghost.Lib"], null, ["Ghost.Lib.dll", "file:///assemblies/Ghost.Lib.dll", "404 Not Found"]],
+        ["network error", ["Offline.Lib"], null, ["Offline.Lib.dll", "file:///assemblies/Offline.Lib.dll", "fetch failed"]],
+        ["not an assembly", ["Html.Lib"], null, ["Html.Lib.dll", "file:///assemblies/Html.Lib.dll", "not an assembly"]],
+        ["malformed precompiledInfo", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["CreateChecker", "Files"]],
+    ]
+    for (const [label, extraRefs, info, expected] of cases) {
+        const message = await loadFailure(["CreateChecker", "file:///assemblies", extraRefs, null, [], info])
+        if (!expected.every((part) => message.includes(part)) || message.length > 1000) {
+            failures.push(`a load failure (${label}) should give a message with ${expected.join(", ")}: ${message}`)
+        }
+        console.log(`load failure (${label}): ${message.split("\n")[0]}`)
+    }
+    // The worker ignores CreateChecker once it is loaded, so the load below would get no answer
+    if (failures.some((f) => f.endsWith("unexpected Loaded"))) {
+        console.error("\nFAILED")
+        for (const f of failures) console.error(`  - ${f}`)
+        process.exit(1)
+    }
+}
+
+// A CreateChecker request that the worker cannot decode gets LoadFailed only when the worker is not loaded.
+{
+    const undecodable = ["CreateChecker", "file:///assemblies"]
+    const collect = async (isComplete) => {
+        const received = []
+        const deadline = Date.now() + 30000
+        while (Date.now() < deadline && !isComplete(received)) {
+            while (answers.length) received.push([].concat(JSON.parse(answers.shift()))[0])
+            await new Promise((r) => setTimeout(r, 10))
+        }
+        // An answer that must not come has the time to come
+        await new Promise((r) => setTimeout(r, 1000))
+        while (answers.length) received.push([].concat(JSON.parse(answers.shift()))[0])
+        return received.join(", ")
+    }
+    const expect = (label, actual, expected) => {
+        if (actual !== expected) failures.push(`undecodable CreateChecker ${label}: expected ${expected || "no answer"}, got ${actual || "no answer"}`)
+        console.log(`undecodable CreateChecker ${label}: ${actual || "no answer"}`)
+    }
+
+    post(["CreateChecker", "file:///assemblies", ["Ghost.Lib"], null, [], null])
+    post(undecodable)
+    expect("during a load that fails", await collect((received) => received.length >= 2), "LoadFailed, LoadFailed")
+
+    post(["CreateChecker", "file:///assemblies", precompiledInfo ? ["Fable.Precompiled"] : [], null, [], precompiledInfo])
+    post(undecodable)
+    const loaded = await collect((received) => received.includes("Loaded"))
+    expect("during a load that succeeds", loaded, "Loaded")
+    if (!loaded.includes("Loaded")) {
+        console.error("\nFAILED")
+        for (const f of failures) console.error(`  - ${f}`)
+        process.exit(1)
+    }
+
+    post(undecodable)
+    expect("after Loaded", await collect(() => true), "")
+}
 console.log(`checker ready (${fs.readdirSync(libDir).filter((f) => f.endsWith(".dll")).length} assemblies)`)
 
 console.log(`CompileFiles: ${fixture.length} files, ${sizeKb} KB`)
@@ -133,7 +212,6 @@ const [, modules, , errors, stats] = await answer("CompilationsFinished")
 console.log(`  ${modules.length} modules in ${((Date.now() - started) / 1000).toFixed(1)}s ` +
     `(type-check ${stats.FCS_parsing.toFixed(0)}ms, transform ${stats.Fable_transform.toFixed(0)}ms)`)
 
-const failures = []
 if (modules.length !== fixture.length) failures.push(`expected ${fixture.length} modules, got ${modules.length}`)
 
 const hard = (errors ?? []).filter((e) => e.Severity === "error")

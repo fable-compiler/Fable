@@ -75,7 +75,7 @@ type CompileStats =
 
 type WorkerAnswer =
     | Loaded of version: string
-    | LoadFailed
+    | LoadFailed of message: string
     | ParsedCode of errors: Fable.Standalone.Error[]
     | CompilationFinished of code: string * language: string * errors: Fable.Standalone.Error[] * stats: CompileStats
     | CompilationsFinished of code: string[] * language: string * errors: Fable.Standalone.Error[] * stats: CompileStats

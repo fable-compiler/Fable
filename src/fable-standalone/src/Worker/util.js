@@ -1,15 +1,23 @@
 /// @ts-check
 
 function fetchBlob(getUrl, name) {
-    return fetch(getUrl(name))
+    const url = getUrl(name);
+    return fetch(url)
         .then(function (res) {
-            if (res.ok) {
-                return res.arrayBuffer().then(b => {
-                    return [name, new Uint8Array(b)]
-                });
-            } else {
-                throw new Error("[ASSEMBLY LOAD] " + res.status + ": " + res.statusText);
+            if (!res.ok) {
+                throw new Error(res.status + " " + res.statusText);
             }
+            return res.arrayBuffer();
+        })
+        .then(function (b) {
+            const bytes = new Uint8Array(b);
+            if (bytes[0] !== 0x4d || bytes[1] !== 0x5a) {
+                throw new Error("the response is not an assembly");
+            }
+            return [name, bytes];
+        })
+        .catch(function (err) {
+            throw new Error("Cannot load " + name + ".dll from " + url + ": " + err.message);
         });
 }
 
