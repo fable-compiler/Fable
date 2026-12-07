@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { before, describe, test } from "node:test"
-import { errorMessages, fileCount, fixture, nextId, useWorker } from "./helpers.mjs"
+import { assertIncludes, errorMessages, fileCount, fixture, nextId, useWorker } from "./helpers.mjs"
 
 // V8 caps the stack in bytes, so a frame count is only comparable against another count from this
 // same probe - hence a share of the best or first measure rather than of any absolute capacity
@@ -82,5 +82,38 @@ describe("compile: FilesToEmit", () => {
     test("B.fs gives B.fs only", async () => {
         const one = await worker.compileFiles(files, ["B.fs"])
         assert.deepEqual(one.Code, [all.Code[1]])
+    })
+})
+
+describe("compile: CompileCode after ParseCode", () => {
+    const source = ["module Test", "let add a b = a + b", "let text = sprintf \"%i\" (add 1 2)", "let items = [ 1; 2 ] |> List.map (add 1)"].join("\n")
+    const worker = useWorker({ load: {} })
+    const compileFile = async () => (await worker.compileFiles([{ Name: "test.fs", Content: source }])).Code[0]
+    let afterParse, again
+    before(async () => {
+        await worker.ask("ParseCode", { Code: source }, "ParsedCode")
+        afterParse = await worker.compile(source)
+        again = await worker.compile(source)
+    })
+
+    test("CompileCode gives the JavaScript code with no error", () => {
+        assert.deepEqual(errorMessages(afterParse.diagnostics), [])
+        assertIncludes(afterParse.code, "export function add(a, b)")
+    })
+
+    test("CompileCode gives the same code for the same source", () => {
+        assert.equal(again.code, afterParse.code)
+    })
+
+    test("CompileCode and CompileFiles give the same JavaScript code", async () => {
+        assert.equal(await compileFile(), afterParse.code)
+    })
+
+    test("CompileCode and CompileFiles give the same Python code", async () => {
+        await worker.changeOptions("python")
+        await worker.ask("ParseCode", { Code: source }, "ParsedCode")
+        const python = await worker.compile(source)
+        assert.deepEqual(errorMessages(python.diagnostics), [])
+        assert.equal(await compileFile(), python.code)
     })
 })

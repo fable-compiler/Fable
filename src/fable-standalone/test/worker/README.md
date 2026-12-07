@@ -65,12 +65,12 @@ The directory must contain `fable_modules/precompiled_info.json`. If it does not
 | --- | --- |
 | `helpers.mjs` | The worker in a `vm` context, the fake `fetch`, `ask`, `compile` and the fixtures |
 | `load.test.mjs` | `CreateChecker`: `Loaded`, `LoadFailed`, `ExtraRefs`, a load after `Loaded` |
-| `compile.test.mjs` | `CompileFiles`, `FilesToEmit` and the stack headroom |
+| `compile.test.mjs` | `CompileFiles`, `FilesToEmit`, the stack headroom and `CompileCode` after `ParseCode` |
 | `editor.test.mjs` | Tooltips, declarations, symbol uses, completions, tokens and classification |
 | `options.test.mjs` | `ChangeOptions`, defines, `FableLibraryUrl` and `TypedArrays` |
 | `languages.test.mjs` | Python imports and BEAM names |
 | `precompiled.test.mjs` | A precompiled library, and the `JSON.parse` calls for a chunk of inline expressions |
-| `manager.test.mjs` | The manager API, without the worker |
+| `manager.test.mjs` | The manager API, without the worker, and the reuse of the last check by `ParseAndCheckFileInProject` |
 | `protocol.test.mjs` | Requests that cannot be decoded, the order of the answers and their `Id` |
 | `memory.test.mjs` | The heap after requests that replace the state |
 

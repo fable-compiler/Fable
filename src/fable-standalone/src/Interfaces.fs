@@ -85,6 +85,9 @@ type IFableManager =
         ?precompiledInfo: IPrecompiledInfo ->
             IParseAndCheckResults
 
+    /// Gives the results of the last check again when the last call for this checker had the same
+    /// file, project file name, file names and sources. It does not do this for a checker created with
+    /// `--optimize+`.
     abstract ParseAndCheckFileInProject:
         checker: IChecker *
         fileName: string *

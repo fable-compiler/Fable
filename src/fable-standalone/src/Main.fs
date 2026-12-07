@@ -293,7 +293,76 @@ let private rejectFSharpOptions (apiName: string) (precompiledInfo: IPrecompiled
         failwith $"%s{apiName} does not take F# options. Give them to CreateChecker."
     | _ -> ()
 
+type private FileCheck =
+    {
+        FileName: string
+        ProjectFileName: string
+        FileNames: string[]
+        Sources: string[]
+    }
+
+type private FileCheckResults = FSharpParseFileResults * FSharpCheckFileResults * FSharpCheckProjectResults
+
+type private LastFileCheck =
+    {
+        Check: FileCheck
+        Results: FileCheckResults
+    }
+
+let private lastFileChecks =
+    Fable.Core.JS.Constructors.WeakMap.Create<InteractiveChecker, LastFileCheck>()
+
+/// Every call that changes the caches of the checker must call this
+let private forgetLastFileCheck (checker: InteractiveChecker) = lastFileChecks.delete checker |> ignore
+
+let private checkFileInProject
+    (checker: InteractiveChecker)
+    (fileName: string)
+    (projectFileName: string)
+    (fileNames: string[])
+    (sources: string[])
+    (otherFSharpOptions: string[])
+    : FileCheckResults
+    =
+    // GetOptimizedAssemblyContents changes the typed tree of the results
+    let canShare = not (Array.contains "--optimize+" otherFSharpOptions)
+
+    let check =
+        {
+            FileName = fileName
+            ProjectFileName = projectFileName
+            FileNames = Array.copy fileNames
+            // The checker does not read the sources of the files after the file
+            Sources = Array.truncate (Array.IndexOf(fileNames, fileName) + 1) sources
+        }
+
+    if
+        canShare
+        && lastFileChecks.has checker
+        && (lastFileChecks.get checker).Check = check
+    then
+        (lastFileChecks.get checker).Results
+    else
+        forgetLastFileCheck checker
+
+        let results =
+            checker.ParseAndCheckFileInProject(fileName, projectFileName, fileNames, sources)
+
+        if canShare then
+            lastFileChecks.set (
+                checker,
+                {
+                    Check = check
+                    Results = results
+                }
+            )
+            |> ignore
+
+        results
+
 let parseAndCheckProject (checker: CheckerImpl) projectFileName fileNames sources precompiledInfo =
+    forgetLastFileCheck checker.Checker
+
     let checkResults =
         checker.Checker.ParseAndCheckProject(projectFileName, fileNames, sources)
 
@@ -317,7 +386,7 @@ let parseAndCheckProject (checker: CheckerImpl) projectFileName fileNames source
 
 let parseAndCheckFileInProject (checker: CheckerImpl) fileName projectFileName fileNames sources precompiledInfo =
     let results, checkResults, projectResults =
-        checker.Checker.ParseAndCheckFileInProject(fileName, projectFileName, fileNames, sources)
+        checkFileInProject checker.Checker fileName projectFileName fileNames sources checker.OtherOptions
 
     let projectOptions = makeProjOptions projectFileName fileNames checker.OtherOptions
 
@@ -854,6 +923,7 @@ let init () =
 
         member _.ClearCache(checker) =
             let c = checker :?> CheckerImpl
+            forgetLastFileCheck c.Checker
             c.Checker.ClearCache()
 
         member _.ParseAndCheckProject(checker, projectFileName, fileNames, sources, ?precompiledInfo) =
