@@ -286,6 +286,20 @@ type Runner =
 
             let fableLib = args.Value "--fableLib" |> Option.map Path.normalizePath
 
+            let! precompileWarning =
+                let outDirWarning =
+                    $"A %O{language} consumer imports a precompiled library from its own --outDir. Make sure that the --outDir of this precompilation is the directory of the library in the --outDir of the consumer."
+
+                match language with
+                | _ when not precompile -> Ok None
+                | JavaScript
+                | TypeScript -> Ok None
+                | Rust
+                | Beam -> Error($"Fable does not support precompiled libraries for %O{language} yet.")
+                | _ -> Ok(Some outDirWarning)
+
+            precompileWarning |> Option.iter Log.warning
+
             do!
                 match watch, outDir, fableLib with
                 | true, _, _ when precompile -> Error("Cannot watch when precompiling")
