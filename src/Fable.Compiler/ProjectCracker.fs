@@ -140,6 +140,7 @@ type CrackerOptions(cliArgs: CliArgs, evaluateOnly: bool) =
     member _.Configuration: string = cliArgs.Configuration
     member _.Exclude: string list = cliArgs.Exclude
     member _.Replace: Map<string, string> = cliArgs.Replace
+    member _.Precompile: bool = cliArgs.Precompile
     member _.PrecompiledLib: string option = cliArgs.PrecompiledLib
     member _.NoRestore: bool = cliArgs.NoRestore
     member _.ProjFile: string = cliArgs.ProjectFile
@@ -235,7 +236,14 @@ type CrackedFsproj =
 let makeProjectOptions (opts: CrackerOptions) otherOptions sources : FSharpProjectOptions =
     let otherOptions =
         [|
-            yield! otherOptions
+            // FCS writes mapped file names in the assembly, the files of precompiled_info.json have the source paths
+            if opts.Precompile then
+                yield!
+                    otherOptions
+                    |> Seq.filter (fun (line: string) -> not (line.StartsWith("--pathmap:", StringComparison.Ordinal)))
+            else
+                yield! otherOptions
+
             for constant in opts.FableOptions.Define do
                 yield "--define:" + constant
             yield

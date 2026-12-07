@@ -1,0 +1,8 @@
+import { Person } from "./precompiled/Types.js";
+import { greet } from "./precompiled/Library.js";
+
+export const person = new Person("x", 3);
+
+export const greeting = greet(person);
+
+export const doubled = Math.imul(21, 2);
