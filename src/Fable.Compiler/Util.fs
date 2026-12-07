@@ -924,6 +924,12 @@ type PrecompiledFileJson =
         OutPath: string option
     }
 
+type PrecompiledPackageJson =
+    {
+        PackageId: string
+        Version: string
+    }
+
 type PrecompiledInfoJson =
     {
         CompilerVersion: string
@@ -931,6 +937,7 @@ type PrecompiledInfoJson =
         FableLibDir: string
         Files: Map<string, PrecompiledFileJson>
         InlineExprHeaders: string array
+        Packages: PrecompiledPackageJson array
     }
 
 type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
@@ -944,6 +951,7 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
     member _.CompilerOptions = info.CompilerOptions
     member _.Files = info.Files
     member _.FableLibDir = info.FableLibDir
+    member _.Packages = info.Packages
     member _.DllPath = dllPath
 
     member _.TryPrecompiledOutPath(normalizedFullPath: string) =
@@ -1006,7 +1014,7 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
         PrecompiledInfoImpl(fableModulesDir, PrecompiledInfoImpl.Read<PrecompiledInfoJson> fableModulesDir)
 
     static member Save
-        (files, inlineExprs: (string * Fable.InlineExpr) array, compilerOptions, fableModulesDir, fableLibDir)
+        (files, inlineExprs: (string * Fable.InlineExpr) array, compilerOptions, fableModulesDir, fableLibDir, ?packages)
         =
         let comparer =
             StringOrdinalComparer() :> System.Collections.Generic.IComparer<string>
@@ -1045,6 +1053,7 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
             Files = files
             FableLibDir = fableLibDir
             InlineExprHeaders = inlineExprHeaders
+            Packages = defaultArg packages [||]
         }
         |> Json.write precompiledInfoPath
 

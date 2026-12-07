@@ -155,6 +155,12 @@ type PrecompiledFileJson =
         OutPath: string option
     }
 
+type PrecompiledPackageJson =
+    {
+        PackageId: string
+        Version: string
+    }
+
 type PrecompiledInfoJson =
     {
         CompilerVersion: string
@@ -162,6 +168,7 @@ type PrecompiledInfoJson =
         FableLibDir: string
         Files: Map<string, PrecompiledFileJson>
         InlineExprHeaders: string array
+        Packages: PrecompiledPackageJson array
     }
 
 type PrecompiledInfoImpl =
@@ -171,6 +178,7 @@ type PrecompiledInfoImpl =
     member CompilerOptions: Fable.CompilerOptions
     member Files: Map<string, PrecompiledFileJson>
     member FableLibDir: string
+    member Packages: PrecompiledPackageJson array
     member DllPath: string
     member TryPrecompiledOutPath: normalizedFullPath: string -> string option
     static member GetDllPath: fableModulesDir: string -> string
@@ -189,7 +197,8 @@ type PrecompiledInfoImpl =
         inlineExprs: (string * Fable.InlineExpr) array *
         compilerOptions: Fable.CompilerOptions *
         fableModulesDir: string *
-        fableLibDir: string ->
+        fableLibDir: string *
+        ?packages: PrecompiledPackageJson array ->
             unit
 
 module Reflection =

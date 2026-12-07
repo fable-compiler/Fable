@@ -24,6 +24,13 @@ type FablePackage =
         Dependencies: Set<string>
     }
 
+type CachedPackage =
+    {
+        PackageId: string
+        Version: string
+        SourcePaths: string array
+    }
+
 type CacheInfo =
     {
         Version: string
@@ -44,6 +51,7 @@ type CacheInfo =
         SourceMaps: bool
         SourceMapsRoot: string option
         TreatWarningsAsErrors: bool
+        Packages: CachedPackage array
     }
 
     static member GetPath(fableModulesDir: string, isDebug: bool) =
@@ -196,6 +204,7 @@ type CrackerResponse =
         PrecompiledInfo: PrecompiledInfoImpl option
         CanReuseCompiledFiles: bool
         TreatWarningsAsErrors: bool
+        Packages: PrecompiledPackageJson array
     }
 
 type ProjectOptionsResponse =
@@ -895,6 +904,18 @@ let loadPrecompiledInfo (opts: CrackerOptions) otherOptions sourceFiles =
         Some info, otherOptions, sourceFiles
     | None -> None, otherOptions, sourceFiles
 
+let private getCompiledPackages (packages: CachedPackage array) (sourcePaths: string array) =
+    let sourcePaths = HashSet sourcePaths
+
+    packages
+    |> Array.filter (fun pkg -> pkg.SourcePaths |> Array.exists sourcePaths.Contains)
+    |> Array.map (fun pkg ->
+        {
+            PrecompiledPackageJson.PackageId = pkg.PackageId
+            Version = pkg.Version
+        }
+    )
+
 /// Transitive `<Import Project="..."/>` targets plus the implicit Directory.Build.props/targets
 /// and Directory.Packages.props found upwards. These can change the `<Compile Include>` list
 /// without touching any .fsproj timestamp, so the cache must invalidate on them too.
@@ -1076,6 +1097,7 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
             PrecompiledInfo = precompiledInfo
             CanReuseCompiledFiles = canReuseCompiledFiles
             TreatWarningsAsErrors = cacheInfo.TreatWarningsAsErrors
+            Packages = getCompiledPackages cacheInfo.Packages sourcePaths
         }
 
     | None ->
@@ -1179,6 +1201,16 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
                 SourceMaps = opts.SourceMaps
                 SourceMapsRoot = opts.SourceMapsRoot
                 TreatWarningsAsErrors = mainProj.TreatWarningsAsErrors
+                Packages =
+                    pkgRefs
+                    |> List.map (fun pkg ->
+                        {
+                            PackageId = pkg.Id
+                            Version = pkg.Version
+                            SourcePaths = List.toArray pkg.SourcePaths
+                        }
+                    )
+                    |> List.toArray
             }
 
         if not opts.EvaluateOnly && not opts.NoCache then
@@ -1200,4 +1232,5 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
             PrecompiledInfo = precompiledInfo
             CanReuseCompiledFiles = false
             TreatWarningsAsErrors = mainProj.TreatWarningsAsErrors
+            Packages = getCompiledPackages cacheInfo.Packages sourcePaths
         }

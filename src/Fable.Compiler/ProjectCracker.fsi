@@ -7,6 +7,13 @@ open Fable
 open Fable.AST
 open Fable.Compiler.Util
 
+type CachedPackage =
+    {
+        PackageId: string
+        Version: string
+        SourcePaths: string array
+    }
+
 type CacheInfo =
     {
         Version: string
@@ -27,6 +34,7 @@ type CacheInfo =
         SourceMaps: bool
         SourceMapsRoot: string option
         TreatWarningsAsErrors: bool
+        Packages: CachedPackage array
     }
 
 type CrackerOptions =
@@ -61,6 +69,7 @@ type CrackerResponse =
         PrecompiledInfo: PrecompiledInfoImpl option
         CanReuseCompiledFiles: bool
         TreatWarningsAsErrors: bool
+        Packages: PrecompiledPackageJson array
     }
 
 type ProjectOptionsResponse =
