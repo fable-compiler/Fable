@@ -4,6 +4,10 @@ open System.IO
 open System.Text.RegularExpressions
 open Expecto
 open Fable.Compiler.Util
+open Fable.Compiler.ProjectCracker
+open Fable.Transforms
+open Fable.Transforms.State
+open FSharp.Compiler.SourceCodeServices
 
 let private data = Path.Combine(__SOURCE_DIRECTORY__, "data")
 
@@ -91,6 +95,118 @@ let private precompiledBaseTest name fixture shouldCompile =
                     Expect.equal exitCode 0 "Expected the compilation to succeed"
                 else
                     Expect.notEqual exitCode 0 "Expected the compilation to fail"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
+/// Compiles the last file of `project` like a host that has its own fable-library (fable-standalone does this),
+/// and gives the import paths that the printer hands to the writer.
+let private hostImportPaths (project: string) (outDir: string) (precompiledDir: string) (fableLibDir: string) =
+    let cliArgs =
+        {
+            CliArgs.ProjectFile = Fable.Path.normalizeFullPath project
+            FableLibraryPath = None
+            RootDir = Path.GetDirectoryName project |> Fable.Path.normalizeFullPath
+            Configuration = "Debug"
+            OutDir = Some outDir
+            IsWatch = false
+            Precompile = false
+            PrecompiledLib = Some precompiledDir
+            PrintAst = false
+            SourceMaps = false
+            SourceMapsRoot = None
+            NoRestore = false
+            NoCache = true
+            NoGitignore = false
+            NoParallelTypeCheck = false
+            Exclude = [ "Fable.Core" ]
+            Replace = Map.empty
+            RunProcess = None
+            CompilerOptions = Fable.CompilerOptionsHelper.Make()
+            Verbosity = Fable.Verbosity.Silent
+        }
+
+    let crackerResponse =
+        CrackerOptions(cliArgs, false)
+        |> getFullProjectOpts (Fable.Compiler.MSBuildCrackerResolver())
+
+    let _, sourceReader =
+        crackerResponse.ProjectOptions.SourceFiles
+        |> Array.map Fable.Compiler.File
+        |> Fable.Compiler.File.MakeSourceReader
+
+    let checker = InteractiveChecker.Create(crackerResponse.ProjectOptions)
+
+    async {
+        let! typeCheckResult =
+            Fable.Compiler.CodeServices.typeCheckProject sourceReader checker cliArgs crackerResponse
+
+        let fableProject =
+            Project.From(
+                cliArgs.ProjectFile,
+                crackerResponse.ProjectOptions,
+                typeCheckResult.ProjectCheckResults.AssemblyContents.ImplementationFiles,
+                typeCheckResult.Assemblies,
+                (fun _ _ -> ()),
+                ?precompiledInfo = (crackerResponse.PrecompiledInfo |> Option.map (fun info -> info :> PrecompiledInfo))
+            )
+
+        let com: Fable.Compiler =
+            CompilerImpl(
+                Array.last crackerResponse.ProjectOptions.SourceFiles,
+                fableProject,
+                cliArgs.CompilerOptions,
+                fableLibDir,
+                crackerResponse.OutputType
+            )
+
+        let importPaths = ResizeArray()
+
+        let writer =
+            { new Printer.Writer with
+                member _.Write(_) = async.Return()
+
+                member _.MakeImportPath(path) =
+                    importPaths.Add path
+                    path
+
+                member _.AddSourceMapping(_, _, _, _, _, _) = ()
+                member _.AddLog(_, _, _) = ()
+                member _.Dispose() = ()
+            }
+
+        do!
+            FSharp2Fable.Compiler.transformFile com
+            |> FableTransforms.transformFile com
+            |> Fable2Babel.Compiler.transformFile com
+            |> BabelPrinter.run writer
+
+        return List.sort (List.ofSeq importPaths)
+    }
+
+let private precompiledInlineTest =
+    testCaseAsync
+        "An inlined precompiled member imports fable-library from the library directory of the compilation"
+        (async {
+            let testCaseDir = Path.Combine(__SOURCE_DIRECTORY__, "precompiledInline")
+            let libraryProject = Path.Combine(testCaseDir, "library", "library.fsproj")
+            let project = Path.Combine(testCaseDir, "precompiledInline.fsproj")
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+            let precompiledDir = Path.Combine(tempDir, "precompiled")
+
+            try
+                let precompileExitCode =
+                    Fable.Cli.Entry.main [| "precompile"; libraryProject; "--outDir"; precompiledDir; "--noCache" |]
+
+                Expect.equal precompileExitCode 0 "Expected precompile exit code to be 0"
+
+                let! importPaths = hostImportPaths project (Path.Combine(tempDir, "out")) precompiledDir "fable-library-js"
+
+                Expect.equal
+                    importPaths
+                    [ "fable-library-js/Int32.js"; "fable-library-js/List.js"; "fable-library-js/Types.js" ]
+                    "Expected every import to come from the library directory of the compilation"
             finally
                 if Directory.Exists tempDir then
                     Directory.Delete(tempDir, true)
@@ -185,5 +301,6 @@ let tests =
         [
             precompiledBaseTest "Inheriting a precompiled class with a self identifier is an error" "selfBase" false
             precompiledBaseTest "Inheriting a precompiled class with a static let binding compiles" "staticInit" true
+            precompiledInlineTest
         ]
     |> testList "Compilation"

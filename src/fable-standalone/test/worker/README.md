@@ -19,6 +19,7 @@ Options:
 | `--files 12` | how many files to compile (default 6) |
 | `--dist <path>` | a different build, e.g. an unpacked npm tarball |
 | `--metadata <path>` | assemblies directory (defaults to `src/fable-metadata/lib`) |
+| `--precompiled <path>` | output directory of `fable precompile`, referenced as a precompiled library |
 
 The fixture is generated, so nothing is downloaded.
 
@@ -32,6 +33,9 @@ It also lists completions and fetches the description of one of them by index.
 The parsed fixture carries one warning and one error, checked for their FCS code and severity.
 Finally it tokenizes a snippet with a multi-line string and an inactive `#if` block, and asks for the
 semantic classification of the parsed fixture.
+
+With `--precompiled`, it compiles a call to an inline member of the precompiled library and checks
+that every import of the output comes from `fable-library-js`.
 
 Beyond "the compile finished and returned a module per file", it measures the **stack headroom the
 compiler is handed for each file** and fails if it drifts between files.
