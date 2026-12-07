@@ -262,7 +262,7 @@ let private emitFile (fable: FableState) (parseResults: IParseAndCheckResults) f
         return writer.Result, res.FableErrors, fableTransformTime
     }
 
-let private toManagerPrecompiledInfo (state: PrecompiledState) =
+let private makeManagerPrecompiledInfo (state: PrecompiledState) =
     { new IPrecompiledInfo with
         // Fable.Naming.fablePrecompile; the worker cannot reference Fable.Transforms
         member _.DllPath = "Fable.Precompiled.dll"
@@ -276,6 +276,16 @@ let private toManagerPrecompiledInfo (state: PrecompiledState) =
         member _.InlineExprHeaders = state.InlineExprHeaders
         member _.ReadInlineExprsChunk(index) = state.InlineExprChunks[index]
     }
+
+let private managerPrecompiledInfos =
+    JS.Constructors.WeakMap.Create<PrecompiledState, IPrecompiledInfo>()
+
+/// The manager keeps the inline expressions that it decoded for an IPrecompiledInfo object
+let private toManagerPrecompiledInfo (state: PrecompiledState) =
+    if not (managerPrecompiledInfos.has state) then
+        managerPrecompiledInfos.set (state, makeManagerPrecompiledInfo state) |> ignore
+
+    managerPrecompiledInfos.get state
 
 let private compileCode (fable: FableState) fileName fsharpNames fsharpCodes =
     async {

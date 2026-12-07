@@ -29,6 +29,33 @@ let private decoder =
 
 let fromString (json: string) : Result<(string * Fable.InlineExpr) array, string> = Decode.fromString decoder.Value json
 
+#if FABLE_COMPILER
+let private delayedDecoder =
+    lazy
+        (let name = Decode.index 0 Decode.string
+
+         let expr =
+             Decode.index 1 (Decode.Auto.generateDecoder<Fable.InlineExpr>(extra = extra))
+
+         Decode.array
+             { new Decoder<string * (string -> Result<Fable.InlineExpr, string>)> with
+                   member _.Decode(helpers, value) =
+                       name.Decode(helpers, value)
+                       |> Result.map (fun name ->
+                           let decode path =
+                               expr.Decode(helpers, value)
+                               |> Result.mapError (Decode.Helpers.prependPath path >> Decode.errorToString helpers)
+
+                           name, decode
+                       )
+             })
+
+/// Reads the member names of a chunk. Each inline expression is decoded when its function is called.
+let fromStringDelayed (json: string) : Result<(string * (unit -> Result<Fable.InlineExpr, string>)) array, string> =
+    Decode.fromString delayedDecoder.Value json
+    |> Result.map (Array.mapi (fun i (name, decode) -> name, (fun () -> decode $"$.[%d{i}]")))
+#endif
+
 #if !FABLE_COMPILER
 let private encoder =
     lazy (Encode.Auto.generateEncoder<(string * Fable.InlineExpr) array>(extra = extra))

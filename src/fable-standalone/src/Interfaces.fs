@@ -36,6 +36,8 @@ type IPrecompiledInfo =
 
     /// Contents of the matching inline_exprs_<index>.browser.json. Called while compiling, so the
     /// host has to be holding it already rather than fetching it here.
+    /// The compiler keeps the decoded chunk for this object and this text.
+    /// Give the same object to each call for the same library.
     abstract ReadInlineExprsChunk: index: int -> string
 
 type IParseAndCheckResults =

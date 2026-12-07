@@ -367,6 +367,7 @@ With the compiler API:
 
 - Add the name of the precompiled assembly to the `references` of `CreateChecker`.
 - Pass an `IPrecompiledInfo` to `ParseAndCheckProject` or `ParseAndCheckFileInProject`. `CreateChecker` does not accept it.
+- Pass the same `IPrecompiledInfo` object to each call for the same library. The compiler keeps the inline expressions that it decoded for each object. It decodes a chunk again when `ReadInlineExprsChunk` returns a different text.
 - Compare the `CompilerVersion` of `precompiled_info.json` with `manager.Version`. The compiler API does not make this check.
 
 With the worker:

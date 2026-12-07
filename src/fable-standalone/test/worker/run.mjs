@@ -61,6 +61,7 @@ const startWorker = () => {
     const answers = []
     const fetched = []
     const served = []
+    const jsonParses = new Map()
     const ctx = {
         console: { ...console, error: (...args) => { consoleErrors.push(args.map(String).join(" ")); console.error(...args) } },
         setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
@@ -84,17 +85,24 @@ const startWorker = () => {
         },
         reportHeadroom: (frames) => headroom.push(frames),
         reportRequestHeadroom: (frames) => requestHeadroom.push(frames),
+        reportJsonParse: (text) => jsonParses.set(text, (jsonParses.get(text) ?? 0) + 1),
     }
     ctx.self = ctx
     ctx.globalThis = ctx
     vm.createContext(ctx)
+    vm.runInContext(`
+        JSON.parse = ((parse) => function (text, ...rest) {
+            reportJsonParse(text)
+            return parse.call(this, text, ...rest)
+        })(JSON.parse)
+    `, ctx)
     vm.runInContext(fs.readFileSync(path.join(dist, "worker.min.js"), "utf8"), ctx, { filename: "worker.min.js" })
     const postRaw = (data) => onMessage({ data })
-    return { ctx, answers, fetched, served, postRaw, post: (request) => postRaw(JSON.stringify(request)) }
+    return { ctx, answers, fetched, served, jsonParses, postRaw, post: (request) => postRaw(JSON.stringify(request)) }
 }
 
 const main = startWorker()
-const { ctx, answers, post } = main
+const { ctx, answers, post, jsonParses } = main
 
 // init() is called lazily on CreateChecker, so wrapping it here catches every compile
 vm.runInContext(`
@@ -379,6 +387,126 @@ for (const language of ["Python", "python", "py"]) {
         failures.push(`incorrect imports for the language ${language}: ${modules.join(", ")}`)
     }
     console.log(`  ${language} imports: ${modules.join(", ")}`)
+}
+
+if (precompiledInfo) {
+    const chunk = fs.readFileSync(path.join(precompiledModules, "inline_exprs", path.basename(precompiledInfo.InlineExprChunkUrls[0])), "utf8")
+    const compileWithWorker = async (name, content, language) => {
+        await ask("ChangeOptions", { Language: language, OtherFSharpOptions: [] }, "OptionsChanged")
+        const { Code: [code], Diagnostics: compileErrors } = await ask("CompileFiles", { Files: [{ Name: name, Content: content }], FilesToEmit: [] }, "FilesCompiled")
+        const hardErrors = (compileErrors ?? []).filter((e) => e.Severity === "error")
+        if (hardErrors.length) failures.push(`precompiled example ${name} (${language}) failed: ${hardErrors[0].Message}`)
+        return code ?? ""
+    }
+    // CreateChecker parses each chunk once to check it
+    const parsesAtLoad = jsonParses.get(chunk) ?? 0
+    const parsedOnce = ["module App", `let parsed = Library.parse "1"`].join("\n")
+    const parsedTwice = ["module Other", `let total = Library.parse "2" + Library.parse "3"`].join("\n")
+    const appCode = await compileWithWorker("App.fs", parsedOnce, "javascript")
+    const otherCode = await compileWithWorker("Other.fs", parsedTwice, "javascript")
+    const typescriptCode = await compileWithWorker("App.fs", parsedOnce, "typescript")
+    if (await compileWithWorker("App.fs", parsedOnce, "javascript") !== appCode) failures.push("compiling the precompiled example again gave different code")
+    if ((appCode.match(/tryParse\(/g) ?? []).length !== 1) failures.push(`expected one inlined call in App.fs: ${appCode}`)
+    if ((otherCode.match(/tryParse\(/g) ?? []).length !== 2) failures.push(`expected two inlined calls in Other.fs: ${otherCode}`)
+    if (!typescriptCode.includes("parsed: int32")) failures.push(`expected TypeScript code for the precompiled example: ${typescriptCode}`)
+    const workerParses = (jsonParses.get(chunk) ?? 0) - parsesAtLoad
+    if (workerParses !== 1) {
+        failures.push(`the worker should parse a chunk of inline expressions once, it parsed it ${workerParses} times in 4 compilations`)
+    }
+    console.log(`  precompiled inline expressions: the worker parsed the chunk ${workerParses} time(s) in 4 compilations`)
+
+    const manager = ctx.__FABLE_STANDALONE__.init()
+    const assemblies = fs.readdirSync(libDir).filter((f) => f.endsWith(".dll"))
+    const references = assemblies.map((f) => f.slice(0, -4)).concat("Fable.Precompiled")
+    const readAllBytes = (name) =>
+        new Uint8Array(fs.readFileSync(path.join(assemblies.includes(name) ? libDir : precompiledModules, name)))
+    const checker = manager.CreateChecker(references, readAllBytes, [])
+    const rootModules = new Map(precompiledInfo.Files.map((f) => [f.Path, f.RootModule]))
+    let texts = 0
+    const original = () => chunk + " ".repeat(++texts)
+    const changed = () => original().replaceAll('["Int32",0]', '["Int32",7]')
+    const library = (chunks, headers = precompiledInfo.InlineExprHeaders) => {
+        const info = {
+            reads: 0,
+            DllPath: "Fable.Precompiled.dll",
+            TryGetRootModule: (file) => rootModules.get(file),
+            TryGetOutPath: () => undefined,
+            InlineExprHeaders: headers,
+            ReadInlineExprsChunk: (index) => { info.reads++; return chunks[index] },
+        }
+        return info
+    }
+    let edits = 0
+    const compile = (info, language = "javascript", body = `let parsed = Library.parse "1"`) => {
+        const source = ["module App", body, `let edit${String(edits++).padStart(4, "0")} = 0`].join("\n")
+        const results = manager.ParseAndCheckFileInProject(checker, "App.fs", "app.fsproj", ["App.fs"], [source], info)
+        const hardErrors = results.Errors.filter((e) => e.Severity === "error")
+        if (hardErrors.length) return `check error: ${hardErrors[0].Message}`
+        const result = manager.CompileToTargetAst("fable-library", results, "App.fs", undefined, language)
+        if (result.FableErrors.length) return `error: ${result.FableErrors[0].Message.split("\n    at ")[0]}`
+        return JSON.stringify(result.ast).replaceAll(/edit\d+/g, "edit")
+    }
+    const expect = (label, ok, detail = "") => {
+        if (!ok) failures.push(`precompiled inline expressions, ${label}${detail && ": " + detail}`)
+    }
+    const parses = (text) => jsonParses.get(text) ?? 0
+    const readError = "Cannot read the precompiled library's inline expressions (chunk 0): "
+
+    const firstText = original()
+    const first = library([firstText])
+    const expected = compile(first)
+    expect("the example must compile", expected.includes("tryParse"), expected.slice(0, 300))
+    expect("a compilation after a new check must give the same code", compile(first) === expected)
+    expect("a chunk must be parsed once for an IPrecompiledInfo object", parses(firstText) === 1, `${parses(firstText)} times`)
+    expect("a compilation must read a chunk once", first.reads === 2, `${first.reads} reads in 2 compilations`)
+
+    const typescript = compile(first, "typescript")
+    const readsBefore = first.reads
+    const twice = compile(first, "javascript", `let total = Library.parse "2" + Library.parse "3"`)
+    expect("a compilation with two inlined calls must read a chunk once", first.reads === readsBefore + 1, `${first.reads - readsBefore} reads`)
+    expect("another language and another file must compile", !typescript.includes("error") && !twice.includes("error"), `${typescript.slice(0, 200)} ${twice.slice(0, 200)}`)
+    expect("a decoded inline expression must stay the same", compile(first) === expected && compile(library([original()])) === expected)
+    expect("another language and another file must use the parsed chunk", parses(firstText) === 1, `${parses(firstText)} times`)
+
+    const secondText = changed()
+    const second = library([secondText])
+    const expectedChanged = compile(second)
+    expect("a new library must give new code", expectedChanged.includes("tryParse") && expectedChanged !== expected, expectedChanged.slice(0, 300))
+    expect("two libraries must not mix", compile(first) === expected && compile(second) === expectedChanged && compile(first) === expected)
+    expect("each library must be parsed once", parses(firstText) === 1 && parses(secondText) === 1, `${parses(firstText)} and ${parses(secondText)} times`)
+
+    const chunks = [original()]
+    const replaced = library(chunks)
+    const beforeChange = compile(replaced)
+    expect("a library before its change", beforeChange === expected, beforeChange.slice(0, 600))
+    chunks[0] = changed()
+    expect("a library changed in the same IPrecompiledInfo object must give new code", compile(replaced) === expectedChanged)
+    chunks[0] = original()
+    expect("a library changed back must give the first code", compile(replaced) === expected)
+
+    const unstable = ["[[\"Library_parse\","]
+    const recovered = library(unstable)
+    const syntaxError = compile(recovered)
+    expect("a chunk that is not JSON must give an error", syntaxError.startsWith(`error: ${readError}Given an invalid JSON: `), syntaxError)
+    expect("a chunk that is not JSON must give the error again", compile(recovered) === syntaxError)
+    unstable[0] = original()
+    expect("a chunk that the host can read later must compile", compile(recovered) === expected)
+    unstable[0] = "{}"
+    const shapeError = compile(recovered)
+    expect("a chunk that is not an array must give an error", shapeError.startsWith(`error: ${readError}Error at: \`$\``), shapeError)
+    unstable[0] = `[["Library_parse",{"Args":5}],["Library_zzz",5]]`
+    const memberError = compile(recovered)
+    expect("an inline expression that cannot be decoded must give an error", memberError.startsWith(`error: ${readError}Error at: \`$.[0].[1]`), memberError)
+    expect("an inline expression that cannot be decoded must give the error again", compile(recovered) === memberError)
+    unstable[0] = original()
+    expect("a chunk that the host can read again must compile", compile(recovered) === expected)
+
+    const missing = "error: Cannot find the body of inline member 'Library_parse' while compiling App.fs."
+    const missingOf = (info) => { const message = compile(info); return message.startsWith(missing) ? "" : message }
+    expect("a library with no headers", !missingOf(library([original()], [])), missingOf(library([original()], [])))
+    expect("a chunk without the member", !missingOf(library(["[]"])), missingOf(library(["[]"])))
+    expect("a header after the member", !missingOf(library([original()], ["Library_zzz"])), missingOf(library([original()], ["Library_zzz"])))
+    console.log(`  precompiled inline expressions: the manager parsed the chunk of one library ${parses(firstText)} time(s)`)
 }
 
 // Tooltips: FCS tagged text already carries its own spaces and punctuation, so the joined text must

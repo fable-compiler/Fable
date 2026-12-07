@@ -108,6 +108,13 @@ It creates checkers with a reference for which `readAllBytes` returns no bytes o
 an assembly, and checks that each error
 names the assembly.
 
+With `--precompiled`, it counts the `JSON.parse` calls for a chunk of inline expressions. It checks
+that the compilations in the worker and in the manager parse a chunk once for different files and
+languages. It checks
+that a new `IPrecompiledInfo` object, and a chunk text that changes in the same object, give new
+code. It checks that a chunk that the host cannot give or that has an incorrect shape gives an
+error and is not kept.
+
 Beyond "the compile finished and returned a module per file", it measures the **stack headroom the
 compiler is handed for each file** and fails if it drifts between files.
 
