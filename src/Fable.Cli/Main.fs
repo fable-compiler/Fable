@@ -1808,12 +1808,22 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                                                     |> raise
                                             )
 
+                                        // An import of a fable-library path that starts with "../" is relative to the source file
+                                        let fableLibDir =
+                                            let path = projCracked.FableLibDir
+
+                                            if not (IO.Path.IsPathRooted path) && Path.isRelativePath path then
+                                                IO.Path.Combine(IO.Path.GetDirectoryName projCracked.ProjectFile, path)
+                                                |> Path.normalizeFullPath
+                                            else
+                                                path
+
                                         PrecompiledInfoImpl.Save(
                                             files = files,
                                             inlineExprs = inlineExprs,
                                             compilerOptions = cliArgs.CompilerOptions,
                                             fableModulesDir = projCracked.FableModulesDir,
-                                            fableLibDir = projCracked.FableLibDir,
+                                            fableLibDir = fableLibDir,
                                             packages = projCracked.Packages
                                         )
 

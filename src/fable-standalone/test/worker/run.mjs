@@ -28,7 +28,11 @@ const precompiledInfo = (() => {
     const info = JSON.parse(fs.readFileSync(path.join(precompiledModules, "precompiled_info.json"), "utf8"))
     return {
         CompilerVersion: info.CompilerVersion,
-        Files: Object.entries(info.Files).map(([file, { RootModule, OutPath }]) => ({ Path: file, RootModule, OutPath: OutPath?.[1] ?? null })),
+        Files: Object.entries(info.Files).map(([file, { RootModule, OutPath }]) => ({
+            Path: file,
+            RootModule,
+            OutPath: OutPath ? path.resolve(precompiledDir, OutPath[1]) : null,
+        })),
         InlineExprHeaders: info.InlineExprHeaders,
         InlineExprChunks: info.InlineExprHeaders.map((_, i) =>
             fs.readFileSync(path.join(precompiledModules, "inline_exprs", `inline_exprs_${i}.browser.json`), "utf8")),
@@ -303,18 +307,24 @@ if (!classified.some((c) => c.Type === "referenceType" && c.Range.StartLine === 
 console.log(`  classification: ${classifiedText.join(", ")}`)
 
 // An inlined member of a precompiled library imports fable-library from this compilation's library directory.
+// A member that is not inlined is imported from the output file of the precompiled library.
 if (precompiledInfo) {
-    const app = ["module App", `let parsed = Library.parse "1"`, "let length = List.length [ 1 ]"].join("\n")
+    const app = ["module App", `let parsed = Library.parse "1"`, "let length = List.length [ 1 ]", "let next = Library.next 1"].join("\n")
     post(["CompileFiles", [{ Name: "App.fs", Content: app }], [], "javascript", []])
     const [, inlined, , inlinedErrors] = await answer("CompilationsFinished")
     const inlinedHard = (inlinedErrors ?? []).filter((e) => e.Severity === "error")
     if (inlinedHard.length) failures.push(`precompiled inline example failed: ${inlinedHard[0].Message}`)
     const imports = [...inlined.join("\n").matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort()
-    const expectedImports = ["fable-library-js/Int32.js", "fable-library-js/List.js", "fable-library-js/Types.js"]
+    const expectedImports = [
+        path.resolve(precompiledDir, "Library.js"),
+        "fable-library-js/Int32.js",
+        "fable-library-js/List.js",
+        "fable-library-js/Types.js",
+    ].sort()
     if (JSON.stringify(imports) !== JSON.stringify(expectedImports)) {
         failures.push(`expected the imports ${expectedImports.join(", ")}, got ${imports.join(", ")}`)
     }
-    console.log(`  precompiled inline imports: ${imports.join(", ")}`)
+    console.log(`  precompiled imports: ${imports.join(", ")}`)
 }
 
 if (failures.length) {

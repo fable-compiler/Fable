@@ -260,7 +260,9 @@ let private precompiledInfoTest =
 
                 for KeyValue(file, outPath) in outPaths do
                     outPath
-                    |> Option.iter (fun outPath -> Expect.isTrue (File.Exists outPath) $"Out path of {file} exists")
+                    |> Option.iter (fun outPath ->
+                        Expect.isTrue (File.Exists(Path.Combine(precompiledDir, outPath))) $"Out path of {file} exists"
+                    )
 
                 let packages =
                     json["Packages"].AsArray()
@@ -480,6 +482,186 @@ let private precompiledVersionTest =
                     Directory.Delete(tempDir, true)
         })
 
+let private precompiledParentFableLibTest =
+    testCaseAsync
+        "A precompiled library with a fable-library path that starts with ../ gives imports of that directory"
+        (async {
+            let testCaseDir = Path.Combine(__SOURCE_DIRECTORY__, "precompiledInline")
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+            let libraryDir = Path.Combine(tempDir, "MyLib")
+            let appDir = Path.Combine(tempDir, "App")
+            let sharedLibDir = Path.Combine(tempDir, "shared-lib")
+            let precompiledDir = Path.Combine(libraryDir, "out")
+            let outDir = Path.Combine(appDir, "out")
+
+            try
+                Directory.CreateDirectory libraryDir |> ignore
+                Directory.CreateDirectory appDir |> ignore
+
+                for file in [ "Library.fs"; "library.fsproj" ] do
+                    File.Copy(Path.Combine(testCaseDir, "library", file), Path.Combine(libraryDir, file))
+
+                File.Copy(Path.Combine(testCaseDir, "App.fs"), Path.Combine(appDir, "App.fs"))
+
+                File.WriteAllText(
+                    Path.Combine(appDir, "App.fsproj"),
+                    File
+                        .ReadAllText(Path.Combine(testCaseDir, "precompiledInline.fsproj"))
+                        .Replace("library/library.fsproj", "../MyLib/library.fsproj")
+                )
+
+                let fableLibrary =
+                    Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../../../temp/fable-library-js"))
+
+                for file in Directory.GetFiles(fableLibrary, "*.js", SearchOption.AllDirectories) do
+                    let target = Path.Combine(sharedLibDir, Path.GetRelativePath(fableLibrary, file))
+                    Directory.CreateDirectory(Path.GetDirectoryName target) |> ignore
+                    File.Copy(file, target)
+
+                let precompileExitCode =
+                    Fable.Cli.Entry.main
+                        [|
+                            "precompile"
+                            Path.Combine(libraryDir, "library.fsproj")
+                            "--outDir"
+                            precompiledDir
+                            "--fableLib"
+                            "../shared-lib"
+                            "--noCache"
+                        |]
+
+                Expect.equal precompileExitCode 0 "Expected precompile exit code to be 0"
+
+                let json =
+                    Path.Combine(precompiledDir, "fable_modules")
+                    |> PrecompiledInfoImpl.GetPath
+                    |> File.ReadAllText
+                    |> JsonNode.Parse
+
+                Expect.equal
+                    (json["FableLibDir"].GetValue<string>())
+                    "../../shared-lib"
+                    "The fable-library directory is relative to the output directory"
+
+                let exitCode =
+                    Fable.Cli.Entry.main
+                        [|
+                            Path.Combine(appDir, "App.fsproj")
+                            "--cwd"
+                            appDir
+                            "--outDir"
+                            outDir
+                            "--exclude"
+                            "Fable.Core"
+                            "--noCache"
+                            "--precompiledLib"
+                            precompiledDir
+                        |]
+
+                Expect.equal exitCode 0 "Expected the compilation with the precompiled library to succeed"
+
+                let imports =
+                    Regex.Matches(File.ReadAllText(Path.Combine(outDir, "App.js")), @"from ""([^""]+)""")
+                    |> Seq.map (fun m -> Path.GetFullPath(Path.Combine(outDir, m.Groups[1].Value)))
+                    |> Seq.toList
+
+                Expect.isNonEmpty imports "App.js has imports"
+
+                for import in imports do
+                    Expect.stringStarts import (Path.GetFullPath sharedLibDir) "The import is in the fable-library"
+                    Expect.isTrue (File.Exists import) $"The imported file {import} exists"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
+/// Precompiles the library of the precompiledInfo fixture, then moves the output to another directory
+let private precompileAndMove (tempDir: string) =
+    let testCaseDir = Path.Combine(__SOURCE_DIRECTORY__, "precompiledInfo")
+    let libraryProject = Path.Combine(testCaseDir, "library", "library.fsproj")
+    let precompiledDir = Path.Combine(tempDir, "precompiled")
+    let movedDir = Path.Combine(tempDir, "moved", "lib")
+
+    let precompileExitCode =
+        Fable.Cli.Entry.main [| "precompile"; libraryProject; "--outDir"; precompiledDir; "--noCache" |]
+
+    Expect.equal precompileExitCode 0 "Expected precompile exit code to be 0"
+
+    Directory.CreateDirectory(Path.GetDirectoryName movedDir) |> ignore
+    Directory.Move(precompiledDir, movedDir)
+
+    let consumerArgs =
+        [
+            Path.Combine(testCaseDir, "precompiledInfo.fsproj")
+            "--cwd"
+            testCaseDir
+            "--outDir"
+            Path.Combine(tempDir, "out")
+            "--exclude"
+            "Fable.Core"
+            "--noCache"
+            "--precompiledLib"
+            movedDir
+        ]
+
+    movedDir, consumerArgs
+
+let private precompiledMovedTest =
+    testCaseAsync
+        "A precompiled library that was moved is imported from its new location"
+        (async {
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+
+            try
+                let movedDir, consumerArgs = precompileAndMove tempDir
+                let outDir = Path.Combine(tempDir, "out")
+
+                let json =
+                    Path.Combine(movedDir, "fable_modules")
+                    |> PrecompiledInfoImpl.GetPath
+                    |> File.ReadAllText
+                    |> JsonNode.Parse
+
+                let outPaths =
+                    json["Files"].AsObject()
+                    |> Seq.choose (fun file ->
+                        match file.Value["OutPath"] with
+                        | null -> None
+                        | outPath -> Some(Path.GetFileName file.Key, outPath.AsArray().[1].GetValue<string>())
+                    )
+                    |> Map
+
+                Expect.equal outPaths["Library.fs"] "./Library.js" "An out path is relative to the output directory"
+
+                Expect.equal
+                    outPaths["Promise.fs"]
+                    "./fable_modules/Fable.Promise.3.2.0/Promise.fs.js"
+                    "The out path of a package file is relative to the output directory"
+
+                Expect.equal
+                    (json["FableLibDir"].GetValue<string>())
+                    $"./fable_modules/fable-library-js.{Fable.Literals.VERSION}"
+                    "The fable-library directory is relative to the output directory"
+
+                let exitCode = Fable.Cli.Entry.main (List.toArray consumerArgs)
+
+                Expect.equal exitCode 0 "Expected the compilation with the moved library to succeed"
+
+                let imports =
+                    Regex.Matches(File.ReadAllText(Path.Combine(outDir, "App.js")), @"from ""([^""]+)""")
+                    |> Seq.map (fun m -> Path.GetFullPath(Path.Combine(outDir, m.Groups[1].Value)))
+                    |> Seq.toList
+
+                Expect.isNonEmpty imports "App.js has imports"
+
+                for import in imports do
+                    Expect.stringStarts import (Path.GetFullPath movedDir) "The import is in the moved directory"
+                    Expect.isTrue (File.Exists import) $"The imported file {import} exists"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
 let tests =
     Directory.EnumerateDirectories(data)
     |> Seq.map (fun testCaseDir -> //
@@ -573,5 +755,7 @@ let tests =
             precompiledVersionTest
             precompiledInfoTest
             precompileNoSkipTests
+            precompiledParentFableLibTest
+            precompiledMovedTest
         ]
     |> testList "Compilation"
