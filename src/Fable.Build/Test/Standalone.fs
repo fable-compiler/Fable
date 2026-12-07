@@ -15,6 +15,21 @@ let private testArgs = "--test-reporter spec --test-timeout 20000 --test Main.js
 
 let private fableCompilerJsDir = Path.Resolve("src", "fable-compiler-js", "src")
 
+let private precompiledLibraryProject =
+    Path.Resolve("tests", "Integration", "Integration", "precompiledInline", "library", "library.fsproj")
+
+let private precompileLibrary () =
+    let precompiledDir = Path.Resolve("temp", "tests", "StandalonePrecompiled")
+
+    Command.Fable(
+        CmdLine.appendRaw "precompile"
+        >> CmdLine.appendRaw precompiledLibraryProject
+        >> CmdLine.appendPrefix "--outDir" precompiledDir
+        >> CmdLine.appendRaw "--noCache"
+    )
+
+    precompiledDir
+
 let private compileStandalone () =
     Build.Standalone.compile ()
 
@@ -64,4 +79,13 @@ let handle (args: string list) =
 
     // The worker is only reachable through the bundles in dist, so they have to be built first
     WorkerJs.handle args
-    Command.Run("node", "test/worker/run.mjs", workingDirectory = Workspace.ProjectDir.fable_standalone)
+    let precompiledDir = precompileLibrary ()
+
+    Command.Run(
+        "node",
+        CmdLine.empty
+        |> CmdLine.appendRaw "test/worker/run.mjs"
+        |> CmdLine.appendPrefix "--precompiled" precompiledDir
+        |> CmdLine.toString,
+        workingDirectory = Workspace.ProjectDir.fable_standalone
+    )

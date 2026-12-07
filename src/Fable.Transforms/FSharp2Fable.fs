@@ -3109,6 +3109,11 @@ let resolveInlineExpr (com: IFableCompiler) ctx info expr =
             baseCall |> Option.map (resolveInlineExpr com ctx info)
         )
 
+    | Fable.Import({ Kind = Fable.LibraryImport _ } as importInfo, t, r) ->
+        let path = com.LibraryDir + "/" + Path.GetFileName(importInfo.Path)
+
+        Fable.Import({ importInfo with Path = path }, resolveInlineType ctx.GenericArgs t, r)
+
     // TODO: add test
     | Fable.Import(importInfo, t, r) as e ->
         let t = resolveInlineType ctx.GenericArgs t

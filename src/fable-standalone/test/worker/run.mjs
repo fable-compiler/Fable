@@ -3,6 +3,7 @@
 //   node run.mjs                      compile the fixture, check stack headroom
 //   node run.mjs --files 12           more files
 //   node run.mjs --dist <path>        a different build (e.g. an unpacked npm tarball)
+//   node run.mjs --precompiled <dir>  also reference the 'fable precompile' output in <dir>
 //   node --stack-size=300 run.mjs     a browser worker gets roughly 700-810 of these
 
 import fs from "node:fs"
@@ -19,6 +20,20 @@ const arg = (name, fallback) => {
 const dist = path.resolve(arg("dist", path.join(HERE, "../../dist")))
 const libDir = path.resolve(arg("metadata", path.join(HERE, "../../../fable-metadata/lib")))
 const fileCount = Number(arg("files", "6"))
+const precompiledDir = arg("precompiled", null)
+const precompiledModules = precompiledDir && path.join(path.resolve(precompiledDir), "fable_modules")
+
+const precompiledInfo = (() => {
+    if (!precompiledModules) return null
+    const info = JSON.parse(fs.readFileSync(path.join(precompiledModules, "precompiled_info.json"), "utf8"))
+    return {
+        CompilerVersion: info.CompilerVersion,
+        Files: Object.entries(info.Files).map(([file, { RootModule, OutPath }]) => ({ Path: file, RootModule, OutPath })),
+        InlineExprHeaders: info.InlineExprHeaders,
+        InlineExprChunks: info.InlineExprHeaders.map((_, i) =>
+            fs.readFileSync(path.join(precompiledModules, "inline_exprs", `inline_exprs_${i}.browser.json`), "utf8")),
+    }
+})()
 
 for (const [what, where] of [["worker", path.join(dist, "worker.min.js")], ["assemblies", libDir]]) {
     if (!fs.existsSync(where)) {
@@ -39,8 +54,11 @@ const ctx = {
     postMessage: (msg) => answers.push(msg),
     importScripts: (p) => vm.runInContext(fs.readFileSync(path.join(dist, p), "utf8"), ctx, { filename: p }),
     fetch: async (url) => {
-        const file = path.join(libDir, path.basename(url))
-        if (!fs.existsSync(file)) return { ok: false, status: 404, statusText: `no such assembly: ${url}` }
+        const file = [libDir, precompiledModules]
+            .filter(Boolean)
+            .map((dir) => path.join(dir, path.basename(url)))
+            .find((candidate) => fs.existsSync(candidate))
+        if (!file) return { ok: false, status: 404, statusText: `no such assembly: ${url}` }
         const b = fs.readFileSync(file)
         return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
     },
@@ -100,7 +118,7 @@ const fixture = Array.from({ length: fileCount }, (_, i) => ({
 const sizeKb = Math.round(fixture.reduce((n, f) => n + f.Content.length, 0) / 1024)
 console.log(`worker: ${path.relative(process.cwd(), dist)}`)
 
-post(["CreateChecker", "file:///assemblies", [], null, [], null])
+post(["CreateChecker", "file:///assemblies", precompiledInfo ? ["Fable.Precompiled"] : [], null, [], precompiledInfo])
 await answer("Loaded")
 console.log(`checker ready (${fs.readdirSync(libDir).filter((f) => f.endsWith(".dll")).length} assemblies)`)
 
@@ -283,6 +301,21 @@ if (!classified.some((c) => c.Type === "referenceType" && c.Range.StartLine === 
     failures.push(`the string annotation should be classified as a reference type: ${classifiedText.join(", ")}`)
 }
 console.log(`  classification: ${classifiedText.join(", ")}`)
+
+// An inlined member of a precompiled library imports fable-library from this compilation's library directory.
+if (precompiledInfo) {
+    const app = ["module App", `let parsed = Library.parse "1"`, "let length = List.length [ 1 ]"].join("\n")
+    post(["CompileFiles", [{ Name: "App.fs", Content: app }], [], "javascript", []])
+    const [, inlined, , inlinedErrors] = await answer("CompilationsFinished")
+    const inlinedHard = (inlinedErrors ?? []).filter((e) => e.Severity === "error")
+    if (inlinedHard.length) failures.push(`precompiled inline example failed: ${inlinedHard[0].Message}`)
+    const imports = [...inlined.join("\n").matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort()
+    const expectedImports = ["fable-library-js/Int32.js", "fable-library-js/List.js", "fable-library-js/Types.js"]
+    if (JSON.stringify(imports) !== JSON.stringify(expectedImports)) {
+        failures.push(`expected the imports ${expectedImports.join(", ")}, got ${imports.join(", ")}`)
+    }
+    console.log(`  precompiled inline imports: ${imports.join(", ")}`)
+}
 
 if (failures.length) {
     console.error("\nFAILED")
