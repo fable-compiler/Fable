@@ -17,7 +17,8 @@ type PrecompiledFile =
         /// Absolute path of the F# source, as recorded in precompiled_info.json
         Path: string
         RootModule: string
-        OutPath: string
+        /// None when the file has no output (only types or inline members)
+        OutPath: string option
     }
 
 type PrecompiledInfo =

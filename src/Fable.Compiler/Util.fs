@@ -921,7 +921,7 @@ type StringOrdinalComparer() =
 type PrecompiledFileJson =
     {
         RootModule: string
-        OutPath: string
+        OutPath: string option
     }
 
 type PrecompiledInfoJson =
@@ -947,7 +947,7 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
     member _.DllPath = dllPath
 
     member _.TryPrecompiledOutPath(normalizedFullPath: string) =
-        Map.tryFind normalizedFullPath info.Files |> Option.map (fun f -> f.OutPath)
+        Map.tryFind normalizedFullPath info.Files |> Option.bind (fun f -> f.OutPath)
 
     static member GetDllPath(fableModulesDir: string) : string =
         IO.Path.Combine(fableModulesDir, Fable.Naming.fablePrecompile + ".dll")
@@ -992,15 +992,18 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
     static member GetBrowserInlineExprsPath(fableModulesDir, index: int) =
         IO.Path.Combine(fableModulesDir, "inline_exprs", $"inline_exprs_%d{index}.browser.json")
 
-    static member Load(fableModulesDir: string) =
+    static member private Read<'T>(fableModulesDir: string) : 'T =
         try
-            let precompiledInfoPath = PrecompiledInfoImpl.GetPath(fableModulesDir)
-
-            let info = Json.read<PrecompiledInfoJson> precompiledInfoPath
-            PrecompiledInfoImpl(fableModulesDir, info)
+            PrecompiledInfoImpl.GetPath(fableModulesDir) |> Json.read<'T>
         with e ->
             Fable.AST.Fable.FableError($"Cannot load precompiled info from %s{fableModulesDir}: %s{e.Message}")
             |> raise
+
+    static member ReadCompilerVersion(fableModulesDir: string) : string =
+        PrecompiledInfoImpl.Read<{| CompilerVersion: string |}>(fableModulesDir).CompilerVersion
+
+    static member Load(fableModulesDir: string) =
+        PrecompiledInfoImpl(fableModulesDir, PrecompiledInfoImpl.Read<PrecompiledInfoJson> fableModulesDir)
 
     static member Save
         (files, inlineExprs: (string * Fable.InlineExpr) array, compilerOptions, fableModulesDir, fableLibDir)

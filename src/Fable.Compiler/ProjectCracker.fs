@@ -839,15 +839,20 @@ let loadPrecompiledInfo (opts: CrackerOptions) otherOptions sourceFiles =
 
     match opts.PrecompiledLib with
     | Some precompiledLib ->
-        // Load PrecompiledInfo
-        let info = getFableModulesFromDir precompiledLib |> PrecompiledInfoImpl.Load
+        let fableModulesDir = getFableModulesFromDir precompiledLib
 
         // Check if precompiled compiler version and options match
-        if info.CompilerVersion <> Literals.VERSION then
+        // A file from another Fable version can have another format, which Load rejects
+        let compilerVersion = PrecompiledInfoImpl.ReadCompilerVersion fableModulesDir
+
+        if compilerVersion <> Literals.VERSION then
             Fable.FableError(
-                $"Library was precompiled using Fable v%s{info.CompilerVersion} but you're using v%s{Literals.VERSION}. Please use same version."
+                $"Library was precompiled using Fable v%s{compilerVersion} but you're using v%s{Literals.VERSION}. Please use same version."
             )
             |> raise
+
+        // Load PrecompiledInfo
+        let info = PrecompiledInfoImpl.Load fableModulesDir
 
         // Sometimes it may be necessary to use different options for the precompiled lib so don't throw an error here
         //if info.CompilerOptions <> opts.FableOptions then
@@ -857,14 +862,13 @@ let loadPrecompiledInfo (opts: CrackerOptions) otherOptions sourceFiles =
         try
             info.Files
             |> Seq.choose (fun (KeyValue(file, { OutPath = outPath })) ->
-                // Empty files are not written to disk so we only check date for existing files
-                if IO.File.Exists(outPath) then
+                match outPath with
+                | Some outPath when IO.File.Exists(outPath) ->
                     if IO.File.GetLastWriteTime(file) < IO.File.GetLastWriteTime(outPath) then
                         None
                     else
                         Some file
-                else
-                    None
+                | _ -> None
             )
             |> Seq.toList
             |> function

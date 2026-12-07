@@ -183,12 +183,16 @@ module Js =
                 |> FableTransforms.transformFile com
                 |> Fable2Babel.Compiler.transformFile com
 
-            if not (isSilent || babel.IsEmpty) then
+            let isEmpty = babel.IsEmpty
+
+            if not (isSilent || isEmpty) then
                 use writer = new BabelWriter(com, cliArgs, pathResolver, com.CurrentFile, outPath)
 
                 do! BabelPrinter.run writer babel
                 // TODO: Check also if file has actually changed with other printers
                 do! writer.WriteToFileIfChanged()
+
+            return not isEmpty
         }
 
 module Python =
@@ -384,7 +388,9 @@ module Python =
                 |> FableTransforms.transformFile com
                 |> Python.Compiler.transformFile com
 
-            if not (isSilent || PythonPrinter.isEmpty python) then
+            let isEmpty = PythonPrinter.isEmpty python
+
+            if not (isSilent || isEmpty) then
                 let writer = new PythonFileWriter(com, cliArgs, pathResolver, outPath)
 
                 do! PythonPrinter.run writer python
@@ -397,6 +403,8 @@ module Python =
                     initFileWriter.Post(outPath)
 
                 | _ -> ()
+
+            return not isEmpty
         }
 
 module Php =
@@ -437,9 +445,13 @@ module Php =
                 |> FableTransforms.transformFile com
                 |> Fable2Php.Compiler.transformFile com
 
-            if not (isSilent || PhpPrinter.isEmpty php) then
+            let isEmpty = PhpPrinter.isEmpty php
+
+            if not (isSilent || isEmpty) then
                 use writer = new PhpWriter(com, cliArgs, pathResolver, outPath)
                 do! PhpPrinter.run writer php
+
+            return not isEmpty
         }
 
 module Dart =
@@ -479,9 +491,13 @@ module Dart =
                 |> FableTransforms.transformFile com
                 |> Fable2Dart.Compiler.transformFile com
 
-            if not (isSilent || DartPrinter.isEmpty file) then
+            let isEmpty = DartPrinter.isEmpty file
+
+            if not (isSilent || isEmpty) then
                 use writer = new DartWriter(com, cliArgs, pathResolver, outPath)
                 do! DartPrinter.run writer file
+
+            return not isEmpty
         }
 
 module Rust =
@@ -538,9 +554,13 @@ module Rust =
                 |> FableTransforms.transformFile com
                 |> Fable2Rust.Compiler.transformFile com
 
-            if not (isSilent || RustPrinter.isEmpty crate) then
+            let isEmpty = RustPrinter.isEmpty crate
+
+            if not (isSilent || isEmpty) then
                 use writer = new RustWriter(com, cliArgs, pathResolver, outPath)
                 do! RustPrinter.run writer crate
+
+            return not isEmpty
         }
 
 module Beam =
@@ -580,9 +600,13 @@ module Beam =
                 |> FableTransforms.transformFile com
                 |> Fable.Transforms.Beam.Compiler.transformFile com
 
-            if not (isSilent || ErlangPrinter.isEmpty erlModule) then
+            let isEmpty = ErlangPrinter.isEmpty erlModule
+
+            if not (isSilent || isEmpty) then
                 use writer = new BeamWriter(com, outPath)
                 do! ErlangPrinter.run writer erlModule
+
+            return not isEmpty
         }
 
 let compileFile (com: Compiler) (cliArgs: CliArgs) pathResolver isSilent (outPath: string) =
