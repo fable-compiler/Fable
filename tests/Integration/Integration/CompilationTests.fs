@@ -1,6 +1,7 @@
 ﻿module Fable.Tests.CompilationTests
 
 open System.IO
+open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 open Expecto
 open Fable.Compiler.Util
@@ -212,6 +213,125 @@ let private precompiledInlineTest =
                     Directory.Delete(tempDir, true)
         })
 
+let private precompiledInfoTest =
+    testCaseAsync
+        "precompiled_info.json gives no out path to a file without output and lists the packages"
+        (async {
+            let testCaseDir = Path.Combine(__SOURCE_DIRECTORY__, "precompiledInfo")
+            let libraryProject = Path.Combine(testCaseDir, "library", "library.fsproj")
+            let project = Path.Combine(testCaseDir, "precompiledInfo.fsproj")
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+            let precompiledDir = Path.Combine(tempDir, "precompiled")
+            let fableModulesDir = Path.Combine(precompiledDir, "fable_modules")
+            let chainedDir = Path.Combine(tempDir, "chained")
+            let staleOutput = Path.Combine(precompiledDir, "Inline.js")
+
+            try
+                Directory.CreateDirectory precompiledDir |> ignore
+                File.WriteAllText(staleOutput, "export const stale = 1;")
+
+                let precompileExitCode =
+                    Fable.Cli.Entry.main [| "precompile"; libraryProject; "--outDir"; precompiledDir; "--noCache" |]
+
+                Expect.equal precompileExitCode 0 "Expected precompile exit code to be 0"
+
+                let infoPath = PrecompiledInfoImpl.GetPath fableModulesDir
+                let json = JsonNode.Parse(File.ReadAllText infoPath).AsObject()
+
+                let outPaths =
+                    json["Files"].AsObject()
+                    |> Seq.map (fun file ->
+                        let outPath =
+                            match file.Value["OutPath"] with
+                            | null -> None
+                            | outPath ->
+                                let case = outPath.AsArray()
+                                Expect.equal (case[0].GetValue<string>()) "Some" "An out path is a Some case"
+                                Some(case[1].GetValue<string>())
+
+                        Path.GetFileName file.Key, outPath
+                    )
+                    |> Map
+
+                Expect.equal outPaths["Types.fs"] None "A file with only types has no out path"
+                Expect.isTrue (File.Exists staleOutput) "The output of an earlier run is at the out path of Inline.fs"
+                Expect.equal outPaths["Inline.fs"] None "A file with only inline members has no out path"
+                Expect.isSome outPaths["Library.fs"] "A file with output has an out path"
+
+                for KeyValue(file, outPath) in outPaths do
+                    outPath
+                    |> Option.iter (fun outPath -> Expect.isTrue (File.Exists outPath) $"Out path of {file} exists")
+
+                let packages =
+                    json["Packages"].AsArray()
+                    |> Seq.map (fun package ->
+                        package["PackageId"].GetValue<string>(), package["Version"].GetValue<string>()
+                    )
+                    |> Seq.toList
+
+                Expect.equal packages [ "Fable.Promise", "3.2.0" ] "Packages lists the compiled packages"
+
+                let info = PrecompiledInfoImpl.Load fableModulesDir
+
+                Expect.equal
+                    info.Packages
+                    [|
+                        {
+                            PackageId = "Fable.Promise"
+                            Version = "3.2.0"
+                        }
+                    |]
+                    "Packages is read back"
+
+                let exitCode =
+                    Fable.Cli.Entry.main
+                        [|
+                            project
+                            "--cwd"
+                            testCaseDir
+                            "--outDir"
+                            Path.Combine(tempDir, "out")
+                            "--exclude"
+                            "Fable.Core"
+                            "--noCache"
+                            "--precompiledLib"
+                            precompiledDir
+                        |]
+
+                Expect.equal exitCode 0 "Expected the compilation with the precompiled library to succeed"
+
+                let chainedExitCode =
+                    Fable.Cli.Entry.main
+                        [|
+                            "precompile"
+                            project
+                            "--cwd"
+                            testCaseDir
+                            "--outDir"
+                            chainedDir
+                            "--exclude"
+                            "Fable.Core"
+                            "--noCache"
+                            "--precompiledLib"
+                            precompiledDir
+                        |]
+
+                Expect.equal chainedExitCode 0 "Expected the precompile with the precompiled library to succeed"
+
+                let chainedInfo =
+                    PrecompiledInfoImpl.Load(Path.Combine(chainedDir, "fable_modules"))
+
+                Expect.equal
+                    (chainedInfo.Files.Keys |> Seq.map Path.GetFileName |> Seq.toList)
+                    [ "App.fs" ]
+                    "The files of the precompiled library are not compiled again"
+
+                Expect.isEmpty chainedInfo.Packages "Packages does not list the packages of the precompiled library"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
 let private precompiledVersionTest =
     testCaseAsync
         "A precompiled library from another Fable version gives the version message"
@@ -376,5 +496,6 @@ let tests =
             precompiledBaseTest "Inheriting a precompiled class with a static let binding compiles" "staticInit" true
             precompiledInlineTest
             precompiledVersionTest
+            precompiledInfoTest
         ]
     |> testList "Compilation"
