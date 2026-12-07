@@ -707,6 +707,87 @@ let private precompiledMissingOutputTest =
                     Directory.Delete(tempDir, true)
         })
 
+let private runFable (args: string list) =
+    async {
+        let startInfo =
+            System.Diagnostics.ProcessStartInfo(
+                "dotnet",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            )
+
+        Path.Combine(System.AppContext.BaseDirectory, "fable.dll") :: args
+        |> List.iter startInfo.ArgumentList.Add
+
+        use fable = System.Diagnostics.Process.Start startInfo
+        let! ct = Async.CancellationToken
+        let stdout = fable.StandardOutput.ReadToEndAsync ct
+        let stderr = fable.StandardError.ReadToEndAsync ct
+        do! fable.WaitForExitAsync ct |> Async.AwaitTask
+        return fable.ExitCode, stdout.Result + stderr.Result
+    }
+
+let private writeMinimalProject (dir: string) =
+    let project = Path.Combine(dir, "Test.fsproj")
+    Directory.CreateDirectory dir |> ignore
+
+    File.WriteAllText(
+        project,
+        """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Main.fs" />
+  </ItemGroup>
+</Project>
+"""
+    )
+
+    File.WriteAllText(Path.Combine(dir, "Main.fs"), "module Main\n\nlet value = 1\n")
+    project
+
+let private precompiledLanguageTest (precompiledLanguage: string) (lang: string) (expectedMessage: string) =
+    testCaseAsync
+        $"A library precompiled for %s{precompiledLanguage} gives the language message with --lang %s{lang}"
+        (async {
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+            let precompiledDir = Path.Combine(tempDir, "precompiled")
+            let fableModulesDir = Path.Combine(precompiledDir, "fable_modules")
+
+            try
+                let project = writeMinimalProject tempDir
+                Directory.CreateDirectory fableModulesDir |> ignore
+
+                File.WriteAllText(
+                    PrecompiledInfoImpl.GetPath fableModulesDir,
+                    $"""{{"CompilerVersion":"{Fable.Literals.VERSION}","CompilerOptions":{{"TypedArrays":true,"ClampByteArrays":false,"Language":["{precompiledLanguage}"],"Define":["FABLE_COMPILER"],"DebugMode":false,"OptimizeFSharpAst":false,"Verbosity":["Normal"],"FileExtension":".js","TriggeredByDependency":false,"NoReflection":false,"JsTemporal":false}},"FableLibDir":"/lib/fable_modules/fable-library","Files":{{}},"InlineExprHeaders":[],"Packages":[]}}"""
+                )
+
+                let! exitCode, output =
+                    runFable
+                        [
+                            project
+                            "--cwd"
+                            tempDir
+                            "--lang"
+                            lang
+                            "--outDir"
+                            Path.Combine(tempDir, "out")
+                            "--noCache"
+                            "--precompiledLib"
+                            precompiledDir
+                        ]
+
+                Expect.notEqual exitCode 0 "Expected the compilation to fail"
+                Expect.stringContains output expectedMessage "Expected the language message"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
 let tests =
     Directory.EnumerateDirectories(data)
     |> Seq.map (fun testCaseDir -> //
@@ -803,5 +884,25 @@ let tests =
             precompiledParentFableLibTest
             precompiledMovedTest
             precompiledMissingOutputTest
+            precompiledLanguageTest
+                "JavaScript"
+                "python"
+                "Library was precompiled for JavaScript but you're compiling to Python. Precompile it again with --lang python."
+            precompiledLanguageTest
+                "JavaScript"
+                "rust"
+                "Library was precompiled for JavaScript but you're compiling to Rust. Fable does not support precompiled libraries for Rust yet."
+            precompiledLanguageTest
+                "JavaScript"
+                "beam"
+                "Library was precompiled for JavaScript but you're compiling to Beam. Fable does not support precompiled libraries for Beam yet."
+            precompiledLanguageTest
+                "JavaScript"
+                "typescript"
+                "Library was precompiled for JavaScript but you're compiling to TypeScript. Precompile it again with --lang typescript."
+            precompiledLanguageTest
+                "TypeScript"
+                "javascript"
+                "Library was precompiled for TypeScript but you're compiling to JavaScript. Precompile it again with --lang javascript."
         ]
     |> testList "Compilation"
