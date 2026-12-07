@@ -758,6 +758,163 @@ let private writeMinimalProject (dir: string) =
     File.WriteAllText(Path.Combine(dir, "Main.fs"), "module Main\n\nlet value = 1\n")
     project
 
+let private precompiledReferencesTest =
+    testCaseAsync
+        "precompiled_info.json lists the assemblies that are not compiled and has a copy of them"
+        (async {
+            let testCaseDir = Path.Combine(__SOURCE_DIRECTORY__, "precompiledReferences")
+            let libraryProject = Path.Combine(testCaseDir, "library", "library.fsproj")
+            let project = Path.Combine(testCaseDir, "precompiledReferences.fsproj")
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+            let precompiledDir = Path.Combine(tempDir, "precompiled")
+            let fableModulesDir = Path.Combine(precompiledDir, "fable_modules")
+            let chainedDir = Path.Combine(tempDir, "chained")
+            let localDir = Path.Combine(tempDir, "local")
+            let localOutDir = Path.Combine(tempDir, "localOut")
+            let infoPath = PrecompiledInfoImpl.GetPath fableModulesDir
+
+            let toJson (node: JsonNode) =
+                match node with
+                | null -> "null"
+                | node -> node.ToJsonString()
+
+            let readReferences (infoPath: string) =
+                match JsonNode.Parse(File.ReadAllText infoPath).["References"] with
+                | null -> failtest "precompiled_info.json has no References"
+                | references ->
+                    references.AsArray()
+                    |> Seq.map (fun reference ->
+                        Expect.equal
+                            (reference.AsObject() |> Seq.map (fun property -> property.Key) |> Seq.toList)
+                            [ "Name"; "Path"; "PackageId"; "Version" ]
+                            "A reference has these properties"
+
+                        reference["Name"].GetValue<string>(),
+                        reference["Path"].GetValue<string>(),
+                        toJson reference["PackageId"],
+                        toJson reference["Version"]
+                    )
+                    |> Seq.toList
+
+            let expected =
+                [
+                    "Browser.Blob", "Fable.Browser.Blob", "1.1.4"
+                    "Browser.Dom", "Fable.Browser.Dom", "2.4.4"
+                    "Browser.Event", "Fable.Browser.Event", "1.4.4"
+                    "Browser.Gamepad", "Fable.Browser.Gamepad", "1.0.3"
+                    "Browser.WebStorage", "Fable.Browser.WebStorage", "1.0.4"
+                ]
+                |> List.map (fun (name, packageId, version) ->
+                    name,
+                    $"./fable_modules/references/{name}.dll",
+                    $"""["Some","{packageId}"]""",
+                    $"""["Some","{version}"]"""
+                )
+
+            try
+                let precompileArgs = [| "precompile"; libraryProject; "--outDir"; precompiledDir |]
+
+                Expect.equal (Fable.Cli.Entry.main precompileArgs) 0 "Expected precompile exit code to be 0"
+
+                let references = readReferences infoPath
+
+                Expect.equal
+                    references
+                    expected
+                    "References lists the assemblies that are not compiled, not in fable-metadata and not plugins"
+
+                for _, path, _, _ in references do
+                    Expect.isTrue (File.Exists(Path.Combine(precompiledDir, path))) $"The copy {path} exists"
+
+                let marker = Path.Combine(fableModulesDir, "marker.txt")
+                File.WriteAllText(marker, "")
+                File.Delete infoPath
+                Directory.Delete(Path.Combine(fableModulesDir, "references"), true)
+
+                Expect.equal (Fable.Cli.Entry.main precompileArgs) 0 "Expected the second precompile exit code to be 0"
+                Expect.isTrue (File.Exists marker) "The second precompile uses the project cache"
+                Expect.equal (readReferences infoPath) expected "A precompile with the project cache has the same list"
+
+                for _, path, _, _ in references do
+                    Expect.isTrue (File.Exists(Path.Combine(precompiledDir, path))) $"The copy {path} exists again"
+
+                let chainedExitCode =
+                    Fable.Cli.Entry.main
+                        [|
+                            "precompile"
+                            project
+                            "--cwd"
+                            testCaseDir
+                            "--outDir"
+                            chainedDir
+                            "--noCache"
+                            "--precompiledLib"
+                            precompiledDir
+                        |]
+
+                Expect.equal chainedExitCode 0 "Expected the precompile with the precompiled library to succeed"
+
+                Expect.equal
+                    (Path.Combine(chainedDir, "fable_modules")
+                     |> PrecompiledInfoImpl.GetPath
+                     |> readReferences)
+                    expected
+                    "References has the assemblies of the precompiled library and not its Fable.Precompiled.dll"
+
+                let localProject = writeMinimalProject localDir
+                let localDll = Path.Combine(localDir, "lib", "a", "Browser.Gamepad.dll")
+                Directory.CreateDirectory(Path.GetDirectoryName localDll) |> ignore
+                File.Copy(Path.Combine(fableModulesDir, "references", "Browser.Gamepad.dll"), localDll)
+
+                File.WriteAllText(
+                    Path.Combine(localDir, "my.nuspec"),
+                    """<package><metadata><id>My.Project</id><version>1.0.0</version></metadata></package>"""
+                )
+
+                File.WriteAllText(
+                    localProject,
+                    File
+                        .ReadAllText(localProject)
+                        .Replace(
+                            """<Compile Include="Main.fs" />""",
+                            """<Compile Include="Main.fs" />
+    <Reference Include="Browser.Gamepad">
+      <HintPath>lib/a/Browser.Gamepad.dll</HintPath>
+    </Reference>"""
+                        )
+                )
+
+                let localArgs = [ "precompile"; localProject; "--cwd"; localDir; "--outDir"; localOutDir ]
+
+                let localInfoPath =
+                    Path.Combine(localOutDir, "fable_modules") |> PrecompiledInfoImpl.GetPath
+
+                let! localExitCode, _ = runFable localArgs
+
+                Expect.equal localExitCode 0 "Expected the precompile with the assembly that is not from NuGet to succeed"
+
+                Expect.equal
+                    (readReferences localInfoPath)
+                    [ "Browser.Gamepad", "./fable_modules/references/Browser.Gamepad.dll", "null", "null" ]
+                    "An assembly that is not from a NuGet package has no PackageId and no Version"
+
+                File.Delete localDll
+                File.AppendAllText(Path.Combine(localDir, "Main.fs"), "\nlet other = 2\n")
+
+                let! missingExitCode, missingOutput = runFable localArgs
+
+                Expect.equal missingExitCode 0 "Expected the precompile with the missing assembly to succeed"
+                Expect.equal (readReferences localInfoPath) [] "References does not list a missing assembly"
+
+                Expect.stringContains
+                    missingOutput
+                    (Fable.Path.normalizeFullPath localDll)
+                    "Expected a warning that names the missing assembly"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
 let private precompiledLanguageTest (precompiledLanguage: string) (lang: string) (expectedMessage: string) =
     testCaseAsync
         $"A library precompiled for %s{precompiledLanguage} gives the language message with --lang %s{lang}"
@@ -772,7 +929,7 @@ let private precompiledLanguageTest (precompiledLanguage: string) (lang: string)
 
                 File.WriteAllText(
                     PrecompiledInfoImpl.GetPath fableModulesDir,
-                    $"""{{"CompilerVersion":"{Fable.Literals.VERSION}","CompilerOptions":{{"TypedArrays":true,"ClampByteArrays":false,"Language":["{precompiledLanguage}"],"Define":["FABLE_COMPILER"],"DebugMode":false,"OptimizeFSharpAst":false,"Verbosity":["Normal"],"FileExtension":".js","TriggeredByDependency":false,"NoReflection":false,"JsTemporal":false}},"FableLibDir":"/lib/fable_modules/fable-library","Files":{{}},"InlineExprHeaders":[],"Packages":[]}}"""
+                    $"""{{"CompilerVersion":"{Fable.Literals.VERSION}","CompilerOptions":{{"TypedArrays":true,"ClampByteArrays":false,"Language":["{precompiledLanguage}"],"Define":["FABLE_COMPILER"],"DebugMode":false,"OptimizeFSharpAst":false,"Verbosity":["Normal"],"FileExtension":".js","TriggeredByDependency":false,"NoReflection":false,"JsTemporal":false}},"FableLibDir":"/lib/fable_modules/fable-library","Files":{{}},"InlineExprHeaders":[],"Packages":[],"References":[]}}"""
                 )
 
                 let! exitCode, output =
@@ -943,6 +1100,7 @@ let tests =
             precompiledInlineTest
             precompiledVersionTest
             precompiledInfoTest
+            precompiledReferencesTest
             precompileNoSkipTests
             precompiledParentFableLibTest
             precompiledMovedTest

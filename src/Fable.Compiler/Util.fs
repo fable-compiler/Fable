@@ -930,6 +930,14 @@ type PrecompiledPackageJson =
         Version: string
     }
 
+type PrecompiledReferenceJson =
+    {
+        Name: string
+        Path: string
+        PackageId: string option
+        Version: string option
+    }
+
 type PrecompiledInfoJson =
     {
         CompilerVersion: string
@@ -938,6 +946,7 @@ type PrecompiledInfoJson =
         Files: Map<string, PrecompiledFileJson>
         InlineExprHeaders: string array
         Packages: PrecompiledPackageJson array
+        References: PrecompiledReferenceJson array
     }
 
 type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
@@ -965,11 +974,16 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
         else
             info.FableLibDir
 
+    let references =
+        info.References
+        |> Array.map (fun reference -> { reference with Path = resolve reference.Path })
+
     member _.CompilerVersion = info.CompilerVersion
     member _.CompilerOptions = info.CompilerOptions
     member _.Files = files
     member _.FableLibDir = fableLibDir
     member _.Packages = info.Packages
+    member _.References = references
     member _.DllPath = dllPath
 
     member _.TryPrecompiledOutPath(normalizedFullPath: string) =
@@ -1020,6 +1034,95 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
     static member GetPath(fableModulesDir) =
         IO.Path.Combine(fableModulesDir, "precompiled_info.json")
 
+    static member private GetReferencesDir(fableModulesDir: string) : string =
+        IO.Path.Combine(fableModulesDir, "references") |> Fable.Path.normalizeFullPath
+
+    static member private IsPlugin(dllPath: string) : bool =
+        use stream = IO.File.OpenRead dllPath
+        use reader = new System.Reflection.PortableExecutable.PEReader(stream)
+
+        let metadata =
+            System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader reader
+
+        metadata.AssemblyReferences
+        |> Seq.exists (fun handle -> metadata.GetString(metadata.GetAssemblyReference(handle).Name) = "Fable.AST")
+
+    static member private IsListedReference(dllPath: string) : bool =
+        try
+            not (PrecompiledInfoImpl.IsPlugin dllPath)
+        with
+        | :? IO.IOException
+        | :? UnauthorizedAccessException
+        | :? BadImageFormatException
+        | :? InvalidOperationException as ex ->
+            Log.warning $"The reference %s{dllPath} is not in the precompiled info: %s{ex.Message}"
+            false
+
+    static member private GetPackage(dllPath: string) : string option * string option =
+        // The NuGet cache has <id>/<version>/<id>.nuspec and <id>/<version>/lib/<framework>/<name>.dll
+        let packageDir =
+            IO.Path.Combine(IO.Path.GetDirectoryName dllPath, "..", "..")
+            |> IO.Path.GetFullPath
+
+        let nuspec =
+            match IO.Path.GetDirectoryName packageDir with
+            | null -> None
+            | idDir ->
+                let nuspec = IO.Path.Combine(packageDir, IO.Path.GetFileName idDir + ".nuspec")
+
+                if IO.File.Exists nuspec then
+                    Some nuspec
+                else
+                    None
+
+        let tryChild (name: string) (element: System.Xml.Linq.XElement) =
+            element.Elements() |> Seq.tryFind (fun child -> child.Name.LocalName = name)
+
+        try
+            let metadata =
+                nuspec
+                |> Option.bind (fun nuspec -> System.Xml.Linq.XDocument.Load(nuspec).Root |> tryChild "metadata")
+
+            match metadata |> Option.bind (tryChild "id"), metadata |> Option.bind (tryChild "version") with
+            | Some id, Some version -> Some id.Value, Some version.Value
+            | _ -> None, None
+        with
+        | :? System.Xml.XmlException
+        | :? IO.IOException
+        | :? UnauthorizedAccessException -> None, None
+
+    static member private CopyReferences
+        (fableModulesDir: string, references: string array)
+        : PrecompiledReferenceJson array
+        =
+        let referencesDir = PrecompiledInfoImpl.GetReferencesDir(fableModulesDir)
+        let baseDir = PrecompiledInfoImpl.GetBaseDir(fableModulesDir)
+
+        let references =
+            references
+            |> Array.filter PrecompiledInfoImpl.IsListedReference
+            |> Array.sortBy IO.Path.GetFileName
+
+        if IO.Directory.Exists referencesDir then
+            IO.Directory.Delete(referencesDir, true)
+
+        if not (Array.isEmpty references) then
+            IO.Directory.CreateDirectory referencesDir |> ignore
+
+        references
+        |> Array.map (fun dllPath ->
+            let copy = IO.Path.Combine(referencesDir, IO.Path.GetFileName dllPath)
+            let packageId, version = PrecompiledInfoImpl.GetPackage dllPath
+            IO.File.Copy(dllPath, copy, true)
+
+            {
+                Name = IO.Path.GetFileNameWithoutExtension dllPath
+                Path = PrecompiledInfoImpl.ToRelativePath(baseDir, false, copy)
+                PackageId = packageId
+                Version = version
+            }
+        )
+
     static member GetInlineExprsPath(fableModulesDir, index: int) =
         IO.Path.Combine(fableModulesDir, "inline_exprs", $"inline_exprs_%d{index}.json")
 
@@ -1042,7 +1145,15 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
         PrecompiledInfoImpl(fableModulesDir, PrecompiledInfoImpl.Read<PrecompiledInfoJson> fableModulesDir)
 
     static member Save
-        (files, inlineExprs: (string * Fable.InlineExpr) array, compilerOptions, fableModulesDir, fableLibDir, ?packages)
+        (
+            files,
+            inlineExprs: (string * Fable.InlineExpr) array,
+            compilerOptions,
+            fableModulesDir,
+            fableLibDir,
+            ?packages,
+            ?references
+        )
         =
         let comparer =
             StringOrdinalComparer() :> System.Collections.Generic.IComparer<string>
@@ -1094,6 +1205,7 @@ type PrecompiledInfoImpl(fableModulesDir: string, info: PrecompiledInfoJson) =
             FableLibDir = PrecompiledInfoImpl.ToRelativePath(baseDir, true, fableLibDir)
             InlineExprHeaders = inlineExprHeaders
             Packages = defaultArg packages [||]
+            References = PrecompiledInfoImpl.CopyReferences(fableModulesDir, defaultArg references [||])
         }
         |> Json.write precompiledInfoPath
 
