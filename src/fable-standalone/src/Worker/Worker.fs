@@ -2,6 +2,7 @@ module Fable.WebWorker.Main
 
 open Fable.Core
 open Fable.Core.JsInterop
+open Thoth.Json
 open Fable.Standalone
 open Fable.WebWorker
 
@@ -63,7 +64,7 @@ type FableStateConfig =
 type State =
     {
         Fable: FableState option
-        Worker: ObservableWorker<WorkerRequest>
+        Worker: ObservableWorker<Result<WorkerRequest, string>>
         CurrentResults: Map<string, IParseAndCheckResults>
         CurrentCompletions: CompletionItem[]
     }
@@ -336,14 +337,14 @@ let private symbolUsesAt (fable: FableState) (results: IParseAndCheckResults opt
         | None -> [||]
         | Some symbol -> fable.Manager.GetUsesOfSymbolInFile(res, symbol)
 
-let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
+let rec loop (box: MailboxProcessor<Result<WorkerRequest, string>>) (state: State) =
     async {
 
         let! msg = box.Receive()
 
         match state.Fable, msg with
 
-        | None, CreateChecker(refsDirUrl, extraRefs, refsExtraSuffix, otherFSharpOptions, precompiledInfo) ->
+        | None, Ok(CreateChecker(refsDirUrl, extraRefs, refsExtraSuffix, otherFSharpOptions, precompiledInfo)) ->
 
             try
                 let! fable =
@@ -353,14 +354,28 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
                 return! loop box { state with Fable = Some fable }
             with err ->
                 JS.console.error ("Cannot create F# checker", err) // Beware, you might be catching an exception from the next recursion of loop
-                state.Worker.Post LoadFailed
+                state.Worker.Post(LoadFailed err.Message)
                 return! loop box state
+
+        | None, Error error ->
+            JS.console.error ("Cannot decode the CreateChecker request", error)
+
+            // Thoth prints the whole value that it rejects
+            let error =
+                if error.Length > 500 then
+                    error.Substring(0, 500) + "..."
+                else
+                    error
+
+            state.Worker.Post(LoadFailed $"Cannot decode the CreateChecker request: %s{error}")
+            return! loop box state
 
         // These combination of messages are ignored
         | None, _
-        | Some _, CreateChecker _ -> return! loop box state
+        | Some _, Error _
+        | Some _, Ok(CreateChecker _) -> return! loop box state
 
-        | Some fable, ParseCode(fsharpCode, otherFSharpOptions) ->
+        | Some fable, Ok(ParseCode(fsharpCode, otherFSharpOptions)) ->
             // Check if we need to recreate the FableState because otherFSharpOptions have changed
             let! fable = makeFableState (Initialized fable) otherFSharpOptions
             // let res = fable.Manager.ParseFSharpScript(fable.Checker, FILE_NAME, fsharpCode, otherFSharpOptions)
@@ -378,7 +393,7 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
 
             return! loop box { state with CurrentResults = state.CurrentResults.Add(FILE_NAME, res) }
 
-        | Some fable, ParseFile(file, fsharpCode, otherFSharpOptions) ->
+        | Some fable, Ok(ParseFile(file, fsharpCode, otherFSharpOptions)) ->
             try
                 // Check if we need to recreate the FableState because otherFSharpOptions have changed
                 let! fable = makeFableState (Initialized fable) otherFSharpOptions
@@ -406,7 +421,7 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
                 JS.console.error ("ParseNamedCode", err)
                 return! loop box state
 
-        | Some fable, CompileCode(fsharpCode, language, otherFSharpOptions) ->
+        | Some fable, Ok(CompileCode(fsharpCode, language, otherFSharpOptions)) ->
             try
                 let! (compiledCode, errors, stats) =
                     compileCode fable FILE_NAME ([| FILE_NAME |]) ([| fsharpCode |]) language otherFSharpOptions
@@ -418,7 +433,7 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
 
             return! loop box state
 
-        | Some fable, CompileFiles(fsharpCode, filesToEmit, language, otherFSharpOptions) ->
+        | Some fable, Ok(CompileFiles(fsharpCode, filesToEmit, language, otherFSharpOptions)) ->
             try
                 let codes = fsharpCode |> Array.map (fun c -> c.Content)
 
@@ -447,11 +462,11 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
 
             return! loop box state
 
-        | Some fable, Tokenize(id, source, defines) ->
+        | Some fable, Ok(Tokenize(id, source, defines)) ->
             Tokenized(id, fable.Manager.Tokenize(source, defines)) |> state.Worker.Post
             return! loop box state
 
-        | Some fable, GetSemanticClassification id ->
+        | Some fable, Ok(GetSemanticClassification id) ->
             let items =
                 match FILE_NAME |> state.CurrentResults.TryFind with
                 | None -> [||]
@@ -460,7 +475,7 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
             FoundSemanticClassification(id, items) |> state.Worker.Post
             return! loop box state
 
-        | Some fable, GetSemanticClassificationForFile(id, file) ->
+        | Some fable, Ok(GetSemanticClassificationForFile(id, file)) ->
             let items =
                 match file |> state.CurrentResults.TryFind with
                 | None -> [||]
@@ -469,7 +484,7 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
             FoundSemanticClassification(id, items) |> state.Worker.Post
             return! loop box state
 
-        | Some fable, GetTooltip(id, line, col, lineText) ->
+        | Some fable, Ok(GetTooltip(id, line, col, lineText)) ->
             let tooltips =
                 match FILE_NAME |> state.CurrentResults.TryFind with
                 | None -> [||]
@@ -478,7 +493,7 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
             FoundTooltip(id, tooltips) |> state.Worker.Post
             return! loop box state
 
-        | Some fable, GetCompletions(id, line, col, lineText) ->
+        | Some fable, Ok(GetCompletions(id, line, col, lineText)) ->
             let items =
                 match FILE_NAME |> state.CurrentResults.TryFind with
                 | None -> [||]
@@ -488,14 +503,14 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
 
             return! loop box { state with CurrentCompletions = items }
 
-        | Some fable, GetSymbolUses(id, line, col, lineText) ->
+        | Some fable, Ok(GetSymbolUses(id, line, col, lineText)) ->
             let uses =
                 symbolUsesAt fable (state.CurrentResults.TryFind FILE_NAME) (int line) (int col) lineText
 
             FoundSymbolUses(id, uses) |> state.Worker.Post
             return! loop box state
 
-        | Some _, GetCompletionDescription(id, index) ->
+        | Some _, Ok(GetCompletionDescription(id, index)) ->
             let tooltips =
                 match Array.tryItem index state.CurrentCompletions with
                 | None -> [||]
@@ -504,7 +519,7 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
             FoundCompletionDescription(id, tooltips) |> state.Worker.Post
             return! loop box state
 
-        | Some fable, GetDeclarationLocation(id, line, col, lineText) ->
+        | Some fable, Ok(GetDeclarationLocation(id, line, col, lineText)) ->
             let location =
                 match FILE_NAME |> state.CurrentResults.TryFind with
                 | None -> DeclarationLocation.NotFound "file not parsed"
@@ -514,7 +529,7 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
 
             return! loop box state
 
-        | Some fable, GetTooltipForFile(id, file, line, col, lineText) ->
+        | Some fable, Ok(GetTooltipForFile(id, file, line, col, lineText)) ->
             let tooltips =
                 match file |> state.CurrentResults.TryFind with
                 | None -> [||]
@@ -523,7 +538,7 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
             FoundTooltip(id, tooltips) |> state.Worker.Post
             return! loop box state
 
-        | Some fable, GetCompletionsForFile(id, file, line, col, lineText) ->
+        | Some fable, Ok(GetCompletionsForFile(id, file, line, col, lineText)) ->
             let items =
                 match file |> state.CurrentResults.TryFind with
                 | None -> [||]
@@ -534,14 +549,14 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
 
             return! loop box { state with CurrentCompletions = items }
 
-        | Some fable, GetSymbolUsesForFile(id, file, line, col, lineText) ->
+        | Some fable, Ok(GetSymbolUsesForFile(id, file, line, col, lineText)) ->
             let uses =
                 symbolUsesAt fable (state.CurrentResults.TryFind file) (int line) (int col) lineText
 
             FoundSymbolUses(id, uses) |> state.Worker.Post
             return! loop box state
 
-        | Some fable, GetDeclarationLocationForFile(id, file, line, col, lineText) ->
+        | Some fable, Ok(GetDeclarationLocationForFile(id, file, line, col, lineText)) ->
             let location =
                 match file |> state.CurrentResults.TryFind with
                 | None -> DeclarationLocation.NotFound "file not parsed"
@@ -552,7 +567,13 @@ let rec loop (box: MailboxProcessor<WorkerRequest>) (state: State) =
             return! loop box state
     }
 
-let worker = ObservableWorker(self, WorkerRequest.Decoder)
+let private requestDecoder: Decoder<Result<WorkerRequest, string>> =
+    fun path value ->
+        match Decode.index 0 Decode.string path value with
+        | Ok "CreateChecker" -> Ok(Decode.fromValue path WorkerRequest.Decoder value)
+        | _ -> WorkerRequest.Decoder path value |> Result.map Ok
+
+let worker = ObservableWorker(self, requestDecoder)
 
 let box =
     MailboxProcessor.Start(fun box ->

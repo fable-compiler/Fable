@@ -38,6 +38,12 @@ With `--precompiled`, it compiles a call to an inline member and a call to a mem
 inline of the precompiled library. It checks that the inline member imports from `fable-library-js`
 and that the other member is imported from the output file of the precompiled library.
 
+It sends `CreateChecker` requests that cannot load: a precompiled library of a different Fable
+version, an assembly that gives an HTTP error, a network error or a response that is not an assembly,
+and a `precompiledInfo` with an incorrect shape. It checks that each `LoadFailed` message names the cause.
+It sends a `CreateChecker` request with a missing field during a load that fails, during a load that
+succeeds and after `Loaded`. It checks that only the first one gets `LoadFailed`.
+
 It creates checkers with a reference for which `readAllBytes` returns no bytes or bytes that are not
 an assembly, and checks that each error
 names the assembly.
