@@ -232,6 +232,12 @@ type IPrecompiledInfo =
     abstract DllPath: string
     abstract TryGetRootModule: normalizedFullPath: string -> string option
 
+    /// The output file of a source file of the library, in the form that the host wants in an import.
+    /// `normalizedFullPath` is a key of `Files` in precompiled_info.json.
+    /// `IWriter.MakeImportPath` gets this value for an import of a member of that file.
+    /// Return None for a file that has no output.
+    abstract TryGetOutPath: normalizedFullPath: string -> string option
+
     /// The first member name of each inline-expression chunk, straight out of
     /// precompiled_info.json. Leave it empty to compile without inline support, in which case
     /// calling an inline member of the library reports that its body could not be found.
@@ -252,6 +258,12 @@ type IFableResult =
 type IWriter =
     inherit System.IDisposable
     abstract AddSourceMapping: SourceMapping -> unit
+
+    /// Gets the path of each import and returns the path to print.
+    /// The path of a file of a precompiled library is the result of `IPrecompiledInfo.TryGetOutPath`,
+    /// or the source path recorded in precompiled_info.json when the file has no output.
+    /// The path of a file of the project is relative to the file that has the import.
+    /// Other paths (fable-library, packages) are given unchanged.
     abstract MakeImportPath: string -> string
     abstract Write: string -> Async<unit>
 

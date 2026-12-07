@@ -413,24 +413,106 @@ console.log(`  classification: ${classifiedText.join(", ")}`)
 
 // An inlined member of a precompiled library imports fable-library from this compilation's library directory.
 // A member that is not inlined is imported from the output file of the precompiled library.
+// An inline member of a file in a different directory gives an import path with `..` after its first segment.
+// The name of the user file must not change these imports.
 if (precompiledInfo) {
-    const app = ["module App", `let parsed = Library.parse "1"`, "let length = List.length [ 1 ]", "let next = Library.next 1"].join("\n")
-    post(["ChangeOptions", "javascript", []])
-    post(["CompileFiles", [{ Name: "App.fs", Content: app }], []])
-    const [, inlined, , inlinedErrors] = await answer("CompilationsFinished")
-    const inlinedHard = (inlinedErrors ?? []).filter((e) => e.Severity === "error")
-    if (inlinedHard.length) failures.push(`precompiled inline example failed: ${inlinedHard[0].Message}`)
-    const imports = [...inlined.join("\n").matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort()
-    const expectedImports = [
-        path.resolve(precompiledDir, "Library.js"),
-        "fable-library-js/Int32.js",
-        "fable-library-js/List.js",
-        "fable-library-js/Types.js",
-    ].sort()
-    if (JSON.stringify(imports) !== JSON.stringify(expectedImports)) {
-        failures.push(`expected the imports ${expectedImports.join(", ")}, got ${imports.join(", ")}`)
+    const app = [
+        "module App",
+        `let parsed = Library.parse "1"`,
+        "let length = List.length [ 1 ]",
+        "let next = Library.next 1",
+        "let nested = Nested.viaLibrary 1 + Deep.viaNested 1",
+        "let other = Other.viaDeep 1",
+        "let user = Inline.viaLibrary 1",
+    ].join("\n")
+    const inline = ["module Inline", "let inline viaLibrary (value: int) = Library.next value + Nested.own value"].join("\n")
+    const libraryImports = ["fable-library-js/Int32.js", "fable-library-js/List.js", "fable-library-js/Types.js"]
+    const libraryOutputs = ["Library", "sub/Nested", "sub/deep/Deep"]
+    const userFiles = ["App.fs", "/App.fs", "src/app/test.fs", "/src/app/test.fs", "/./App.fs", "/../App.fs", "/a/../App.fs"]
+    // The file with the inline member of the user is in a directory next to the directory of the user file
+    const inlineFile = (name) => {
+        const dirs = name.split("/").slice(0, -1)
+        return [...(dirs.at(-1) ? dirs.slice(0, -1) : dirs), "u", "Inline.fs"].join("/")
     }
-    console.log(`  precompiled imports: ${imports.join(", ")}`)
+    const check = (label, imports, expected) => {
+        const actual = [...new Set(imports)].sort()
+        if (JSON.stringify(actual) !== JSON.stringify([...expected].sort())) {
+            failures.push(`${label}: expected the imports ${[...expected].sort().join(", ")}, got ${actual.join(", ")}`)
+        }
+        console.log(`  ${label}: ${actual.join(", ")}`)
+    }
+
+    post(["ChangeOptions", "javascript", []])
+    for (const name of userFiles) {
+        post(["CompileFiles", [{ Name: inlineFile(name), Content: inline }, { Name: name, Content: app }], []])
+        const [, inlined, , inlinedErrors] = await answer("CompilationsFinished")
+        const inlinedHard = (inlinedErrors ?? []).filter((e) => e.Severity === "error")
+        if (inlinedHard.length) failures.push(`precompiled inline example failed for ${name}: ${inlinedHard[0].Message}`)
+        const imports = [...inlined.join("\n").matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort()
+        check(`precompiled imports of ${name}`, imports, [...libraryOutputs.map((file) => path.resolve(precompiledDir, `${file}.js`)), ...libraryImports])
+    }
+
+    // The same library through the manager, with a host that has its own IPrecompiledInfo and IWriter.
+    // MakeImportPath must get the result of TryGetOutPath, or the source path when there is no output.
+    const assemblies = fs.readdirSync(libDir).filter((f) => f.endsWith(".dll"))
+    const references = assemblies.map((f) => f.slice(0, -4)).concat("Fable.Precompiled")
+    const readAllBytes = (name) =>
+        new Uint8Array(fs.readFileSync(path.join(assemblies.includes(name) ? libDir : precompiledModules, name)))
+    // An F# Async is a function of a context, see AsyncBuilder.ts in fable-library-ts
+    const runAsync = (computation) => new Promise((resolve, reject) => {
+        let calls = 0
+        computation({
+            onSuccess: resolve,
+            onError: reject,
+            onCancel: reject,
+            cancelToken: { isCancelled: false },
+            trampoline: { incrementAndCheck: () => calls++ > 2000, hijack: (f) => { calls = 0; setTimeout(f, 0) } },
+        })
+    })
+    const librarySources = libraryOutputs.map((file) => precompiledInfo.Files.find((f) => f.Path.endsWith(`/${file}.fs`)).Path)
+    const asked = []
+    const hosts = [
+        ["a file with output", (file) => `https://host.test/lib/${path.basename(file.OutPath)}`, libraryOutputs.map((file) => `https://host.test/lib/${path.basename(file)}.js`)],
+        ["a file with no output", () => undefined, librarySources],
+    ]
+    const api = ["module Api", "open Fable.Core", `[<Import("useState", "react")>]`, "let useState: obj = jsNative", "let twice (x: int) = x * 2"].join("\n")
+    const main = [app, "let four = Api.twice 2", "let hook = Api.useState", `Fable.Core.JsInterop.importSideEffects "./x.css"`].join("\n")
+
+    for (const [label, toOutPath, expected] of hosts) {
+        const hostInfo = {
+            DllPath: "Fable.Precompiled.dll",
+            TryGetRootModule: (file) => precompiledInfo.Files.find((f) => f.Path === file)?.RootModule,
+            TryGetOutPath: (file) => {
+                asked.push(file)
+                const found = precompiledInfo.Files.find((f) => f.Path === file && f.OutPath)
+                return found && toOutPath(found)
+            },
+            InlineExprHeaders: precompiledInfo.InlineExprHeaders,
+            ReadInlineExprsChunk: (index) => precompiledInfo.InlineExprChunks[index],
+        }
+        for (const name of userFiles) {
+            asked.length = 0
+            const apiName = name.slice(0, name.lastIndexOf("/") + 1) + "Api.fs"
+            const manager = ctx.__FABLE_STANDALONE__.init()
+            const checker = manager.CreateChecker(references, readAllBytes, [])
+            const results = manager.ParseAndCheckProject(checker, "test.fsproj", [apiName, inlineFile(name), name], [api, inline, main], hostInfo)
+            const received = []
+            for (const file of [apiName, name]) {
+                const result = manager.CompileToTargetAst("fable-library-js", results, file, false, "javascript")
+                await runAsync(manager.PrintTargetAst(result, {
+                    Write: () => (asyncCtx) => asyncCtx.onSuccess(),
+                    MakeImportPath: (importPath) => { received.push(importPath); return importPath },
+                    AddSourceMapping: () => { },
+                    Dispose: () => { },
+                }))
+            }
+            check(`MakeImportPath for ${name}, ${label}`, received.sort(), [...expected, ...libraryImports, "react", "./Api.fs", "./x.css"])
+            // The argument of TryGetOutPath must be a key of Files, also for an import of a package, a css file or fable-library
+            const notKeys = asked.filter((file) => !precompiledInfo.Files.some((f) => f.Path === file))
+            if (notKeys.length) failures.push(`TryGetOutPath for ${name}, ${label}: got ${notKeys.join(", ")}, which are not keys of Files`)
+            console.log(`  TryGetOutPath for ${name}, ${label}: ${[...new Set(asked)].join(", ")}`)
+        }
+    }
 }
 
 // A reference that the host cannot read must be named in the error.

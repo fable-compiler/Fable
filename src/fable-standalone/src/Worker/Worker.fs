@@ -81,7 +81,7 @@ let private fableLibraryDir (language: string) =
     | "erlang" -> "fable-library-beam"
     | _ -> failwith $"Unsupported language: %s{language}"
 
-type SourceWriter(sourceMaps: bool, language: string, precompiledInfo: PrecompiledState option) =
+type SourceWriter(sourceMaps: bool, language: string) =
     let sb = System.Text.StringBuilder()
 
     interface Fable.Standalone.IWriter with
@@ -89,13 +89,6 @@ type SourceWriter(sourceMaps: bool, language: string, precompiledInfo: Precompil
             async { return sb.Append(str) |> ignore }
 
         member _.MakeImportPath(path) =
-            // An import into a precompiled library points at the .fs it came from
-            let path =
-                precompiledInfo
-                |> Option.bind (fun info -> Map.tryFind path info.Files)
-                |> Option.bind (fun file -> file.OutPath)
-                |> Option.defaultValue path
-
             match language.ToLowerInvariant() with
             | "py"
             | "python" -> path.Replace("/", ".").Replace("-", "_").Replace(".py", "").ToLowerInvariant()
@@ -222,7 +215,7 @@ let private emitFile (fable: FableState) (parseResults: IParseAndCheckResults) f
 
         // Print target language AST
         let writer =
-            new SourceWriter(Array.contains "--sourceMaps" fable.FableOptions, fable.Language, fable.PrecompiledInfo)
+            new SourceWriter(Array.contains "--sourceMaps" fable.FableOptions, fable.Language)
 
         do! fable.Manager.PrintTargetAst(res, writer)
 
@@ -236,6 +229,9 @@ let private toManagerPrecompiledInfo (state: PrecompiledState) =
 
         member _.TryGetRootModule(normalizedFullPath) =
             Map.tryFind normalizedFullPath state.Files |> Option.map (fun f -> f.RootModule)
+
+        member _.TryGetOutPath(normalizedFullPath) =
+            Map.tryFind normalizedFullPath state.Files |> Option.bind (fun f -> f.OutPath)
 
         member _.InlineExprHeaders = state.InlineExprHeaders
         member _.ReadInlineExprsChunk(index) = state.InlineExprChunks[index]
