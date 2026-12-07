@@ -13,8 +13,9 @@ open FSharp.Compiler.SourceCodeServices
 open FSharp.Compiler.Symbols
 open FSharp.Compiler.Tokenization
 
-type CheckerImpl(checker: InteractiveChecker) =
+type CheckerImpl(checker: InteractiveChecker, otherOptions: string[]) =
     member _.Checker = checker
+    member _.OtherOptions = otherOptions
     interface IChecker
 
 let mapError (error: FSharpDiagnostic) =
@@ -221,64 +222,48 @@ let makeProject
     =
     // let errors = com.GetFormattedLogs() |> Map.tryFind "error"
     // if errors.IsSome then failwith (errors.Value |> String.concat "\n")
-    let optimize = projectOptions.OtherOptions |> Array.exists ((=) "--optimize+")
-
-    let implFiles =
-        if optimize then
-            checkResults.GetOptimizedAssemblyContents().ImplementationFiles
-        else
-            checkResults.AssemblyContents.ImplementationFiles
-
     let addLog (severity: Fable.Severity) (msg: string) = logs.Add(LogEntry.Make(severity, msg))
 
     Project.From(
         projectOptions.ProjectFileName,
         projectOptions,
-        implFiles,
+        checkResults.AssemblyContents.ImplementationFiles,
         checkResults.ProjectContext.GetReferencedAssemblies(),
         addLog,
         ?precompiledInfo = (precompiledInfo |> Option.map toCompilerPrecompiledInfo)
     )
 
-let parseAndCheckProject
-    (checker: InteractiveChecker)
-    projectFileName
-    fileNames
-    sources
-    otherFSharpOptions
-    precompiledInfo
-    =
-    let checkResults = checker.ParseAndCheckProject(projectFileName, fileNames, sources)
+let private rejectFSharpOptions (apiName: string) (precompiledInfo: IPrecompiledInfo option) =
+    match precompiledInfo with
+    | Some info when (box info :? (string[])) ->
+        failwith $"%s{apiName} does not take F# options. Give them to CreateChecker."
+    | _ -> ()
 
-    let projectOptions = makeProjOptions projectFileName fileNames otherFSharpOptions
+let parseAndCheckProject (checker: CheckerImpl) projectFileName fileNames sources precompiledInfo =
+    let checkResults =
+        checker.Checker.ParseAndCheckProject(projectFileName, fileNames, sources)
+
+    let projectOptions = makeProjOptions projectFileName fileNames checker.OtherOptions
 
     let projectLogs = ResizeArray<LogEntry>()
 
     let project =
         lazy (makeProject projectOptions checkResults precompiledInfo projectLogs)
 
-    ParseAndCheckResults(project, projectLogs, None, None, checkResults, otherFSharpOptions)
+    ParseAndCheckResults(project, projectLogs, None, None, checkResults, checker.OtherOptions)
 
-let parseAndCheckFileInProject
-    (checker: InteractiveChecker)
-    fileName
-    projectFileName
-    fileNames
-    sources
-    otherFSharpOptions
-    precompiledInfo
-    =
+let parseAndCheckFileInProject (checker: CheckerImpl) fileName projectFileName fileNames sources precompiledInfo =
     let results, checkResults, projectResults =
-        checker.ParseAndCheckFileInProject(fileName, projectFileName, fileNames, sources)
+        checker.Checker.ParseAndCheckFileInProject(fileName, projectFileName, fileNames, sources)
 
-    let projectOptions = makeProjOptions projectFileName fileNames otherFSharpOptions
+    let projectOptions = makeProjOptions projectFileName fileNames checker.OtherOptions
 
     let projectLogs = ResizeArray<LogEntry>()
 
     let project =
         lazy (makeProject projectOptions projectResults precompiledInfo projectLogs)
 
-    ParseAndCheckResults(project, projectLogs, Some results, Some checkResults, projectResults, otherFSharpOptions)
+    ParseAndCheckResults(project, projectLogs, Some results, Some checkResults, projectResults, checker.OtherOptions)
 
 type private FcsTextTag = FSharp.Compiler.Text.TextTag
 
@@ -740,35 +725,23 @@ let init () =
 
                 bytes
 
-            InteractiveChecker.Create(references, readAssembly, otherOptions) |> CheckerImpl :> IChecker
+            CheckerImpl(InteractiveChecker.Create(references, readAssembly, otherOptions), otherOptions) :> IChecker
 
         member _.ClearCache(checker) =
             let c = checker :?> CheckerImpl
             c.Checker.ClearCache()
 
-        member _.ParseAndCheckProject
-            (checker, projectFileName, fileNames, sources, ?otherFSharpOptions, ?precompiledInfo)
-            =
+        member _.ParseAndCheckProject(checker, projectFileName, fileNames, sources, ?precompiledInfo) =
+            rejectFSharpOptions "ParseAndCheckProject" precompiledInfo
             let c = checker :?> CheckerImpl
-            let otherFSharpOptions = defaultArg otherFSharpOptions [||]
 
-            parseAndCheckProject c.Checker projectFileName fileNames sources otherFSharpOptions precompiledInfo
-            :> IParseAndCheckResults
+            parseAndCheckProject c projectFileName fileNames sources precompiledInfo :> IParseAndCheckResults
 
-        member _.ParseAndCheckFileInProject
-            (checker, fileName, projectFileName, fileNames, sources, ?otherFSharpOptions, ?precompiledInfo)
-            =
+        member _.ParseAndCheckFileInProject(checker, fileName, projectFileName, fileNames, sources, ?precompiledInfo) =
+            rejectFSharpOptions "ParseAndCheckFileInProject" precompiledInfo
             let c = checker :?> CheckerImpl
-            let otherFSharpOptions = defaultArg otherFSharpOptions [||]
 
-            parseAndCheckFileInProject
-                c.Checker
-                fileName
-                projectFileName
-                fileNames
-                sources
-                otherFSharpOptions
-                precompiledInfo
+            parseAndCheckFileInProject c fileName projectFileName fileNames sources precompiledInfo
             :> IParseAndCheckResults
 
         member _.GetSymbolAtLocation(results: IParseAndCheckResults, line: int, col: int, lineText: string) =

@@ -240,7 +240,6 @@ let private compileCode fable fileName fsharpNames fsharpCodes language otherFSh
                         PROJECT_NAME,
                         fsharpNames,
                         fsharpCodes,
-                        otherFSharpOptions,
                         ?precompiledInfo = (fable.PrecompiledInfo |> Option.map toManagerPrecompiledInfo)
                     )
                 )
@@ -284,7 +283,6 @@ let private compileFiles fable fsharpNames fsharpCodes (filesToEmit: string[]) l
                         PROJECT_NAME,
                         fsharpNames,
                         fsharpCodes,
-                        otherFSharpOptions,
                         ?precompiledInfo = (fable.PrecompiledInfo |> Option.map toManagerPrecompiledInfo)
                     )
                 )
@@ -385,8 +383,7 @@ let rec loop (box: MailboxProcessor<Result<WorkerRequest, string>>) (state: Stat
                     FILE_NAME,
                     PROJECT_NAME,
                     [| FILE_NAME |],
-                    [| fsharpCode |],
-                    otherFSharpOptions
+                    [| fsharpCode |]
                 )
 
             ParsedCode res.Errors |> state.Worker.Post
@@ -404,14 +401,7 @@ let rec loop (box: MailboxProcessor<Result<WorkerRequest, string>>) (state: Stat
                 let contents = fsharpCode |> Array.map (fun x -> x.Content)
 
                 let res =
-                    fable.Manager.ParseAndCheckFileInProject(
-                        fable.Checker,
-                        file,
-                        PROJECT_NAME,
-                        names,
-                        contents,
-                        otherFSharpOptions
-                    )
+                    fable.Manager.ParseAndCheckFileInProject(fable.Checker, file, PROJECT_NAME, names, contents)
 
                 ParsedCode res.Errors |> state.Worker.Post
 

@@ -434,6 +434,59 @@ if (precompiledInfo) {
     }
 }
 
+// The F# options go to CreateChecker only, and --optimize+ does not change the code.
+{
+    const source = ["module Test", "let sum (xs: int list) =", "    let mutable s = 0", "    for x in xs do s <- s + x", "    s"].join("\n")
+    const assemblies = fs.readdirSync(libDir).filter((f) => f.endsWith(".dll"))
+    const references = assemblies.map((f) => f.slice(0, -4))
+    const readAllBytes = (name) => new Uint8Array(fs.readFileSync(path.join(libDir, name)))
+    const manager = ctx.__FABLE_STANDALONE__.init()
+    const astOf = (otherOptions) => {
+        const checker = manager.CreateChecker(references, readAllBytes, otherOptions)
+        const results = manager.ParseAndCheckProject(checker, "test.fsproj", ["test.fs"], [source])
+        return JSON.stringify(manager.CompileToTargetAst("fable-library", results, "test.fs", undefined, "javascript").ast)
+    }
+    const sameAst = astOf(["--optimize+"]) === astOf([])
+    if (!sameAst) failures.push("--optimize+ in the options of the checker changed the code")
+    console.log(`  checker options: --optimize+ gives the same code: ${sameAst}`)
+
+    const checker = manager.CreateChecker(references, readAllBytes, [])
+    const oldCalls = [
+        ["ParseAndCheckProject", (options) => manager.ParseAndCheckProject(checker, "test.fsproj", ["test.fs"], [source], options)],
+        ["ParseAndCheckFileInProject", (options) => manager.ParseAndCheckFileInProject(checker, "test.fs", "test.fsproj", ["test.fs"], [source], options)],
+    ]
+    for (const [name, call] of oldCalls) {
+        for (const options of [[], ["--define:DEBUG"]]) {
+            let message = "no error"
+            try {
+                call(options)
+            } catch (e) {
+                message = e?.message ?? String(e)
+            }
+            if (message !== `${name} does not take F# options. Give them to CreateChecker.`) {
+                failures.push(`${name} must reject an options array (${JSON.stringify(options)}): ${message}`)
+            }
+            console.log(`  ${name} with ${JSON.stringify(options)}: ${message}`)
+        }
+    }
+}
+
+// The options of the checker are the options that Fable reads.
+{
+    const source = ["module Test", `let debug = if Fable.Core.Compiler.debugMode then "mark-debug" else "no-debug"`].join("\n")
+    const assemblies = fs.readdirSync(libDir).filter((f) => f.endsWith(".dll"))
+    const references = assemblies.map((f) => f.slice(0, -4))
+    const readAllBytes = (name) => new Uint8Array(fs.readFileSync(path.join(libDir, name)))
+    const manager = ctx.__FABLE_STANDALONE__.init()
+    const checker = manager.CreateChecker(references, readAllBytes, ["--define:DEBUG"])
+    const results = manager.ParseAndCheckFileInProject(checker, "test.fs", "test.fsproj", ["test.fs"], [source])
+    // 'ast' is the field that Fable makes for the constructor argument of the result classes
+    const { ast } = manager.CompileToTargetAst("fable-library", results, "test.fs", undefined, "javascript")
+    const debug = JSON.stringify(ast).includes("mark-debug")
+    if (!debug) failures.push("Fable did not read --define:DEBUG from the options of the checker")
+    console.log(`  checker options: debugMode is ${debug} with --define:DEBUG`)
+}
+
 if (failures.length) {
     console.error("\nFAILED")
     for (const f of failures) console.error(`  - ${f}`)
