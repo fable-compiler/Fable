@@ -788,6 +788,60 @@ let private precompiledLanguageTest (precompiledLanguage: string) (lang: string)
                     Directory.Delete(tempDir, true)
         })
 
+let private runPrecompile (tempDir: string) (lang: string) =
+    runFable
+        [
+            "precompile"
+            writeMinimalProject tempDir
+            "--cwd"
+            tempDir
+            "--lang"
+            lang
+            "--outDir"
+            Path.Combine(tempDir, "out")
+            "--fableLib"
+            "fable_library"
+            "--noCache"
+        ]
+
+let private precompileWarningTest (lang: string) (outputFile: string) (expectedMessage: string) =
+    testCaseAsync
+        $"fable precompile --lang %s{lang} gives the outDir warning"
+        (async {
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+
+            try
+                let! exitCode, output = runPrecompile tempDir lang
+
+                Expect.equal exitCode 0 $"Expected the precompilation to succeed: %s{output}"
+                Expect.stringContains output expectedMessage "Expected the outDir warning"
+
+                Expect.isTrue (File.Exists(Path.Combine(tempDir, "out", outputFile))) "Expected the compiled file"
+
+                Expect.isTrue
+                    (File.Exists(PrecompiledInfoImpl.GetPath(Path.Combine(tempDir, "out", "fable_modules"))))
+                    "Expected the precompiled info"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
+let private precompileErrorTest (lang: string) (expectedMessage: string) =
+    testCaseAsync
+        $"fable precompile --lang %s{lang} gives the language message"
+        (async {
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+
+            try
+                let! exitCode, output = runPrecompile tempDir lang
+
+                Expect.notEqual exitCode 0 "Expected the precompilation to fail"
+                Expect.stringContains output expectedMessage "Expected the language message"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
 let tests =
     Directory.EnumerateDirectories(data)
     |> Seq.map (fun testCaseDir -> //
@@ -904,5 +958,11 @@ let tests =
                 "TypeScript"
                 "javascript"
                 "Library was precompiled for TypeScript but you're compiling to JavaScript. Precompile it again with --lang javascript."
+            precompileWarningTest
+                "python"
+                "main.py"
+                "A Python consumer imports a precompiled library from its own --outDir. Make sure that the --outDir of this precompilation is the directory of the library in the --outDir of the consumer."
+            precompileErrorTest "rust" "Fable does not support precompiled libraries for Rust yet."
+            precompileErrorTest "beam" "Fable does not support precompiled libraries for Beam yet."
         ]
     |> testList "Compilation"
