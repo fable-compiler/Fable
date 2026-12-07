@@ -876,17 +876,31 @@ let loadPrecompiledInfo (opts: CrackerOptions) otherOptions sourceFiles =
         //if info.CompilerOptions <> opts.FableOptions then
         //    FableError($"Library was precompiled using different compiler options. Please use same options.") |> raise
 
+        let missing =
+            info.Files
+            |> Seq.choose (fun (KeyValue(_, file)) -> file.OutPath)
+            |> Seq.filter (IO.File.Exists >> not)
+            |> Seq.toList
+
+        if not (List.isEmpty missing) then
+            let missing = missing |> List.map (fun f -> "    " + f) |> String.concat Log.newLine
+
+            Fable.FableError(
+                $"Cannot find these files of the precompiled library in %s{precompiledLib}:%s{Log.newLine}%s{missing}%s{Log.newLine}Please precompile the library again."
+            )
+            |> raise
+
         // Check if precompiled files are up-to-date
         try
             info.Files
             |> Seq.choose (fun (KeyValue(file, { OutPath = outPath })) ->
                 match outPath with
-                | Some outPath when IO.File.Exists(outPath) ->
+                | Some outPath ->
                     if IO.File.GetLastWriteTime(file) < IO.File.GetLastWriteTime(outPath) then
                         None
                     else
                         Some file
-                | _ -> None
+                | None -> None
             )
             |> Seq.toList
             |> function

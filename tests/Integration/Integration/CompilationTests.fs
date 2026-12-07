@@ -662,6 +662,51 @@ let private precompiledMovedTest =
                     Directory.Delete(tempDir, true)
         })
 
+let private precompiledMissingOutputTest =
+    testCaseAsync
+        "A precompiled library with a missing output file gives an error"
+        (async {
+            let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+
+            try
+                let movedDir, consumerArgs = precompileAndMove tempDir
+                let missingFile = Path.Combine(movedDir, "Library.js")
+                File.Delete missingFile
+
+                let startInfo =
+                    System.Diagnostics.ProcessStartInfo(
+                        "dotnet",
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        UseShellExecute = false
+                    )
+
+                Path.Combine(System.AppContext.BaseDirectory, "fable.dll") :: consumerArgs
+                |> List.iter startInfo.ArgumentList.Add
+
+                use fable = System.Diagnostics.Process.Start startInfo
+                let! ct = Async.CancellationToken
+                let stdout = fable.StandardOutput.ReadToEndAsync ct
+                let stderr = fable.StandardError.ReadToEndAsync ct
+                do! fable.WaitForExitAsync ct |> Async.AwaitTask
+                let output = stdout.Result + stderr.Result
+
+                Expect.notEqual fable.ExitCode 0 "Expected the compilation to fail"
+
+                Expect.stringContains
+                    output
+                    "Cannot find these files of the precompiled library"
+                    "Expected the missing file message"
+
+                Expect.stringContains
+                    output
+                    (Fable.Path.normalizeFullPath missingFile)
+                    "Expected the message to name the missing file"
+            finally
+                if Directory.Exists tempDir then
+                    Directory.Delete(tempDir, true)
+        })
+
 let tests =
     Directory.EnumerateDirectories(data)
     |> Seq.map (fun testCaseDir -> //
@@ -757,5 +802,6 @@ let tests =
             precompileNoSkipTests
             precompiledParentFableLibTest
             precompiledMovedTest
+            precompiledMissingOutputTest
         ]
     |> testList "Compilation"
