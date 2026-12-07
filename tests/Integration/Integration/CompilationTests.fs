@@ -332,6 +332,81 @@ let private precompiledInfoTest =
                     Directory.Delete(tempDir, true)
         })
 
+let private precompileNoSkipTest
+    name
+    (firstCommand: string list)
+    (between: (string list -> string list -> int) -> string -> unit)
+    (secondArgs: string list)
+    =
+    testCase name
+    <| fun () ->
+        let tempDir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+        let project = Path.Combine(tempDir, "Test.fsproj")
+        let outDir = Path.Combine(tempDir, "out")
+        let fableModulesDir = Path.Combine(outDir, "fable_modules")
+
+        let run (command: string list) (args: string list) =
+            Fable.Cli.Entry.main [| yield! command; project; "--cwd"; tempDir; "--outDir"; outDir; yield! args |]
+
+        try
+            Directory.CreateDirectory tempDir |> ignore
+
+            File.WriteAllText(
+                project,
+                """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Main.fs" />
+  </ItemGroup>
+</Project>
+"""
+            )
+
+            File.WriteAllText(Path.Combine(tempDir, "Main.fs"), "module Main\n\nlet value = 1\n")
+
+            Expect.equal (run firstCommand []) 0 "Expected the first compilation to succeed"
+            between run fableModulesDir
+            Expect.equal (run [ "precompile" ] secondArgs) 0 "Expected the precompile to succeed"
+
+            Expect.isTrue (File.Exists(PrecompiledInfoImpl.GetDllPath fableModulesDir)) "The assembly is written"
+            Expect.isTrue (File.Exists(PrecompiledInfoImpl.GetPath fableModulesDir)) "The precompiled info is written"
+
+            Expect.equal
+                (PrecompiledInfoImpl.Load fableModulesDir).CompilerOptions.OptimizeFSharpAst
+                (List.contains "--optimize" secondArgs)
+                "The precompiled info has the options of the precompile"
+        finally
+            if Directory.Exists tempDir then
+                Directory.Delete(tempDir, true)
+
+let private precompileNoSkipTests =
+    testList
+        "Precompile writes the assembly and the info when the compiled files are up-to-date"
+        [
+            precompileNoSkipTest "after a compilation into the same directory" [] (fun _ _ -> ()) []
+
+            precompileNoSkipTest
+                "after the precompiled info was deleted"
+                [ "precompile" ]
+                (fun _ fableModulesDir -> File.Delete(PrecompiledInfoImpl.GetPath fableModulesDir))
+                []
+
+            precompileNoSkipTest
+                "after the assembly was deleted"
+                [ "precompile" ]
+                (fun _ fableModulesDir -> File.Delete(PrecompiledInfoImpl.GetDllPath fableModulesDir))
+                []
+
+            precompileNoSkipTest
+                "after a compilation with other options"
+                [ "precompile" ]
+                (fun run _ -> Expect.equal (run [] [ "--optimize" ]) 0 "Expected the compilation to succeed")
+                [ "--optimize" ]
+        ]
+
 let private precompiledVersionTest =
     testCaseAsync
         "A precompiled library from another Fable version gives the version message"
@@ -497,5 +572,6 @@ let tests =
             precompiledInlineTest
             precompiledVersionTest
             precompiledInfoTest
+            precompileNoSkipTests
         ]
     |> testList "Compilation"

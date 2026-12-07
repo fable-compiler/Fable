@@ -1164,6 +1164,9 @@ let private canSkipCompilation (state: State) (projCracked: ProjectCracked) (fil
     projCracked.CanReuseCompiledFiles
     && not (IO.File.Exists(unfinishedCompilationMarker projCracked))
     && areCompiledFilesUpToDate state filesToCompile
+    && (not state.CliArgs.Precompile
+        || (IO.File.Exists(PrecompiledInfoImpl.GetDllPath projCracked.FableModulesDir)
+            && IO.File.Exists(PrecompiledInfoImpl.GetPath projCracked.FableModulesDir)))
 
 // Library .erl files now live in src/ subdirectories (rebar3 convention).
 let private erlLibSrcRelDir =

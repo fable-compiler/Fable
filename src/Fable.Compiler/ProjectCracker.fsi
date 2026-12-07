@@ -35,6 +35,7 @@ type CacheInfo =
         SourceMapsRoot: string option
         TreatWarningsAsErrors: bool
         Packages: CachedPackage array
+        Precompile: bool
     }
 
 type CrackerOptions =
@@ -49,6 +50,7 @@ type CrackerOptions =
     member Configuration: string
     member Exclude: string list
     member Replace: Map<string, string>
+    member Precompile: bool
     member PrecompiledLib: string option
     member NoRestore: bool
     member ProjFile: string

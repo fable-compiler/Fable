@@ -52,6 +52,7 @@ type CacheInfo =
         SourceMapsRoot: string option
         TreatWarningsAsErrors: bool
         Packages: CachedPackage array
+        Precompile: bool
     }
 
     static member GetPath(fableModulesDir: string, isDebug: bool) =
@@ -140,6 +141,7 @@ type CrackerOptions(cliArgs: CliArgs, evaluateOnly: bool) =
     member _.Configuration: string = cliArgs.Configuration
     member _.Exclude: string list = cliArgs.Exclude
     member _.Replace: Map<string, string> = cliArgs.Replace
+    member _.Precompile: bool = cliArgs.Precompile
     member _.PrecompiledLib: string option = cliArgs.PrecompiledLib
     member _.NoRestore: bool = cliArgs.NoRestore
     member _.ProjFile: string = cliArgs.ProjectFile
@@ -1056,6 +1058,7 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
                 cacheInfo.FableOptions = opts.FableOptions
                 && cacheInfo.SourceMaps = opts.SourceMaps
                 && cacheInfo.SourceMapsRoot = opts.SourceMapsRoot
+                && cacheInfo.Precompile = opts.Precompile
 
             if not sameOptions then
                 Log.verbose (lazy "Won't reuse compiled files because last compilation used different options")
@@ -1079,7 +1082,11 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
                 isMostRecent
 
         // Update cached info with current options and the timestamp for the corresponding build mode (Debug/Release)
-        { cacheInfo with FableOptions = opts.FableOptions }.Write()
+        { cacheInfo with
+            FableOptions = opts.FableOptions
+            Precompile = opts.Precompile
+        }
+            .Write()
 
         let precompiledInfo, otherOptions, sourcePaths =
             loadPrecompiledInfo opts cacheInfo.FSharpOptions cacheInfo.SourcePaths
@@ -1211,6 +1218,7 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
                         }
                     )
                     |> List.toArray
+                Precompile = opts.Precompile
             }
 
         if not opts.EvaluateOnly && not opts.NoCache then
