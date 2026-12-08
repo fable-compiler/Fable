@@ -74,8 +74,8 @@ It loads assemblies from `ExtraRefs` with and without a `Url`, and compares the 
 fetches. It gives a `Url` to a core assembly, and checks that the worker fetches it one time, from
 that URL. It checks that a `Url` that fails is in the `LoadFailed` message.
 It compiles with `FableLibraryUrl` absent, `null`, with a final slash and without one, and compares
-the imports in JavaScript and TypeScript. It checks that the Python and Erlang outputs do not change,
-and that an inline member of the precompiled library imports from the URL.
+the imports in JavaScript and TypeScript. It checks that the Python, Erlang, Dart and Rust outputs do
+not change, and that an inline member of the precompiled library imports from the URL.
 It compiles an array of integers with `TypedArrays` absent, `null`, `true` and `false`, in
 `CreateChecker` and in `ChangeOptions`. It checks that only `false` gives a plain array, and that a
 change of `TypedArrays` keeps the checker.

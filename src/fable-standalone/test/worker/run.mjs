@@ -1175,24 +1175,25 @@ if (precompiledInfo) {
         }
         await changeLanguage("typescript")
         const typescript = (await importsOf()).replaceAll("fable-library-ts/", "https://example.com/lib/")
-        await changeLanguage("python")
-        const python = await codeOf()
-        await changeLanguage("beam")
-        const beam = await codeOf()
+        const others = {}
+        for (const [language, library] of [["python", "fable_library_py"], ["beam", "fable_string"], ["dart", "fable-library-dart"], ["rust", "fable_library_rust"]]) {
+            await changeLanguage(language)
+            others[language] = await codeOf()
+            if (!others[language].includes(library)) failures.push(`the ${language} code does not use ${library}: ${others[language]}`)
+        }
 
         for (const [label, url] of [["no final slash", "https://example.com/lib"], ["final slash", "https://example.com/lib/"]]) {
             await request("CreateChecker", { ...base, FableLibraryUrl: url }, "Loaded")
             expectImports(`${label}, javascript`, await importsOf(), "https://example.com/lib/List.js https://example.com/lib/String.js")
             await changeLanguage("typescript")
             expectImports(`${label}, typescript`, await importsOf(), typescript)
-            await changeLanguage("python")
-            if (await codeOf() !== python) failures.push(`FableLibraryUrl (${label}) changed the Python code`)
-            await changeLanguage("beam")
-            if (await codeOf() !== beam) failures.push(`FableLibraryUrl (${label}) changed the Erlang code`)
+            for (const language of Object.keys(others)) {
+                await changeLanguage(language)
+                if (await codeOf() !== others[language]) failures.push(`FableLibraryUrl (${label}) changed the ${language} code`)
+            }
             await changeLanguage("js")
             expectImports(`${label}, javascript after other languages`, await importsOf(), "https://example.com/lib/List.js https://example.com/lib/String.js")
         }
-        if (!python.includes("fable_library") && !python.includes("fable-library-py")) failures.push(`the Python code has no import of fable-library: ${python}`)
 
         if (precompiledInfo) {
             await request("CreateChecker", { ...base, FableLibraryUrl: "/lib/", ExtraRefs: extraRefs("Fable.Precompiled"), PrecompiledInfo: precompiledInfo }, "Loaded")
