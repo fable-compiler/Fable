@@ -352,12 +352,16 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
     async {
         match state.Fable, request with
 
-        | None, CreateChecker request ->
+        | _, CreateChecker request ->
             try
                 let! fable = createFableState request
 
                 return
-                    { state with Fable = Some fable },
+                    {
+                        Fable = Some fable
+                        CurrentResults = Map.empty
+                        CurrentCompletions = [||]
+                    },
                     Loaded
                         {
                             Id = request.Id
@@ -381,15 +385,6 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                     {
                         Id = Some request.Id
                         Message = "The compiler is not loaded. Send CreateChecker first."
-                    }
-
-        | Some _, CreateChecker request ->
-            return
-                state,
-                InvalidRequest
-                    {
-                        Id = Some request.Id
-                        Message = "The compiler is already loaded."
                     }
 
         | Some fable, ChangeOptions request ->

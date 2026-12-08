@@ -51,6 +51,11 @@ has one slash after a `RefsDirUrl` that ends with slashes. It checks that the co
 of a `CompilerCrashed` answer.
 It sends a `CreateChecker` request with a missing field during a load that fails, during a load that
 succeeds and after `Loaded`. It checks that each one gets `InvalidRequest`.
+It sends `CreateChecker` after `Loaded`, with other assemblies, with and without the precompiled
+library, and with a load that fails. It checks that a successful load replaces the assemblies, the
+parse results and the completions, and that a load that fails changes nothing. It sends `ParseCode`
+and `CompileCode` before the answer of `CreateChecker`, and checks that they use the new state after
+`Loaded` and the previous state after `LoadFailed`.
 
 It gives an `Id` to each request, and checks that the next answer is the expected one and has that
 `Id`. A missing answer stops the run after the time of `--answer-limit`.

@@ -144,7 +144,7 @@ A request can also get one of these answers:
 
 | Answer | Condition |
 | --- | --- |
-| `InvalidRequest` | The worker cannot decode the request, the compiler is not loaded, or the request is `CreateChecker` and the compiler is loaded. |
+| `InvalidRequest` | The worker cannot decode the request, or the compiler is not loaded. |
 | `CompilerCrashed` | The compiler is loaded and the request fails. |
 
 The worker also writes an error to the console for a request that it cannot decode, for `LoadFailed` and for `CompilerCrashed`.
@@ -219,6 +219,15 @@ The worker answers `FileNotParsed` if no `ParseCode` or `ParseFile` request pars
 
 `CreateChecker` must be the first request. The worker keeps the requests that it receives during the load, and answers them after `Loaded` or `LoadFailed`.
 
+`CreateChecker` can be sent again after `Loaded`, to use other assemblies or another precompiled library in the same worker.
+
+| Answer | State of the worker |
+| --- | --- |
+| `Loaded` | The worker uses the assemblies, the precompiled library, the language and the options of the new request. It discards the results of `ParseCode` and `ParseFile`, and the completions. |
+| `LoadFailed` | The worker keeps the assemblies, the precompiled library, the language, the options, the parse results and the completions that it had before the request. |
+
+A request that comes during the load uses the new state after `Loaded`, and the previous state after `LoadFailed`.
+
 ```json
 ["Loaded", { "Id": 1, "Version": "5.14.0" }]
 ```
@@ -234,7 +243,7 @@ The worker answers `LoadFailed` in these conditions:
 - `PrecompiledInfo` is from a different Fable version. The message has the two versions.
 - The language is not supported.
 
-After `LoadFailed`, the worker accepts a new `CreateChecker`.
+After a `LoadFailed` answer to the first `CreateChecker`, the compiler is not loaded. Send `CreateChecker` again.
 
 ### `ChangeOptions`
 
@@ -258,7 +267,6 @@ The worker answers `InvalidRequest` in these conditions:
 - The name of the request is unknown.
 - A required field is absent or has an incorrect type.
 - The request is not `CreateChecker` and the compiler is not loaded.
-- The request is `CreateChecker` and the compiler is loaded.
 
 The worker does not do the request.
 

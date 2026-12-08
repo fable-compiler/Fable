@@ -156,6 +156,8 @@ const expectAnswers = (label, actual, expected) => {
     console.log(`${label}: ${actual || "no answer"}`)
 }
 
+const extraRefs = (...names) => names
+
 const exitOnFailure = () => {
     if (!failures.length) return
     console.error("\nFAILED")
@@ -253,10 +255,6 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
     exitOnFailure()
 
     expectAnswers("undecodable CreateChecker after Loaded", await burst(() => post(undecodable(id + 4)), 1), [`InvalidRequest#${id + 4}`])
-
-    const { Message } = await ask("CreateChecker", { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }, "InvalidRequest")
-    if (!Message.includes("already loaded")) failures.push(`CreateChecker after Loaded: ${Message}`)
-    console.log(`CreateChecker after Loaded: ${Message}`)
 }
 console.log(`checker ready (${fs.readdirSync(libDir).filter((f) => f.endsWith(".dll")).length} assemblies)`)
 
@@ -863,7 +861,7 @@ if (precompiledInfo) {
 
 {
     const id = lastId + 1
-    lastId += 20
+    lastId += 30
     const good = "module Test\nlet a = 1"
     const requests = [
         [["CompileCode", { Id: id, Code: good }], `CodeCompiled#${id}`],
@@ -877,7 +875,9 @@ if (precompiledInfo) {
         [["ChangeOptions", { Id: id + 7, Language: "python", OtherFSharpOptions: [] }], `OptionsChanged#${id + 7}`],
         [["CompileFiles", { Id: id + 8, Files: [{ Name: "Test.fs", Content: good }] }], `FilesCompiled#${id + 8}`],
         [["GetCompletions", { Id: id + 9, Line: 2, Column: 50, LineText: "let a = 1" }], `CompilerCrashed#${id + 9}`],
-        [["CreateChecker", { Id: id + 10, RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }], `InvalidRequest#${id + 10}`],
+        [["CreateChecker", { Id: id + 10, RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }], `Loaded#${id + 10}`],
+        [["GetSemanticClassification", { Id: id + 19 }], `FileNotParsed#${id + 19}`],
+        [["ParseCode", { Id: id + 20, Code: good }], `ParsedCode#${id + 20}`],
         [["GetSemanticClassification", { Id: id + 11 }], `FoundSemanticClassification#${id + 11}`],
         [["GetTooltip", { Id: id + 12, Line: 2, Column: 4, LineText: "let a = 1" }], `FoundTooltip#${id + 12}`],
         [["GetDeclarationLocation", { Id: id + 13, Line: 2, Column: 4, LineText: "let a = 1" }], `FoundDeclarationLocation#${id + 13}`],
@@ -934,7 +934,7 @@ if (precompiledInfo) {
         }, 7, minimal)
         expectAnswers("  requests during the load", duringLoad, [
             `Loaded#${id}`, `ParsedCode#${id + 1}`, `InvalidRequest#${id + 2}`, `OptionsChanged#${id + 3}`,
-            `CodeCompiled#${id + 4}`, `InvalidRequest#${id + 5}`, `Tokenized#${id + 6}`,
+            `CodeCompiled#${id + 4}`, `Loaded#${id + 5}`, `Tokenized#${id + 6}`,
         ])
         await request("ChangeOptions", { Language: "javascript", OtherFSharpOptions: [] }, "OptionsChanged")
 
@@ -972,6 +972,83 @@ if (precompiledInfo) {
     if (Version !== ctx.__FABLE_STANDALONE__.init().Version) failures.push(`Loaded has the version ${Version}`)
     const notParsed = await ask("GetTooltip", { Line: 1, Column: 0, LineText: "" }, "FileNotParsed", loaded)
     if (notParsed.File !== "test.fs") failures.push(`GetTooltip before ParseCode: ${JSON.stringify(notParsed)}`)
+}
+
+// CreateChecker after Loaded replaces the libraries. A load that fails keeps the previous ones.
+{
+    const switching = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, switching)
+    const base = { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }
+    const load = (fields, expected = "Loaded") => request("CreateChecker", { ...base, ...fields }, expected)
+    const browser = { ExtraRefs: extraRefs("Browser.Dom", "Browser.Blob", "Browser.Event", "Browser.WebStorage") }
+    const ghost = { ExtraRefs: extraRefs("Ghost.Lib") }
+    const domLine = "let title = Browser.Dom.document.title"
+    const domSource = ["module Dom", domLine].join("\n")
+    const hardCount = (diagnostics) => diagnostics.filter((e) => e.Severity === "error").length
+    const expectState = (label, actual, expected) => {
+        if (JSON.stringify(actual) !== JSON.stringify(expected)) failures.push(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
+        console.log(`  ${label}: ${JSON.stringify(actual)}`)
+    }
+    const compileErrors = async (source = domSource) => hardCount((await request("CompileCode", { Code: source }, "CodeCompiled")).Diagnostics)
+    const descriptionCount = async () => (await request("GetCompletionDescription", { Name: "title" }, "FoundCompletionDescription")).Tooltips.length
+    // The requests are in the queue of the worker before CreateChecker has its answer
+    const queued = async (fields, expected) => {
+        const id = lastId + 1
+        lastId += 3
+        switching.post(["CreateChecker", { Id: id, ...base, ...fields }])
+        switching.post(["ParseCode", { Id: id + 1, Code: domSource }])
+        switching.post(["CompileCode", { Id: id + 2, Code: domSource }])
+        const first = await answer(expected, switching.answers)
+        const parsed = await answer("ParsedCode", switching.answers)
+        const compiled = await answer("CodeCompiled", switching.answers)
+        const ids = [first.Id, parsed.Id, compiled.Id].join(" ")
+        if (ids !== [id, id + 1, id + 2].join(" ")) failures.push(`requests behind CreateChecker: the answers have the Ids ${ids}`)
+        return [hardCount(parsed.Diagnostics) > 0, hardCount(compiled.Diagnostics) > 0]
+    }
+
+    try {
+        await load(browser)
+        expectState("switch: first load, errors", await compileErrors(), 0)
+        await request("ParseCode", { Code: domSource }, "ParsedCode")
+        await request("GetCompletions", { Line: 2, Column: 0, LineText: domLine }, "FoundCompletions")
+        expectState("switch: first load, descriptions", await descriptionCount(), 1)
+
+        const { Message } = await load(ghost, "LoadFailed")
+        if (!Message.includes("Ghost.Lib.dll")) failures.push(`switch that fails: ${Message}`)
+        expectState("switch that fails: errors with the old libraries", await compileErrors(), 0)
+        const kept = await request("GetTooltip", { Line: 2, Column: 4, LineText: domLine }, "FoundTooltip")
+        if (!signatureOf(kept.Tooltips).startsWith("val title:")) failures.push(`switch that fails: the parse results changed: ${signatureOf(kept.Tooltips)}`)
+        expectState("switch that fails: descriptions", await descriptionCount(), 1)
+        expectState("switch that fails: errors of the requests behind it", await queued(ghost, "LoadFailed"), [false, false])
+
+        const { Version } = await load({})
+        if (Version !== ctx.__FABLE_STANDALONE__.init().Version) failures.push(`the second Loaded has the version ${Version}`)
+        const notParsed = await request("GetTooltip", { Line: 2, Column: 4, LineText: domLine }, "FileNotParsed")
+        if (notParsed.File !== "test.fs") failures.push(`switch: the parse results were kept: ${JSON.stringify(notParsed)}`)
+        expectState("switch to other assemblies: descriptions", await descriptionCount(), 0)
+        expectState("switch to other assemblies: errors", await compileErrors() > 0, true)
+        expectState("switch that fails: errors of the requests behind it, other assemblies", await queued(ghost, "LoadFailed"), [true, true])
+        expectState("switch back: errors of the requests behind it", await queued(browser, "Loaded"), [false, false])
+        expectState("switch to other assemblies: errors of the requests behind it", await queued({}, "Loaded"), [true, true])
+        await load(browser)
+        expectState("switch back: errors", await compileErrors(), 0)
+
+        if (precompiledInfo) {
+            const app = ["module App", `let parsed = Library.parse "1"`, "let next = Library.next 1"].join("\n")
+            const precompiled = { ExtraRefs: extraRefs("Fable.Precompiled"), PrecompiledInfo: precompiledInfo }
+            await load(precompiled)
+            expectState("precompiled library present: errors", await compileErrors(app), 0)
+            await load({})
+            expectState("precompiled library absent: errors", await compileErrors(app) > 0, true)
+            await load({ ...precompiled, PrecompiledInfo: { ...precompiledInfo, CompilerVersion: "0.0.1" } }, "LoadFailed")
+            expectState("precompiled library that fails to load: errors", await compileErrors(app) > 0, true)
+            await load(precompiled)
+            await load(ghost, "LoadFailed")
+            expectState("precompiled library present again, then a switch that fails: errors", await compileErrors(app), 0)
+        }
+    } catch (e) {
+        failures.push(`switch of libraries: ${e?.message ?? e}`)
+    }
 }
 
 const kinds = [
