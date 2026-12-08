@@ -96,8 +96,9 @@ type SourceWriter(sourceMaps: bool, language: string, precompiledInfo: Precompil
                 |> Option.bind (fun file -> file.OutPath)
                 |> Option.defaultValue path
 
-            match language with
-            | "Python" -> path.Replace("/", ".").Replace("-", "_").Replace(".py", "").ToLowerInvariant()
+            match language.ToLowerInvariant() with
+            | "py"
+            | "python" -> path.Replace("/", ".").Replace("-", "_").Replace(".py", "").ToLowerInvariant()
             | _ -> path
 
         member _.AddSourceMapping(mapping) = ()

@@ -283,6 +283,16 @@ if (!(collisionErrors ?? []).some((e) => e.Severity === "error" && e.Message.inc
 }
 console.log("  BEAM example hashing and state-key diagnostics checked")
 
+for (const language of ["Python", "python", "py"]) {
+    post(["CompileCode", "module Test\nlet total = List.sum [ 1; 2 ]", language, []])
+    const [, code] = await answer("CompilationFinished")
+    const modules = [...code.matchAll(/^from (\S+) import/gm)].map((m) => m[1])
+    if (!modules.includes("fable_library_py.list") || modules.some((m) => /[^\w.]/.test(m))) {
+        failures.push(`incorrect imports for the language ${language}: ${modules.join(", ")}`)
+    }
+    console.log(`  ${language} imports: ${modules.join(", ")}`)
+}
+
 // Tooltips: FCS tagged text already carries its own spaces and punctuation, so the joined text must
 // not gain any, and the tags and the XML doc must come through separately.
 const greetLine = `let greet (name: string) = sprintf "Hello %s" name`
