@@ -20,6 +20,7 @@ Options:
 | `--dist <path>` | a different build, e.g. an unpacked npm tarball |
 | `--metadata <path>` | assemblies directory (defaults to `src/fable-metadata/lib`) |
 | `--precompiled <path>` | output directory of `fable precompile`, referenced as a precompiled library |
+| `--answer-limit 120000` | how many milliseconds to wait for an answer (default 120000) |
 
 The fixture is generated, so nothing is downloaded.
 
@@ -42,14 +43,20 @@ It repeats this for different user file names, and through the manager with its 
 
 It sends `CreateChecker` requests that cannot load: a precompiled library of a different Fable
 version, an assembly that gives an HTTP error, a network error or a response that is not an assembly,
-and a `PrecompiledInfo` with an incorrect shape. It checks that each `LoadFailed` message names the cause.
+and a language that is not supported. It checks that each `LoadFailed` message names the cause.
 It sends a `CreateChecker` request with a missing field during a load that fails, during a load that
-succeeds and after `Loaded`. It checks that only the first one gets `LoadFailed`.
+succeeds and after `Loaded`. It checks that each one gets `InvalidRequest`.
 
+It gives an `Id` to each request, and checks that the next answer is the expected one and has that
+`Id`. A missing answer stops the run after the time of `--answer-limit`.
+It sends requests that the worker cannot decode, and checks that each one gets one `InvalidRequest`
+with the `Id` when it is readable, and that the answer and the console have the name of the incorrect
+field. It sends a burst of correct, failing and incorrect requests, and compares the list of answers.
 It sends the requests that have an optional `File` with the field, without the field and with `null`,
-and checks that the answer is for the correct file. It sends requests that the worker cannot decode,
-and checks that there is no answer and that the console has the name of the incorrect field.
-It starts a second worker and sends each request with only its required fields.
+and checks that the answer is for the correct file.
+It starts a second worker, sends requests before `CreateChecker` has an answer, and checks that each
+one gets its answer after `Loaded`. It then sends `CompileFiles` and `Tokenize` without their optional
+fields.
 
 It creates checkers with a reference for which `readAllBytes` returns no bytes or bytes that are not
 an assembly, and checks that each error

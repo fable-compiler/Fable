@@ -44,7 +44,7 @@ module Request =
 
     type CreateChecker =
         {
-            /// URL of the directory that has the assemblies
+            Id: int
             RefsDirUrl: string
             Language: string
             OtherFSharpOptions: string[]
@@ -58,24 +58,34 @@ module Request =
 
     type ChangeOptions =
         {
+            Id: int
             Language: string
             OtherFSharpOptions: string[]
         }
 
-    type ParseCode = { Code: string }
+    type ParseCode =
+        {
+            Id: int
+            Code: string
+        }
 
     type ParseFile =
         {
-            /// Name of the file to check
+            Id: int
             File: string
-            /// The files of the project, in compilation order
+            /// In compilation order
             Files: FSharpCodeFile[]
         }
 
-    type CompileCode = { Code: string }
+    type CompileCode =
+        {
+            Id: int
+            Code: string
+        }
 
     type CompileFiles =
         {
+            Id: int
             Files: FSharpCodeFile[]
             /// Names of the files to return output for; None or empty means all, the rest are still type-checked
             FilesToEmit: string[] option
@@ -83,21 +93,21 @@ module Request =
 
     type Tokenize =
         {
-            Id: Guid
+            Id: int
             Source: string
             Defines: string[] option
         }
 
     type GetSemanticClassification =
         {
-            Id: Guid
+            Id: int
             /// A file of ParseFile; None means the file of ParseCode
             File: string option
         }
 
     type GetTooltip =
         {
-            Id: Guid
+            Id: int
             /// A file of ParseFile; None means the file of ParseCode
             File: string option
             Line: int
@@ -107,7 +117,7 @@ module Request =
 
     type GetCompletions =
         {
-            Id: Guid
+            Id: int
             /// A file of ParseFile; None means the file of ParseCode
             File: string option
             Line: int
@@ -117,14 +127,14 @@ module Request =
 
     type GetCompletionDescription =
         {
-            Id: Guid
+            Id: int
             /// Index in the Items of the last FoundCompletions answer
             Index: int
         }
 
     type GetDeclarationLocation =
         {
-            Id: Guid
+            Id: int
             /// A file of ParseFile; None means the file of ParseCode
             File: string option
             Line: int
@@ -134,7 +144,7 @@ module Request =
 
     type GetSymbolUses =
         {
-            Id: Guid
+            Id: int
             /// A file of ParseFile; None means the file of ParseCode
             File: string option
             Line: int
@@ -147,16 +157,34 @@ module Answer =
 
     type Loaded =
         {
-            /// Version of Fable
+            Id: int
             Version: string
         }
 
-    type LoadFailed = { Message: string }
+    type LoadFailed =
+        {
+            Id: int
+            Message: string
+        }
 
-    type ParsedCode = { Errors: Fable.Standalone.Error[] }
+    type OptionsChanged = { Id: int }
+
+    type InvalidRequest =
+        {
+            /// None when the request has no readable Id
+            Id: int option
+            Message: string
+        }
+
+    type ParsedCode =
+        {
+            Id: int
+            Errors: Fable.Standalone.Error[]
+        }
 
     type CompilationFinished =
         {
+            Id: int
             Code: string
             Language: string
             Errors: Fable.Standalone.Error[]
@@ -165,6 +193,7 @@ module Answer =
 
     type CompilationsFinished =
         {
+            Id: int
             /// Output of each emitted file, in the order of FilesToEmit
             Code: string[]
             Language: string
@@ -172,54 +201,57 @@ module Answer =
             Stats: CompileStats
         }
 
-    type CompilerCrashed = { Message: string }
+    type CompilerCrashed =
+        {
+            Id: int
+            Message: string
+        }
 
     type Tokenized =
         {
-            Id: Guid
-            /// Tokens of each line of the source
+            Id: int
             Lines: Fable.Standalone.Token[][]
         }
 
     type FoundSemanticClassification =
         {
-            Id: Guid
+            Id: int
             Items: Fable.Standalone.SemanticClassification[]
         }
 
     type FoundTooltip =
         {
-            Id: Guid
+            Id: int
             Tooltips: Fable.Standalone.ToolTip[]
         }
 
     type FoundCompletions =
         {
-            Id: Guid
+            Id: int
             Items: Fable.Standalone.Completion[]
         }
 
     type FoundCompletionDescription =
         {
-            Id: Guid
+            Id: int
             Tooltips: Fable.Standalone.ToolTip[]
         }
 
     type FoundDeclarationLocation =
         {
-            Id: Guid
+            Id: int
             Location: Fable.Standalone.DeclarationLocation
         }
 
     type FoundSymbolUses =
         {
-            Id: Guid
+            Id: int
             Uses: Fable.Standalone.SymbolUse[]
         }
 
 type WorkerRequest =
     | CreateChecker of Request.CreateChecker
-    /// Sets the language and the options of the next messages. There is no answer, except CompilerCrashed
+    /// Sets the language and the options of the next messages
     | ChangeOptions of Request.ChangeOptions
     | ParseCode of Request.ParseCode
     | ParseFile of Request.ParseFile
@@ -236,9 +268,28 @@ type WorkerRequest =
 
     static member Decoder = Decode.Auto.generateDecoder<WorkerRequest>()
 
+    member this.Id =
+        match this with
+        | CreateChecker request -> request.Id
+        | ChangeOptions request -> request.Id
+        | ParseCode request -> request.Id
+        | ParseFile request -> request.Id
+        | CompileCode request -> request.Id
+        | CompileFiles request -> request.Id
+        | Tokenize request -> request.Id
+        | GetSemanticClassification request -> request.Id
+        | GetTooltip request -> request.Id
+        | GetCompletions request -> request.Id
+        | GetCompletionDescription request -> request.Id
+        | GetDeclarationLocation request -> request.Id
+        | GetSymbolUses request -> request.Id
+
+/// Each request gets one answer, which has the Id of the request
 type WorkerAnswer =
     | Loaded of Answer.Loaded
     | LoadFailed of Answer.LoadFailed
+    | OptionsChanged of Answer.OptionsChanged
+    | InvalidRequest of Answer.InvalidRequest
     | ParsedCode of Answer.ParsedCode
     | CompilationFinished of Answer.CompilationFinished
     | CompilationsFinished of Answer.CompilationsFinished
@@ -253,23 +304,35 @@ type WorkerAnswer =
 
     static member Decoder = Decode.Auto.generateDecoder<WorkerAnswer>()
 
-type ObservableWorker<'InMsg>(worker: obj, decoder: Decoder<'InMsg>, ?name: string) =
+/// onDecodeError gets the data and the error of each message that the decoder rejects
+type ObservableWorker<'InMsg>
+    (worker: obj, decoder: Decoder<'InMsg>, ?name: string, ?onDecodeError: obj -> string -> unit)
+    =
     let name = defaultArg name "FABLE WORKER"
     let listeners = Dictionary<Guid, IObserver<'InMsg>>()
+
+    let decode (data: obj) =
+        match data with
+        | :? string as msg ->
+            try
+                Decode.fromString decoder msg
+            with ex ->
+                Error ex.Message
+        | _ -> Error "The message is not a string"
 
     do
         worker?addEventListener (
             "message",
             fun ev ->
-                match ev?data: obj with
-                | :? string as msg when not (String.IsNullOrEmpty(msg)) ->
-                    match Decode.fromString decoder msg with
-                    | Ok msg ->
-                        // JS.console.log("[" + name + "] Received:", msg)
-                        for listener in listeners.Values do
-                            listener.OnNext(msg)
-                    | Error err -> JS.console.error ("[" + name + "] Cannot decode:", err)
-                | _ -> ()
+                let data: obj = ev?data
+
+                match decode data with
+                | Ok msg ->
+                    for listener in listeners.Values do
+                        listener.OnNext(msg)
+                | Error err ->
+                    JS.console.error ("[" + name + "] Cannot decode:", err)
+                    onDecodeError |> Option.iter (fun handler -> handler data err)
         )
 
     member _.Worker = worker

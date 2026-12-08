@@ -58,7 +58,6 @@ type FableState =
 type State =
     {
         Fable: FableState option
-        Worker: ObservableWorker<Result<WorkerRequest, string>>
         CurrentResults: Map<string, IParseAndCheckResults>
         CurrentCompletions: CompletionItem[]
     }
@@ -342,43 +341,54 @@ let private symbolUsesAt (fable: FableState) (results: IParseAndCheckResults opt
 
 let private fileOf (file: string option) = defaultArg file FILE_NAME
 
-let private handle (state: State) (msg: Result<WorkerRequest, string>) =
+let private handle (state: State) (request: WorkerRequest) : Async<State * WorkerAnswer> =
     async {
-        match state.Fable, msg with
+        match state.Fable, request with
 
-        | None, Ok(CreateChecker request) ->
-
+        | None, CreateChecker request ->
             try
                 let! fable = createFableState request
 
-                state.Worker.Post(Loaded { Version = fable.Manager.Version })
-                return { state with Fable = Some fable }
+                return
+                    { state with Fable = Some fable },
+                    Loaded
+                        {
+                            Id = request.Id
+                            Version = fable.Manager.Version
+                        }
             with err ->
                 JS.console.error ("Cannot create F# checker", err)
-                state.Worker.Post(LoadFailed { Message = err.Message })
-                return state
 
-        | None, Error error ->
-            JS.console.error ("Cannot decode the CreateChecker request", error)
+                return
+                    state,
+                    LoadFailed
+                        {
+                            Id = request.Id
+                            Message = err.Message
+                        }
 
-            // Thoth prints the whole value that it rejects
-            let error =
-                if error.Length > 500 then
-                    error.Substring(0, 500) + "..."
-                else
-                    error
+        | None, request ->
+            return
+                state,
+                InvalidRequest
+                    {
+                        Id = Some request.Id
+                        Message = "The compiler is not loaded. Send CreateChecker first."
+                    }
 
-            state.Worker.Post(LoadFailed { Message = $"Cannot decode the CreateChecker request: %s{error}" })
-            return state
+        | Some _, CreateChecker request ->
+            return
+                state,
+                InvalidRequest
+                    {
+                        Id = Some request.Id
+                        Message = "The compiler is already loaded."
+                    }
 
-        // These combination of messages are ignored
-        | None, _
-        | Some _, Error _
-        | Some _, Ok(CreateChecker _) -> return state
+        | Some fable, ChangeOptions request ->
+            return { state with Fable = Some(changeOptions fable request) }, OptionsChanged { Id = request.Id }
 
-        | Some fable, Ok(ChangeOptions request) -> return { state with Fable = Some(changeOptions fable request) }
-
-        | Some fable, Ok(ParseCode request) ->
+        | Some fable, ParseCode request ->
             let res =
                 fable.Manager.ParseAndCheckFileInProject(
                     fable.Checker,
@@ -388,161 +398,155 @@ let private handle (state: State) (msg: Result<WorkerRequest, string>) =
                     [| request.Code |]
                 )
 
-            ParsedCode { Errors = res.Errors } |> state.Worker.Post
+            return
+                { state with CurrentResults = state.CurrentResults.Add(FILE_NAME, res) },
+                ParsedCode
+                    {
+                        Id = request.Id
+                        Errors = res.Errors
+                    }
 
-            return { state with CurrentResults = state.CurrentResults.Add(FILE_NAME, res) }
-
-        | Some fable, Ok(ParseFile request) ->
+        | Some fable, ParseFile request ->
             let names = request.Files |> Array.map (fun x -> x.Name)
             let contents = request.Files |> Array.map (fun x -> x.Content)
 
             let res =
                 fable.Manager.ParseAndCheckFileInProject(fable.Checker, request.File, PROJECT_NAME, names, contents)
 
-            ParsedCode { Errors = res.Errors } |> state.Worker.Post
+            return
+                { state with CurrentResults = state.CurrentResults.Add(request.File, res) },
+                ParsedCode
+                    {
+                        Id = request.Id
+                        Errors = res.Errors
+                    }
 
-            return { state with CurrentResults = state.CurrentResults.Add(request.File, res) }
+        | Some fable, CompileCode request ->
+            let! (compiledCode, errors, stats) =
+                compileCode fable FILE_NAME [| FILE_NAME |] [| request.Code |]
 
-        | Some fable, Ok(CompileCode request) ->
-            try
-                let! (compiledCode, errors, stats) =
-                    compileCode fable FILE_NAME [| FILE_NAME |] [| request.Code |]
-
+            return
+                state,
                 CompilationFinished
                     {
+                        Id = request.Id
                         Code = compiledCode
                         Language = fable.Language
                         Errors = errors
                         Stats = stats
                     }
-                |> state.Worker.Post
-            with er ->
-                JS.console.error er
-                CompilerCrashed { Message = describeError er } |> state.Worker.Post
 
-            return state
+        | Some fable, CompileFiles request ->
+            let codes = request.Files |> Array.map (fun c -> c.Content)
 
-        | Some fable, Ok(CompileFiles request) ->
-            try
-                let codes = request.Files |> Array.map (fun c -> c.Content)
+            let names =
+                request.Files
+                |> Array.mapi (fun i c ->
+                    if c.Name = "" then
+                        $"test{i}.fs"
+                    else
+                        c.Name
+                )
 
-                let names =
-                    request.Files
-                    |> Array.mapi (fun i c ->
-                        if c.Name = "" then
-                            $"test{i}.fs"
-                        else
-                            c.Name
-                    )
+            let filesToEmit =
+                match request.FilesToEmit with
+                | Some filesToEmit when not (Array.isEmpty filesToEmit) -> filesToEmit
+                | _ -> names
 
-                let filesToEmit =
-                    match request.FilesToEmit with
-                    | Some filesToEmit when not (Array.isEmpty filesToEmit) -> filesToEmit
-                    | _ -> names
+            let! (code, errors, stats) = compileFiles fable names codes filesToEmit
 
-                let! (code, errors, stats) = compileFiles fable names codes filesToEmit
-
+            return
+                state,
                 CompilationsFinished
                     {
+                        Id = request.Id
                         Code = code
                         Language = fable.Language
                         Errors = errors
                         Stats = stats
                     }
-                |> state.Worker.Post
-            with er ->
-                JS.console.error er
-                CompilerCrashed { Message = describeError er } |> state.Worker.Post
 
-            return state
+        | Some fable, Tokenize request ->
+            return
+                state,
+                Tokenized
+                    {
+                        Id = request.Id
+                        Lines = fable.Manager.Tokenize(request.Source, defaultArg request.Defines [||])
+                    }
 
-        | Some fable, Ok(Tokenize request) ->
-            Tokenized
-                {
-                    Id = request.Id
-                    Lines = fable.Manager.Tokenize(request.Source, defaultArg request.Defines [||])
-                }
-            |> state.Worker.Post
-
-            return state
-
-        | Some fable, Ok(GetSemanticClassification request) ->
+        | Some fable, GetSemanticClassification request ->
             let items =
                 match state.CurrentResults.TryFind(fileOf request.File) with
                 | None -> [||]
                 | Some res -> fable.Manager.GetSemanticClassification(res)
 
-            FoundSemanticClassification
-                {
-                    Id = request.Id
-                    Items = items
-                }
-            |> state.Worker.Post
+            return
+                state,
+                FoundSemanticClassification
+                    {
+                        Id = request.Id
+                        Items = items
+                    }
 
-            return state
-
-        | Some fable, Ok(GetTooltip request) ->
+        | Some fable, GetTooltip request ->
             let tooltips =
                 match state.CurrentResults.TryFind(fileOf request.File) with
                 | None -> [||]
                 | Some res -> fable.Manager.GetToolTips(res, request.Line, request.Column, request.LineText)
 
-            FoundTooltip
-                {
-                    Id = request.Id
-                    Tooltips = tooltips
-                }
-            |> state.Worker.Post
+            return
+                state,
+                FoundTooltip
+                    {
+                        Id = request.Id
+                        Tooltips = tooltips
+                    }
 
-            return state
-
-        | Some fable, Ok(GetCompletions request) ->
+        | Some fable, GetCompletions request ->
             let items =
                 match state.CurrentResults.TryFind(fileOf request.File) with
                 | None -> [||]
                 | Some res ->
                     fable.Manager.GetCompletionsAtLocation(res, request.Line, request.Column, request.LineText)
 
-            FoundCompletions
-                {
-                    Id = request.Id
-                    Items = items |> Array.map _.Completion
-                }
-            |> state.Worker.Post
+            return
+                { state with CurrentCompletions = items },
+                FoundCompletions
+                    {
+                        Id = request.Id
+                        Items = items |> Array.map _.Completion
+                    }
 
-            return { state with CurrentCompletions = items }
-
-        | Some _, Ok(GetCompletionDescription request) ->
+        | Some _, GetCompletionDescription request ->
             let tooltips =
                 match Array.tryItem request.Index state.CurrentCompletions with
                 | None -> [||]
                 | Some item -> item.GetDescription()
 
-            FoundCompletionDescription
-                {
-                    Id = request.Id
-                    Tooltips = tooltips
-                }
-            |> state.Worker.Post
+            return
+                state,
+                FoundCompletionDescription
+                    {
+                        Id = request.Id
+                        Tooltips = tooltips
+                    }
 
-            return state
-
-        | Some fable, Ok(GetDeclarationLocation request) ->
+        | Some fable, GetDeclarationLocation request ->
             let location =
                 match state.CurrentResults.TryFind(fileOf request.File) with
                 | None -> DeclarationLocation.NotFound "file not parsed"
                 | Some res -> fable.Manager.GetDeclarationLocation(res, request.Line, request.Column, request.LineText)
 
-            FoundDeclarationLocation
-                {
-                    Id = request.Id
-                    Location = location
-                }
-            |> state.Worker.Post
+            return
+                state,
+                FoundDeclarationLocation
+                    {
+                        Id = request.Id
+                        Location = location
+                    }
 
-            return state
-
-        | Some fable, Ok(GetSymbolUses request) ->
+        | Some fable, GetSymbolUses request ->
             let uses =
                 symbolUsesAt
                     fable
@@ -551,50 +555,87 @@ let private handle (state: State) (msg: Result<WorkerRequest, string>) =
                     request.Column
                     request.LineText
 
-            FoundSymbolUses
-                {
-                    Id = request.Id
-                    Uses = uses
-                }
-            |> state.Worker.Post
-
-            return state
+            return
+                state,
+                FoundSymbolUses
+                    {
+                        Id = request.Id
+                        Uses = uses
+                    }
     }
 
-let private requestDecoder: Decoder<Result<WorkerRequest, string>> =
-    fun path value ->
-        match Decode.index 0 Decode.string path value with
-        | Ok "CreateChecker" -> Ok(Decode.fromValue path WorkerRequest.Decoder value)
-        | _ -> WorkerRequest.Decoder path value |> Result.map Ok
+let private post (answer: WorkerAnswer) : unit =
+    self?postMessage (Encode.Auto.toString (0, answer))
 
-let rec loop (box: MailboxProcessor<Result<WorkerRequest, string>>) (state: State) =
+let private invalidRequest (data: obj) (error: string) : Answer.InvalidRequest =
+    let id =
+        match data with
+        | :? string as json ->
+            try
+                Decode.fromString (Decode.index 1 (Decode.field "Id" Decode.int)) json
+                |> Result.toOption
+            with _ ->
+                None
+        | _ -> None
+
+    // Thoth prints the whole value that it rejects
+    let error =
+        if error.Length > 500 then
+            error.Substring(0, 500) + "..."
+        else
+            error
+
+    {
+        Id = id
+        Message = $"Cannot decode the request: %s{error}"
+    }
+
+let rec private loop (box: MailboxProcessor<Result<WorkerRequest, Answer.InvalidRequest>>) (state: State) =
     async {
         let! msg = box.Receive()
 
         let! state =
             async {
-                try
-                    return! handle state msg
-                with er ->
-                    JS.console.error er
-                    CompilerCrashed { Message = describeError er } |> state.Worker.Post
+                match msg with
+                | Error invalid ->
+                    post (InvalidRequest invalid)
                     return state
+                | Ok request ->
+                    try
+                        let! newState, answer = handle state request
+                        post answer
+                        return newState
+                    with er ->
+                        JS.console.error er
+
+                        CompilerCrashed
+                            {
+                                Id = request.Id
+                                Message = describeError er
+                            }
+                        |> post
+
+                        return state
             }
 
         return! loop box state
     }
 
-let worker = ObservableWorker(self, requestDecoder)
-
-let box =
+let private box =
     MailboxProcessor.Start(fun box ->
         {
             Fable = None
-            Worker = worker
             CurrentResults = Map.empty
             CurrentCompletions = [||]
         }
         |> loop box
     )
 
-worker |> Observable.add box.Post
+let worker =
+    ObservableWorker(
+        self,
+        WorkerRequest.Decoder,
+        onDecodeError = fun data error -> box.Post(Error(invalidRequest data error))
+    )
+
+worker |> Observable.add (Ok >> box.Post)
