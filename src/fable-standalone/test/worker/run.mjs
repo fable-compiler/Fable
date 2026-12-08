@@ -51,9 +51,13 @@ const headroom = []
 const requestHeadroom = []
 const consoleErrors = []
 
+// URLs that the name of the file does not resolve
+const routes = new Map()
+
 const startWorker = () => {
     let onMessage = null
     const answers = []
+    const fetched = []
     const ctx = {
         console: { ...console, error: (...args) => { consoleErrors.push(args.map(String).join(" ")); console.error(...args) } },
         setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
@@ -62,9 +66,10 @@ const startWorker = () => {
         postMessage: (msg) => answers.push(msg),
         importScripts: (p) => vm.runInContext(fs.readFileSync(path.join(dist, p), "utf8"), ctx, { filename: p }),
         fetch: async (url) => {
-            const file = [libDir, precompiledModules]
+            fetched.push(url)
+            const file = routes.get(url) ?? [libDir, precompiledModules]
                 .filter(Boolean)
-                .map((dir) => path.join(dir, path.basename(url)))
+                .map((dir) => path.join(dir, path.basename(url).replace(/\.txt$/, "")))
                 .find((candidate) => fs.existsSync(candidate))
             if (url.includes("Offline.Lib")) throw new TypeError("fetch failed")
             if (url.includes("Html.Lib")) return { ok: true, arrayBuffer: async () => new TextEncoder().encode("<!DOCTYPE html>").buffer }
@@ -80,7 +85,7 @@ const startWorker = () => {
     vm.createContext(ctx)
     vm.runInContext(fs.readFileSync(path.join(dist, "worker.min.js"), "utf8"), ctx, { filename: "worker.min.js" })
     const postRaw = (data) => onMessage({ data })
-    return { ctx, answers, postRaw, post: (request) => postRaw(JSON.stringify(request)) }
+    return { ctx, answers, fetched, postRaw, post: (request) => postRaw(JSON.stringify(request)) }
 }
 
 const main = startWorker()
@@ -156,7 +161,7 @@ const expectAnswers = (label, actual, expected) => {
     console.log(`${label}: ${actual || "no answer"}`)
 }
 
-const extraRefs = (...names) => names
+const extraRefs = (...names) => names.map((Name) => ({ Name }))
 
 const exitOnFailure = () => {
     if (!failures.length) return
@@ -203,16 +208,16 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
         ["network error", "LoadFailed", ["Offline.Lib"], null, ["Offline.Lib.dll", "file:///assemblies/Offline.Lib.dll", "fetch failed"]],
         ["not an assembly", "LoadFailed", ["Html.Lib"], null, ["Html.Lib.dll", "file:///assemblies/Html.Lib.dll", "not an assembly"]],
         ["unsupported language", "LoadFailed", [], null, ["cobol"], "cobol"],
-        ["URL suffix", "LoadFailed", [], null, [".dll.txt: 404 Not Found"], "javascript", { RefsExtraSuffix: ".txt" }],
+        ["URL suffix", "LoadFailed", [], null, [".dll.gone: 404 Not Found"], "javascript", { RefsExtraSuffix: ".gone" }],
         ["URL with slashes at the end", "LoadFailed", ["Ghost.Lib"], null, ["file:///assemblies/Ghost.Lib.dll: 404 Not Found"], "javascript", { RefsDirUrl: "file:///assemblies//" }],
         ["malformed PrecompiledInfo", "InvalidRequest", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["Cannot decode the request", "PrecompiledInfo", "Files"]],
     ]
-    for (const [label, kind, extraRefs, info, expected, language = "javascript", urls = {}] of cases) {
+    for (const [label, kind, refs, info, expected, language = "javascript", urls = {}] of cases) {
         consoleErrors.length = 0
         const { Message: message } = await ask("CreateChecker", {
             RefsDirUrl: "file:///assemblies",
             Language: language,
-            ExtraRefs: extraRefs,
+            ExtraRefs: extraRefs(...refs),
             RefsExtraSuffix: null,
             OtherFSharpOptions: [],
             PrecompiledInfo: info,
@@ -236,7 +241,7 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
     lastId += 10
 
     expectAnswers("undecodable CreateChecker during a load that fails", await burst(() => {
-        post(["CreateChecker", { Id: id, RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [], ExtraRefs: ["Ghost.Lib"] }])
+        post(["CreateChecker", { Id: id, RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [], ExtraRefs: extraRefs("Ghost.Lib") }])
         post(undecodable(id + 1))
     }, 2), [`LoadFailed#${id}`, `InvalidRequest#${id + 1}`])
 
@@ -245,7 +250,7 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
             Id: id + 2,
             RefsDirUrl: "file:///assemblies",
             Language: "TypeScript",
-            ExtraRefs: precompiledInfo ? ["Fable.Precompiled"] : [],
+            ExtraRefs: precompiledInfo ? extraRefs("Fable.Precompiled") : [],
             OtherFSharpOptions: ["--define:FROM_CREATE_CHECKER"],
             PrecompiledInfo: precompiledInfo,
         }])
@@ -1048,6 +1053,53 @@ if (precompiledInfo) {
         }
     } catch (e) {
         failures.push(`switch of libraries: ${e?.message ?? e}`)
+    }
+}
+
+// ExtraRefs: an item with Url uses that URL exactly, an item without Url uses RefsDirUrl and RefsExtraSuffix.
+{
+    const perUrl = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, perUrl)
+    const domUrl = "https://cdn.example/packages/dom.bin?v=1"
+    const coreUrl = "https://cdn.example/core/fsharp-core"
+    routes.set(domUrl, path.join(libDir, "Browser.Dom.dll"))
+    routes.set(coreUrl, path.join(libDir, "FSharp.Core.dll"))
+    const base = { RefsDirUrl: "file:///assemblies/", RefsExtraSuffix: ".txt", Language: "javascript", OtherFSharpOptions: [] }
+    const refs = [
+        { Name: "Browser.Dom", Url: domUrl },
+        { Name: "Browser.Blob" },
+        { Name: "Browser.Event", Url: null },
+        { Name: "Browser.WebStorage" },
+        { Name: "FSharp.Core", Url: coreUrl },
+        { Name: "System.Runtime" },
+    ]
+    try {
+        await request("CreateChecker", base, "Loaded")
+        const coreCount = perUrl.fetched.length
+        perUrl.fetched.length = 0
+        await request("CreateChecker", { ...base, ExtraRefs: refs }, "Loaded")
+        const fetched = perUrl.fetched.slice().sort()
+        const count = (url) => fetched.filter((found) => found === url).length
+        const expected = [domUrl, coreUrl, "file:///assemblies/Browser.Blob.dll.txt", "file:///assemblies/Browser.Event.dll.txt", "file:///assemblies/System.Runtime.dll.txt"]
+        for (const url of expected) {
+            if (count(url) !== 1) failures.push(`ExtraRefs: ${url} was fetched ${count(url)} times`)
+        }
+        const other = fetched.filter((url) => /Browser\.Dom\.dll|FSharp\.Core\.dll/.test(url))
+        if (other.length) failures.push(`ExtraRefs: an assembly that has a Url was also fetched from ${other.join(", ")}`)
+        if (fetched.length !== coreCount + 4) failures.push(`ExtraRefs: expected ${coreCount + 4} fetches, got ${fetched.length}`)
+        if (new Set(fetched).size !== fetched.length) failures.push("ExtraRefs: an assembly was fetched two times")
+        const { Diagnostics } = await request("CompileCode", { Code: "module Dom\nlet title = Browser.Dom.document.title" }, "CodeCompiled")
+        if (Diagnostics.length) failures.push(`ExtraRefs: the assembly of a Url is not usable: ${Diagnostics[0].Message}`)
+        console.log(`  ExtraRefs: ${fetched.length} fetches, ${coreCount} for the core assemblies only, ${[domUrl, coreUrl].join(", ")}`)
+
+        const missingUrl = "https://cdn.example/missing/dom.bin"
+        const { Message } = await request("CreateChecker", { ...base, ExtraRefs: [{ Name: "Browser.Dom", Url: missingUrl }] }, "LoadFailed")
+        if (!Message.includes(`Cannot load Browser.Dom.dll from ${missingUrl}: 404 Not Found`)) failures.push(`ExtraRefs with a Url that fails: ${Message}`)
+        const names = await request("CreateChecker", { ...base, ExtraRefs: ["Browser.Dom"] }, "InvalidRequest")
+        if (!names.Message.includes("ExtraRefs")) failures.push(`ExtraRefs with a name only: ${names.Message}`)
+        console.log(`  ExtraRefs with a name only: ${names.Message.replace(/\s+/g, " ").slice(0, 130)}`)
+    } catch (e) {
+        failures.push(`ExtraRefs: ${e?.message ?? e}`)
     }
 }
 

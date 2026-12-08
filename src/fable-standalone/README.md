@@ -153,8 +153,8 @@ The worker also writes an error to the console for a request that it cannot deco
 | --- | --- | --- |
 | `Id` | integer | The identifier of the request. |
 | `RefsDirUrl` | string | The URL of the directory that has the assemblies. The assemblies are in the `lib` directory of `@fable-org/fable-metadata`. |
-| `ExtraRefs` | string[] | The names, without `.dll`, of the assemblies to load in addition to those of `Fable.Metadata.coreAssemblies`. Default: none. |
-| `RefsExtraSuffix` | string | A suffix for the assembly URLs. The worker fetches `<RefsDirUrl>/<name>.dll<RefsExtraSuffix>`. Default: no suffix. |
+| `ExtraRefs` | object[] | The assemblies to load in addition to those of `Fable.Metadata.coreAssemblies`. Refer to [`ExtraRefs`](#extrarefs). Default: none. |
+| `RefsExtraSuffix` | string | A suffix for the assembly URLs that the worker makes from `RefsDirUrl`. The worker fetches `<RefsDirUrl>/<name>.dll<RefsExtraSuffix>`. Default: no suffix. |
 | `OtherFSharpOptions` | string[] | Options for the F# compiler, and the Fable options `--typedArrays` and `--sourceMaps`. An empty array means no options. |
 | `PrecompiledInfo` | object | The data of a precompiled library. Default: no precompiled library. |
 | `Code` | string | The F# source of one file. The name of the file is `test.fs`. |
@@ -245,6 +245,24 @@ The worker answers `LoadFailed` in these conditions:
 
 After a `LoadFailed` answer to the first `CreateChecker`, the compiler is not loaded. Send `CreateChecker` again.
 
+### `ExtraRefs`
+
+Each item of `ExtraRefs` is an object.
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `Name` | string | The name of the assembly, without `.dll`. Required. |
+| `Url` | string | The URL of the assembly. The worker fetches this URL with no change. Default: `<RefsDirUrl>/<Name>.dll<RefsExtraSuffix>`. |
+
+```js
+const ExtraRefs = [
+    { Name: "Browser.Dom" },
+    { Name: "Fable.Precompiled", Url: "https://example.com/my-library/Fable.Precompiled.dll.txt" },
+]
+```
+
+To set the URL of an assembly of `Fable.Metadata.coreAssemblies`, add an item with its name and a `Url`. The worker loads each assembly one time.
+
 ### `ChangeOptions`
 
 `ChangeOptions` sets the `Language` and the `OtherFSharpOptions` of the next requests. It replaces the values of `CreateChecker`.
@@ -299,5 +317,5 @@ With the compiler API:
 
 With the worker:
 
-- Add `Fable.Precompiled` to the `ExtraRefs` of `CreateChecker`.
+- Add `{ Name: "Fable.Precompiled" }` to the `ExtraRefs` of `CreateChecker`.
 - Pass the `PrecompiledInfo` field in `CreateChecker`.

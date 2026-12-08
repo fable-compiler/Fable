@@ -32,6 +32,14 @@ type PrecompiledInfo =
         InlineExprChunks: string[]
     }
 
+type ExtraRef =
+    {
+        /// Assembly name without .dll
+        Name: string
+        /// None means <RefsDirUrl>/<Name>.dll<RefsExtraSuffix>
+        Url: string option
+    }
+
 type CompileStats =
     {
         FCS_checker: float
@@ -48,8 +56,8 @@ module Request =
             RefsDirUrl: string
             Language: string
             OtherFSharpOptions: string[]
-            /// Assembly names without .dll, in addition to Fable.Metadata.coreAssemblies
-            ExtraRefs: string[] option
+            /// In addition to Fable.Metadata.coreAssemblies. The name of a core assembly sets its URL.
+            ExtraRefs: ExtraRef[] option
             /// e.g. add .txt extension to enable gzipping in Github Pages
             RefsExtraSuffix: string option
             /// From `fable precompile`; name its assembly in ExtraRefs as well

@@ -56,6 +56,9 @@ library, and with a load that fails. It checks that a successful load replaces t
 parse results and the completions, and that a load that fails changes nothing. It sends `ParseCode`
 and `CompileCode` before the answer of `CreateChecker`, and checks that they use the new state after
 `Loaded` and the previous state after `LoadFailed`.
+It loads assemblies from `ExtraRefs` with and without a `Url`, and compares the URLs that the worker
+fetches. It gives a `Url` to a core assembly, and checks that the worker fetches it one time, from
+that URL. It checks that a `Url` that fails is in the `LoadFailed` message.
 
 It gives an `Id` to each request, and checks that the next answer is the expected one and has that
 `Id`. A missing answer stops the run after the time of `--answer-limit`.

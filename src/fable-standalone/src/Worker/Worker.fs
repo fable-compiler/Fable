@@ -112,12 +112,22 @@ let private createFableState (request: Request.CreateChecker) =
     async {
         let fableOptions, otherFSharpOptions = splitOptions request.OtherFSharpOptions
 
+        let extraRefs = defaultArg request.ExtraRefs [||]
+
+        let urls =
+            extraRefs
+            |> Array.choose (fun extra -> extra.Url |> Option.map (fun url -> extra.Name, url))
+            |> Map
+
         let getBlobUrl name =
-            request.RefsDirUrl.TrimEnd('/')
-            + "/"
-            + name
-            + ".dll"
-            + (defaultArg request.RefsExtraSuffix "")
+            match Map.tryFind name urls with
+            | Some url -> url
+            | None ->
+                request.RefsDirUrl.TrimEnd('/')
+                + "/"
+                + name
+                + ".dll"
+                + (defaultArg request.RefsExtraSuffix "")
 
         let manager = FableInit.init ()
 
@@ -137,7 +147,10 @@ let private createFableState (request: Request.CreateChecker) =
             )
 
         let references =
-            Array.append Fable.Metadata.coreAssemblies (defaultArg request.ExtraRefs [||])
+            extraRefs
+            |> Array.map _.Name
+            |> Array.append Fable.Metadata.coreAssemblies
+            |> Array.distinct
 
         let! reader = getAssemblyReader (getBlobUrl, references) |> Async.AwaitPromise
 
