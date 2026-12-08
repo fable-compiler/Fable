@@ -43,10 +43,16 @@ inline of the precompiled library. It checks that the inline member imports from
 and that the other member is imported from the output file of the precompiled library.
 It repeats this for different user file names, and through the manager with its own
 `IPrecompiledInfo` and `IWriter`.
+It loads the library with no `InlineExprChunkUrls`, and checks that a call to an inline member gives
+an error and that a call to another member compiles. It puts each inline expression in its own file,
+answers them in the reverse order, and checks that calls to two inline members compile.
 
 It sends `CreateChecker` requests that cannot load: a precompiled library of a different Fable
 version, an assembly that gives an HTTP error, a network error or a response that is not an assembly,
 a file of inline expressions that gives an HTTP error or a network error,
+a file of inline expressions that is an HTML page, a file that is not complete or JSON that is not
+an array,
+a number of `InlineExprChunkUrls` that is different from the number of `InlineExprHeaders`,
 assemblies that the F# compiler cannot import (a file that is not complete, another assembly at the
 `Url` of `FSharp.Core`, a `Name` with `.dll`, a `-r:` option),
 and a language that is not supported. It checks that each `LoadFailed` message names the cause and

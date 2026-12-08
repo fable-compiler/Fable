@@ -40,6 +40,18 @@ function fetchInlineExprChunk(url) {
             }
             return res.text();
         })
+        .then(function (text) {
+            let exprs;
+            try {
+                exprs = JSON.parse(text);
+            } catch (err) {
+                throw new Error("the response is not a file of inline expressions: " + err.message);
+            }
+            if (!Array.isArray(exprs)) {
+                throw new Error("the response is not a file of inline expressions: it is not an array");
+            }
+            return text;
+        })
         .catch(function (err) {
             throw new Error("Cannot load the inline expressions from " + url + ": " + err.message);
         });

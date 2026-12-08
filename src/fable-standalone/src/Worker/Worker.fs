@@ -164,13 +164,23 @@ let private createFableState (request: Request.CreateChecker) =
                         failwith
                             $"Library was precompiled using Fable v%s{info.CompilerVersion} but you're using v%s{manager.Version}. Please use same version."
 
+                    let headers =
+                        if Array.isEmpty info.InlineExprChunkUrls then
+                            [||]
+                        else
+                            info.InlineExprHeaders
+
+                    if info.InlineExprChunkUrls.Length <> headers.Length then
+                        failwith
+                            $"PrecompiledInfo has %d{info.InlineExprChunkUrls.Length} InlineExprChunkUrls and %d{headers.Length} InlineExprHeaders. Give one URL for each header, or no URL."
+
                     let! chunks = fetchInlineExprChunks info.InlineExprChunkUrls |> Async.AwaitPromise
 
                     return
                         Some
                             {
                                 Files = info.Files |> Array.map (fun f -> f.Path, f) |> Map
-                                InlineExprHeaders = info.InlineExprHeaders
+                                InlineExprHeaders = headers
                                 InlineExprChunks = chunks
                             }
             }

@@ -53,11 +53,14 @@ const consoleErrors = []
 
 // URLs that the name of the file does not resolve, with the path of a file or the bytes of the response
 const routes = new Map()
+// Milliseconds before the response of a URL
+const delays = new Map()
 
 const startWorker = () => {
     let onMessage = null
     const answers = []
     const fetched = []
+    const served = []
     const ctx = {
         console: { ...console, error: (...args) => { consoleErrors.push(args.map(String).join(" ")); console.error(...args) } },
         setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
@@ -74,6 +77,8 @@ const startWorker = () => {
             if (url.includes("Offline.Lib")) throw new TypeError("fetch failed")
             if (url.includes("Html.Lib")) return { ok: true, arrayBuffer: async () => new TextEncoder().encode("<!DOCTYPE html>").buffer }
             if (!file) return { ok: false, status: 404, statusText: "Not Found" }
+            if (delays.has(url)) await new Promise((r) => setTimeout(r, delays.get(url)))
+            served.push(url)
             const b = Buffer.isBuffer(file) ? file : fs.readFileSync(file)
             return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), text: async () => b.toString("utf8") }
         },
@@ -85,7 +90,7 @@ const startWorker = () => {
     vm.createContext(ctx)
     vm.runInContext(fs.readFileSync(path.join(dist, "worker.min.js"), "utf8"), ctx, { filename: "worker.min.js" })
     const postRaw = (data) => onMessage({ data })
-    return { ctx, answers, fetched, postRaw, post: (request) => postRaw(JSON.stringify(request)) }
+    return { ctx, answers, fetched, served, postRaw, post: (request) => postRaw(JSON.stringify(request)) }
 }
 
 const main = startWorker()
@@ -215,6 +220,12 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
     const withChunk = (url) => ({ ...precompiledBy(fableVersion), InlineExprHeaders: ["a"], InlineExprChunkUrls: [url] })
     const missingChunk = "file:///precompiled/inline_exprs/inline_exprs_404.browser.json"
     const offlineChunk = "file:///Offline.Lib/inline_exprs/inline_exprs_0.browser.json"
+    const htmlChunk = "file:///precompiled/inline_exprs/inline_exprs_html.browser.json"
+    routes.set(htmlChunk, Buffer.from("<!DOCTYPE html><title>App</title>"))
+    const truncatedChunk = "file:///precompiled/inline_exprs/inline_exprs_truncated.browser.json"
+    routes.set(truncatedChunk, Buffer.from('[["Library_twice",{"Args":[{"Name":"value","Type":"Int32"'))
+    const objectChunk = "file:///precompiled/inline_exprs/inline_exprs_object.browser.json"
+    routes.set(objectChunk, Buffer.from('{"Library_twice":{"Args":[]}}'))
     // precompiled_info.json has an object here, the worker takes an array
     const rawFiles = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`/lib/File${i}.fs`, { RootModule: `File${i}` }]))
     const cases = [
@@ -227,6 +238,11 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
         ["URL with slashes at the end", "LoadFailed", ["Ghost.Lib"], null, ["file:///assemblies/Ghost.Lib.dll: 404 Not Found"], "javascript", { RefsDirUrl: "file:///assemblies//" }],
         ["inline expressions, HTTP error", "LoadFailed", [], withChunk(missingChunk), ["inline expressions", missingChunk, "404 Not Found"]],
         ["inline expressions, network error", "LoadFailed", [], withChunk(offlineChunk), ["inline expressions", offlineChunk, "fetch failed"]],
+        ["inline expressions, HTML response", "LoadFailed", [], withChunk(htmlChunk), ["inline expressions", htmlChunk, "not a file of inline expressions"]],
+        ["inline expressions, truncated file", "LoadFailed", [], withChunk(truncatedChunk), ["inline expressions", truncatedChunk, "not a file of inline expressions", "JSON"]],
+        ["inline expressions, JSON that is not an array", "LoadFailed", [], withChunk(objectChunk), ["inline expressions", objectChunk, "not an array"]],
+        ["inline expressions, fewer URLs than headers", "LoadFailed", [], { ...withChunk(missingChunk), InlineExprHeaders: ["a", "b"] }, ["1 InlineExprChunkUrls", "2 InlineExprHeaders"]],
+        ["inline expressions, URLs without headers", "LoadFailed", [], { ...withChunk(missingChunk), InlineExprHeaders: [] }, ["1 InlineExprChunkUrls", "0 InlineExprHeaders"]],
         ...badLoads.map(([label, fields, expected]) => [label, "LoadFailed", [], null, ["Cannot import the assemblies", expected], "javascript", fields]),
         ["contents of the inline expressions", "InvalidRequest", [], { CompilerVersion: fableVersion, Files: [], InlineExprHeaders: [], InlineExprChunks: [] }, ["Cannot decode the request", "InlineExprChunkUrls"]],
         ["malformed PrecompiledInfo", "InvalidRequest", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["Cannot decode the request", "PrecompiledInfo", "Files"]],
@@ -1225,6 +1241,42 @@ if (precompiledInfo) {
         }
     } catch (e) {
         failures.push(`TypedArrays: ${e?.message ?? e}`)
+    }
+}
+
+// A precompiled library with files in two directories.
+if (precompiledInfo) {
+    const library = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, library)
+    const load = (info) => request("CreateChecker", {
+        RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [], ExtraRefs: extraRefs("Fable.Precompiled"), PrecompiledInfo: info,
+    }, "Loaded")
+    // Nested.viaLibrary is inline and calls Library.next, of a file in another directory
+    const app = ["module App", "let three = Nested.viaLibrary 2", "let next = Library.next 1"].join("\n")
+    try {
+        await load({ ...precompiledInfo, InlineExprChunkUrls: [] })
+        const noInline = await request("CompileCode", { Code: app }, "CodeCompiled")
+        if (!noInline.Diagnostics.some((e) => e.Severity === "error" && e.Message.includes("Cannot find the body of inline member"))) {
+            failures.push(`no InlineExprChunkUrls: a call to an inline member should give an error: ${JSON.stringify(noInline.Diagnostics)}`)
+        }
+        const notInline = await request("CompileCode", { Code: "module App\nlet next = Library.next 1" }, "CodeCompiled")
+        if (notInline.Diagnostics.length) failures.push(`no InlineExprChunkUrls: a call to a member that is not inline: ${notInline.Diagnostics[0].Message}`)
+
+        // One inline expression in each chunk. The responses come in the reverse order.
+        const exprs = JSON.parse(fs.readFileSync(path.join(precompiledModules, "inline_exprs", "inline_exprs_0.browser.json"), "utf8"))
+        const urls = exprs.map((_, i) => `https://cdn.example/inline_exprs/${i}.json`)
+        exprs.forEach((expr, i) => routes.set(urls[i], Buffer.from(JSON.stringify([expr]))))
+        urls.forEach((url, i) => delays.set(url, 100 * (urls.length - i)))
+        await load({ ...precompiledInfo, InlineExprHeaders: exprs.map(([name]) => name), InlineExprChunkUrls: urls })
+        const order = library.served.filter((url) => urls.includes(url))
+        if (exprs.length < 2 || order.join(" ") !== urls.slice().reverse().join(" ")) failures.push(`the chunks should be served in the reverse order: ${order.join(" ")}`)
+        const both = await request("CompileCode", { Code: ["module App", `let parsed = Library.parse "1"`, "let three = Nested.viaLibrary 2"].join("\n") }, "CodeCompiled")
+        if (both.Diagnostics.length || !both.Code.includes("tryParse(") || !both.Code.includes("next(2)")) {
+            failures.push(`chunks served in the reverse order: ${JSON.stringify(both).slice(0, 600)}`)
+        }
+        console.log("  inline expressions: no URLs, and chunks served in the reverse order, checked")
+    } catch (e) {
+        failures.push(`precompiled library: ${e?.message ?? e}`)
     }
 }
 

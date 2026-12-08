@@ -246,6 +246,8 @@ The worker answers `LoadFailed` in these conditions:
 - The F# compiler cannot import the assemblies. The message starts with `Cannot import the assemblies`. Examples: a file that is not complete, a `Name` that ends with `.dll`, a `-r:` option in `OtherFSharpOptions` for an assembly that is not loaded.
 - `PrecompiledInfo` is from a different Fable version. The message has the two versions.
 - It cannot fetch an item of `InlineExprChunkUrls`. The message has the URL and the HTTP status or the network error.
+- A response for an item of `InlineExprChunkUrls` is not a JSON array. Examples: an HTML page, a file that is not complete. The message has the URL and the cause.
+- `InlineExprChunkUrls` is not empty and does not have one URL for each item of `InlineExprHeaders`.
 - The language is not supported.
 
 After a `LoadFailed` answer to the first `CreateChecker`, the compiler is not loaded. Send `CreateChecker` again.
@@ -318,7 +320,7 @@ The worker does not do the request.
 | `CompilerVersion` | string | The `CompilerVersion` of `precompiled_info.json`. |
 | `Files` | object[] | One object for each file of `precompiled_info.json`: `Path`, `RootModule` and the optional `OutPath`. |
 | `InlineExprHeaders` | string[] | The `InlineExprHeaders` of `precompiled_info.json`. |
-| `InlineExprChunkUrls` | string[] | The URL of each `inline_exprs/inline_exprs_<index>.browser.json`, in the order of `InlineExprHeaders`. The worker fetches them during the load. An empty array means no inline expressions: a call to an inline member of the library then gives an error. |
+| `InlineExprChunkUrls` | string[] | The URL of each `inline_exprs/inline_exprs_<index>.browser.json`, in the order of `InlineExprHeaders`. The worker fetches them during the load. An empty array means no inline expressions: the worker ignores `InlineExprHeaders`, and a call to an inline member of the library gives an error. |
 
 In `precompiled_info.json`, `Files` is an object: each key is a path and each value has `RootModule` and `OutPath`. There, `OutPath` is `null` or `["Some", path]`. Convert it as follows:
 
