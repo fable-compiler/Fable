@@ -81,7 +81,18 @@ Half the stack gone, and then the deeply recursive `CompileToTargetAst` runs on 
 Node that only showed up under `--stack-size=400`; in a browser worker it was a
 `CompilerCrashed: Maximum call stack size exceeded` that no one could reproduce off-browser.
 
-To see the margin directly, lower Node's stack to something browser-shaped:
+It measures the same headroom for each of 200 requests that wait in the queue of the worker, and
+fails if it drifts between requests. `MailboxProcessor.Receive` continues in the caller's frame when
+a message is in the queue, so before this was fixed each request ran on the stack of the requests
+before it:
+
+```text
+200 queued requests: stack headroom 12554 frames, worst request kept 65%
+```
+
+In a Chromium worker, about 145 requests in the queue stopped the worker: it gave no more answers.
+
+To see the margin directly, give Node a smaller stack than a browser worker has:
 
 ```bash
 node --stack-size=300 src/fable-standalone/test/worker/run.mjs

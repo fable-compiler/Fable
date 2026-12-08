@@ -18,6 +18,9 @@ let self: obj = jsNative
 [<Global>]
 let importScripts (_path: string) : unit = jsNative
 
+[<Global>]
+let queueMicrotask (_callback: unit -> unit) : unit = jsNative
+
 // Load FCS+Fable bundle
 importScripts "bundle.min.js"
 
@@ -600,6 +603,9 @@ let private invalidRequest (data: obj) (error: string) : Answer.InvalidRequest =
 let rec private loop (box: MailboxProcessor<Result<WorkerRequest, Answer.InvalidRequest>>) (state: State) =
     async {
         let! msg = box.Receive()
+
+        // Receive resumes on the caller's stack when a message is queued; a microtask starts on an empty one
+        do! Async.FromContinuations(fun (resume, _, _) -> queueMicrotask resume)
 
         let! state =
             async {

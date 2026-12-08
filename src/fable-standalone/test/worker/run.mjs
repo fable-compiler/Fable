@@ -48,6 +48,7 @@ for (const [what, where] of [["worker", path.join(dist, "worker.min.js")], ["ass
 }
 
 const headroom = []
+const requestHeadroom = []
 const consoleErrors = []
 
 const startWorker = () => {
@@ -72,6 +73,7 @@ const startWorker = () => {
             return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
         },
         reportHeadroom: (frames) => headroom.push(frames),
+        reportRequestHeadroom: (frames) => requestHeadroom.push(frames),
     }
     ctx.self = ctx
     ctx.globalThis = ctx
@@ -88,14 +90,18 @@ const { ctx, answers, post } = main
 vm.runInContext(`
     __FABLE_STANDALONE__.init = ((init) => () => {
         const manager = init()
-        const compile = manager.CompileToTargetAst.bind(manager)
-        manager.CompileToTargetAst = function (...args) {
-            let frames = 0
-            const down = () => { frames++; down() }
-            try { down() } catch { }
-            reportHeadroom(frames)
-            return compile(...args)
+        const probed = (name, report) => {
+            const original = manager[name].bind(manager)
+            manager[name] = function (...args) {
+                let frames = 0
+                const down = () => { frames++; down() }
+                try { down() } catch { }
+                report(frames)
+                return original(...args)
+            }
         }
+        probed("CompileToTargetAst", reportHeadroom)
+        probed("Tokenize", reportRequestHeadroom)
         return manager
     })(__FABLE_STANDALONE__.init)
 `, ctx)
@@ -863,6 +869,27 @@ if (precompiledInfo) {
         main.postRaw("not JSON")
     }, requests.length + 1)
     expectAnswers("  a burst of requests", received, [...requests.map(([, expected]) => expected), "InvalidRequest#null"])
+}
+
+// Requests that wait for the answer of a request before them must each start on an empty stack.
+{
+    const queued = 200
+    const id = lastId + 1
+    lastId += queued + 1
+    const expected = [`CodeCompiled#${id}`, ...Array.from({ length: queued }, (_, i) => `Tokenized#${id + 1 + i}`)]
+    requestHeadroom.length = 0
+    const received = await burst(() => {
+        post(["CompileCode", { Id: id, Code: "module Test\nlet a = 1" }])
+        for (let i = 1; i <= queued; i++) post(["Tokenize", { Id: id + i, Source: "a" }])
+    }, expected.length)
+    if (received !== expected.join(", ")) failures.push(`${queued} queued requests: expected ${expected.length} answers in the order of the requests, got ${received}`)
+    const most = Math.max(...requestHeadroom)
+    const kept = Math.round((Math.min(...requestHeadroom) / most) * 100)
+    if (requestHeadroom.length !== queued || kept < 95) {
+        failures.push(`${requestHeadroom.length} of ${queued} queued requests ran, and the worst one was handed ${kept}% of the stack ` +
+            `of the best one (${most} frames) - a request is running on the stack of the requests before it`)
+    }
+    console.log(`  ${queued} queued requests: stack headroom ${most} frames, worst request kept ${kept}%`)
 }
 
 {
