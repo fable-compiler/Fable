@@ -242,6 +242,7 @@ type IPrecompiledInfo =
     abstract ReadInlineExprsChunk: index: int -> string
 
 type IParseAndCheckResults =
+    /// The options of the checker, with the defines that `CreateChecker` adds
     abstract OtherFSharpOptions: string[]
     abstract Errors: Error[]
 
@@ -261,7 +262,13 @@ type IWriter =
 type IFableManager =
     abstract Version: string
 
-    abstract CreateChecker: references: string[] * readAllBytes: (string -> byte[]) * otherOptions: string[] -> IChecker
+    /// `otherOptions` are the F# compiler options. Fable reads `--define` and the `DEBUG` define
+    /// from them. Fable does not use the optimized F# AST, also with `--optimize+`.
+    /// `FABLE_STANDALONE`, `FABLE_COMPILER` and `FABLE_COMPILER_6` are always defined.
+    /// `language` is the language given later to `CompileToTargetAst`: it adds the
+    /// define of that language (`FABLE_COMPILER_JAVASCRIPT`, `FABLE_COMPILER_PYTHON`, ...).
+    abstract CreateChecker:
+        references: string[] * readAllBytes: (string -> byte[]) * otherOptions: string[] * ?language: string -> IChecker
 
     abstract ClearCache: checker: IChecker -> unit
 
@@ -270,7 +277,6 @@ type IFableManager =
         projectFileName: string *
         fileNames: string[] *
         sources: string[] *
-        ?otherFSharpOptions: string[] *
         ?precompiledInfo: IPrecompiledInfo ->
             IParseAndCheckResults
 
@@ -280,7 +286,6 @@ type IFableManager =
         projectFileName: string *
         fileNames: string[] *
         sources: string[] *
-        ?otherFSharpOptions: string[] *
         ?precompiledInfo: IPrecompiledInfo ->
             IParseAndCheckResults
 

@@ -339,18 +339,9 @@ type Runner =
                 args.Values "--define"
                 |> List.append
                     [
-                        "FABLE_COMPILER"
-                        "FABLE_COMPILER_6"
+                        yield! CompilerOptionsHelper.StandardDefines(language)
                         if jsTemporal then
                             "FABLE_COMPILER_JAVASCRIPT_TEMPORAL"
-                        match language with
-                        | Php -> "FABLE_COMPILER_PHP"
-                        | Rust -> "FABLE_COMPILER_RUST"
-                        | Dart -> "FABLE_COMPILER_DART"
-                        | Python -> "FABLE_COMPILER_PYTHON"
-                        | TypeScript -> "FABLE_COMPILER_TYPESCRIPT"
-                        | JavaScript -> "FABLE_COMPILER_JAVASCRIPT"
-                        | Beam -> "FABLE_COMPILER_BEAM"
                     ]
                 |> List.distinct
 

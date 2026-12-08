@@ -215,7 +215,7 @@ let parseFiles projectFileName options =
     let otherOptions = otherOptions |> Array.append [| optimizeFlag |]
 
     let createChecker () =
-        fable.CreateChecker(references, readAllBytes, otherOptions)
+        fable.CreateChecker(references, readAllBytes, otherOptions, options.language)
 
     let checker, ms0 = measureTime createChecker ()
     printfn $"fable-compiler-js v%s{getVersion ()}"
