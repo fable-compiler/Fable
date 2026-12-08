@@ -70,6 +70,8 @@ It sends the loads that the F# compiler cannot import, and a `ChangeOptions` wit
 after `Loaded`. It checks that the worker keeps the previous state.
 It measures the heap after `CreateChecker` requests that follow `Loaded`, and fails if the heap
 increases by more than 60 MB: the worker must not keep the state that a request replaced.
+It does the same measurement for `ChangeOptions` requests that each have parse, compile and tooltip
+requests after them.
 It loads assemblies from `ExtraRefs` with and without a `Url`, and compares the URLs that the worker
 fetches. It gives a `Url` to a core assembly, and checks that the worker fetches it one time, from
 that URL. It checks that a `Url` that fails is in the `LoadFailed` message.
@@ -88,6 +90,12 @@ field. It sends a burst of correct, failing and incorrect requests, and compares
 It sends the requests that have an optional `File` with the field, without the field and with `null`,
 and checks that the answer is for the correct file. It sends them for a file that is not parsed, and
 checks that each one gets `FileNotParsed` with the name of the file.
+It sends the same requests after `CompileCode`, without a parse request, and checks that they answer
+for the compiled source, also if the compilation has an error.
+It checks that a file of `CompileFiles` gets `FileNotParsed`, and that `CompileFiles` keeps the
+results of `ParseFile`. It compiles a project, checks it with an added file, sends a tooltip request
+for a file of the first compile, and checks that the next `ParseFile` and `CompileFiles` give no
+error.
 It starts a second worker, sends requests before `CreateChecker` has an answer, and checks that each
 one gets its answer after `Loaded`. It then sends `CompileFiles` and `Tokenize` without their optional
 fields.

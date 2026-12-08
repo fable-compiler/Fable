@@ -163,7 +163,7 @@ The worker also writes an error to the console for a request that it cannot deco
 | `Code` | string | The F# source of one file. The name of the file is `test.fs`. |
 | `Files` | file[] | The files of the project, in the order of compilation. |
 | `File` of `ParseFile` | string | The `Name` of the file to check. |
-| `File` of the other requests | string | The `File` of a `ParseFile` request. Default: the file of `ParseCode`. |
+| `File` of the other requests | string | The `File` of a `ParseFile` request. Default: `test.fs`, the file of `ParseCode` and `CompileCode`. |
 | `FilesToEmit` | string[] | The `Name` of each file to compile. The worker checks all the files. Default: all the files. An empty array also means all the files. |
 | `Source` | string | The F# source to tokenize. |
 | `Defines` | string[] | The symbols that are defined for `#if`. Default: none. |
@@ -214,7 +214,9 @@ The types of `Fable.Standalone` that the answers use are in `src/Messages.fs`. A
 
 A compilation is successful if no item of `Diagnostics` has the `Severity` `"error"`. If the error is from Fable, the `Code` of the item is `"FABLE"`, or `"EXCEPTION"` for an exception in the compiler, and the `Code` of the answer can have output.
 
-The worker answers `FileNotParsed` if no `ParseCode` or `ParseFile` request parsed the file. The `Items` of the last `FoundCompletions` answer do not change.
+The worker answers `FileNotParsed` if no `ParseCode`, `ParseFile` or `CompileCode` request checked the file. The `Items` of the last `FoundCompletions` answer do not change.
+
+`CompileCode` replaces the results of `test.fs`, as `ParseCode` does, also if the compilation has errors. `CompileFiles` does not change the results. To send requests that have `File` for a file of a project, send `ParseFile` first.
 
 `FoundCompletionDescription` has an empty `Tooltips` if no item has the `Name`. If two items have the same `NameInList`, the worker uses the first.
 

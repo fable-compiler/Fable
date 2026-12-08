@@ -313,7 +313,7 @@ let private compileCode (fable: FableState) fileName fsharpNames fsharpCodes =
                 Fable_transform = fableTransformTime
             }
 
-        return (compiledCode, errors, stats)
+        return (parseResults, compiledCode, errors, stats)
     }
 
 let private compileFiles (fable: FableState) fsharpNames fsharpCodes (filesToEmit: string[]) =
@@ -455,11 +455,11 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                     }
 
         | Some fable, CompileCode request ->
-            let! (compiledCode, errors, stats) =
+            let! (res, compiledCode, errors, stats) =
                 compileCode fable FILE_NAME [| FILE_NAME |] [| request.Code |]
 
             return
-                state,
+                { state with CurrentResults = state.CurrentResults.Add(FILE_NAME, res) },
                 CodeCompiled
                     {
                         Id = request.Id

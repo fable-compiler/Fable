@@ -1281,6 +1281,78 @@ if (precompiledInfo) {
     }
 }
 
+// CompileCode gives its check to the editor requests, as ParseCode does. CompileFiles does not change the results.
+{
+    const editor = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, editor)
+    const singleLine = "let single (n: int) = n + 1"
+    const useLine = "let two = single 1"
+    const source = ["module Single", singleLine, useLine].join("\n")
+    const files = [{ Name: "A.fs", Content: `module A\n${singleLine}` }, { Name: "B.fs", Content: `module B\nopen A\n${useLine}` }]
+    const at = { Line: 3, Column: 13, LineText: useLine }
+    const tooltipOf = async (fields) => signatureOf((await request("GetTooltip", fields, "FoundTooltip")).Tooltips)
+    const expectTooltip = async (label, fields, expected) => {
+        const tooltip = await tooltipOf(fields)
+        if (!tooltip.startsWith(expected)) failures.push(`${label}: expected the tooltip ${expected}, got ${tooltip}`)
+    }
+    const expectEditorAnswers = async (label, file, fileName) => {
+        await expectTooltip(`GetTooltip ${label}`, { ...at, ...file }, "val single:")
+        const { Location } = await request("GetDeclarationLocation", { ...at, ...file }, "FoundDeclarationLocation")
+        if (Location[0] !== "Found" || Location[1].FileName !== fileName) failures.push(`GetDeclarationLocation ${label}: ${JSON.stringify(Location)}`)
+        const { Uses } = await request("GetSymbolUses", { ...at, ...file }, "FoundSymbolUses")
+        if (!Uses.some((u) => u.Range.StartLine === 3 && u.Range.StartColumn === 10)) failures.push(`GetSymbolUses ${label}: ${JSON.stringify(Uses)}`)
+        const { Items: completions } = await request("GetCompletions", { ...at, Column: 16, ...file }, "FoundCompletions")
+        if (!completions.some((c) => c.NameInList === "single")) failures.push(`GetCompletions ${label}: no single in ${completions.length} items`)
+        const { Items } = await request("GetSemanticClassification", { ...file }, "FoundSemanticClassification")
+        if (!Items.some((c) => c.Type === "function" && c.Range.StartLine === 3)) failures.push(`GetSemanticClassification ${label}: ${JSON.stringify(Items)}`)
+    }
+    try {
+        await request("CreateChecker", { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }, "Loaded")
+
+        const expectNotParsed = async (label, fields, file) => {
+            try {
+                const notParsed = await request("GetTooltip", fields, "FileNotParsed")
+                if (notParsed.File !== file) failures.push(`GetTooltip ${label}: ${JSON.stringify(notParsed)}`)
+            } catch (e) {
+                failures.push(`GetTooltip ${label}: ${e?.message ?? e}`)
+            }
+        }
+        await request("CompileFiles", { Files: files }, "FilesCompiled")
+        await expectNotParsed("for a file of CompileFiles", { ...at, File: "B.fs" }, "B.fs")
+        await expectNotParsed("without File after CompileFiles", at, "test.fs")
+
+        // CompileFiles keeps the results of ParseFile, and no editor request checks an old list of files
+        const helper = { Name: "Helper.fs", Content: "module Helper\nlet helper = 1" }
+        const added = { Name: "Added.fs", Content: "module Added\nlet added = 1" }
+        const program = (value) => ({ Name: "Program.fs", Content: `module Program\nlet total = Added.added + Helper.helper + ${value}` })
+        const inProgram = { File: "Program.fs", Line: 2, Column: 4, LineText: "let total = Added.added + Helper.helper + 1" }
+        const expectNoError = (label, { Diagnostics }) => {
+            if (Diagnostics.length) failures.push(`${label}: ${JSON.stringify(Diagnostics.map((e) => e.Message))}`)
+        }
+        await request("CompileFiles", { Files: [helper] }, "FilesCompiled")
+        expectNoError("ParseFile with an added file", await request("ParseFile", { File: "Program.fs", Files: [added, helper, program(1)] }, "ParsedCode"))
+        await expectTooltip("GetTooltip after ParseFile with an added file", inProgram, "val total: int")
+        await expectNotParsed("for a file of an older CompileFiles", { File: "Helper.fs", Line: 2, Column: 4, LineText: "let helper = 1" }, "Helper.fs")
+        expectNoError("ParseFile after a tooltip request", await request("ParseFile", { File: "Program.fs", Files: [added, helper, program(2)] }, "ParsedCode"))
+        expectNoError("CompileFiles after a tooltip request", await request("CompileFiles", { Files: [added, helper, program(3)], FilesToEmit: ["Program.fs"] }, "FilesCompiled"))
+        const changed = { Name: "Program.fs", Content: 'module Program\nlet total = "text"' }
+        expectNoError("CompileFiles with a changed file", await request("CompileFiles", { Files: [changed] }, "FilesCompiled"))
+        await expectTooltip("GetTooltip after CompileFiles with a changed file", inProgram, "val total: int")
+
+        await request("CompileCode", { Code: source }, "CodeCompiled")
+        await expectEditorAnswers("after CompileCode", {}, "test.fs")
+
+        // A compile with an F# error
+        const otherLine = useLine.replace("single", "other")
+        const withError = await request("CompileCode", { Code: [source.replaceAll("single", "other"), "let bad = undefinedThing"].join("\n") }, "CodeCompiled")
+        if (withError.Code !== "" || !withError.Diagnostics.some((e) => e.Severity === "error")) failures.push("CompileCode with an F# error gave code")
+        await expectTooltip("GetTooltip after CompileCode with an F# error", { ...at, LineText: otherLine }, "val other:")
+        console.log("  editor requests after CompileCode and CompileFiles checked")
+    } catch (e) {
+        failures.push(`editor requests after a compile: ${e?.message ?? e}`)
+    }
+}
+
 // A request must not keep the state that was before it: a state with a checker is about 40 MB.
 {
     v8.setFlagsFromString("--expose-gc")
@@ -1298,6 +1370,16 @@ if (precompiledInfo) {
         await request("CreateChecker", { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }, "Loaded")
         await request("CompileCode", { Code: fixture[0].Content }, "CodeCompiled")
     }
+    // ChangeOptions makes a new checker, and the requests after it replace all the results of the old one
+    const edit = async (i) => {
+        await request("ChangeOptions", { Language: i % 2 ? "python" : "javascript", OtherFSharpOptions: [] }, "OptionsChanged")
+        const file = { Name: "Program.fs", Content: `${fixture[0].Content}\nlet edit${i} = ${i}` }
+        await request("ParseCode", { Code: file.Content }, "ParsedCode")
+        await request("CompileCode", { Code: file.Content }, "CodeCompiled")
+        await request("ParseFile", { File: file.Name, Files: [file] }, "ParsedCode")
+        await request("CompileFiles", { Files: [file] }, "FilesCompiled")
+        await request("GetTooltip", { File: file.Name, Line: 3, Column: 5, LineText: "let value0 (input: int) =" }, "FoundTooltip")
+    }
     const expectStable = async (label, count, run) => {
         await run(0)
         const before = await heap()
@@ -1309,6 +1391,7 @@ if (precompiledInfo) {
     try {
         await load()
         await expectStable("CreateChecker requests after Loaded", 4, load)
+        await expectStable("ChangeOptions requests, each with parse, compile and tooltip requests", 4, edit)
     } catch (e) {
         failures.push(`memory: ${e?.message ?? e}`)
     }
