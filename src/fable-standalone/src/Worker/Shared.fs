@@ -255,6 +255,17 @@ module Answer =
             Uses: Fable.Standalone.SymbolUse[]
         }
 
+module StrictDecode =
+
+    // Decode.int also takes a string that has an integer
+    let int: Decoder<int> =
+        fun path value ->
+            match value with
+            | :? string -> Error(path, BadPrimitive("an int", value))
+            | _ -> Decode.int path value
+
+    let extra = Extra.empty |> Extra.withCustom Encode.int int
+
 type WorkerRequest =
     | CreateChecker of Request.CreateChecker
     /// Sets the language and the options of the next messages
@@ -272,7 +283,7 @@ type WorkerRequest =
     | GetDeclarationLocation of Request.GetDeclarationLocation
     | GetSymbolUses of Request.GetSymbolUses
 
-    static member Decoder = Decode.Auto.generateDecoder<WorkerRequest>()
+    static member Decoder = Decode.Auto.generateDecoder<WorkerRequest>(extra = StrictDecode.extra)
 
     member this.Id =
         match this with

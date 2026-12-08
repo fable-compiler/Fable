@@ -582,7 +582,7 @@ let private invalidRequest (data: obj) (error: string) : Answer.InvalidRequest =
         match data with
         | :? string as json ->
             try
-                Decode.fromString (Decode.index 1 (Decode.field "Id" Decode.int)) json
+                Decode.fromString (Decode.index 1 (Decode.field "Id" StrictDecode.int)) json
                 |> Result.toOption
             with _ ->
                 None

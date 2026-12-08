@@ -790,6 +790,7 @@ if (precompiledInfo) {
     const cases = [
         ["a Line that is not an integer", ["GetTooltip", { Id: 1, Line: 3.5, Column: 13, LineText: "" }], 1, "Line"],
         ["a Column that is not a number", ["GetTooltip", { Id: 2, Line: 3, Column: "x", LineText: "" }], 2, "Column"],
+        ["a Line that is a string", ["GetTooltip", { Id: 14, Line: "3", Column: 13, LineText: "" }], 14, "Line"],
         ["ChangeOptions without options", ["ChangeOptions", { Id: 3, Language: "python" }], 3, "OtherFSharpOptions"],
         ["a field that is absent", ["GetTooltip", { Id: 4, Line: 3, Column: 13 }], 4, "LineText"],
         ["positional fields", ["CompileCode", "module Test"], null, "an object"],
@@ -797,6 +798,7 @@ if (precompiledInfo) {
         ["no Id", ["CompileCode", { Code: "module Test" }], null, "Id"],
         ["an Id that is null", ["CompileCode", { Id: null, Code: "module Test" }], null, "Id"],
         ["an Id that is a GUID", ["Tokenize", { Id: "00000000-0000-0000-0000-000000000001", Source: "" }], null, "Id"],
+        ["an Id that is a string", ["Tokenize", { Id: "5", Source: "" }], null, "Id"],
         ["an Id that is not an integer", ["Tokenize", { Id: 1.5, Source: "" }], null, "Id"],
         ["an Id that is not an int32", ["Tokenize", { Id: 2 ** 31, Source: "" }], null, "Id"],
         ["a name without fields", ["CompileCode"], null, "length 2"],
