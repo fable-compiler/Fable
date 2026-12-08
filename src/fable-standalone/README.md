@@ -9,8 +9,9 @@ The Fable compiler, compiled to JavaScript. It compiles F# code in environments 
 | `dist/bundle.min.js` | The compiler. It sets the global `__FABLE_STANDALONE__`. |
 | `dist/worker.min.js` | A web worker for the compiler. It loads `bundle.min.js` from its own directory. |
 | `dist/fable-library-js/` | The JavaScript runtime library that the compiled code imports. |
-| `src/Interfaces.fs` | The F# types of the compiler API. |
-| `src/Worker/Shared.fs` | The F# types of the worker messages. |
+| `src/Messages.fs` | The F# types of the worker messages and of their content. It depends on `Fable.Core` only. |
+| `src/Interfaces.fs` | The F# types of the compiler API. It uses the types of `src/Messages.fs`. |
+| `src/Worker/Shared.fs` | The `Thoth.Json` decoders of the worker messages, and `ObservableWorker`. |
 
 The package does not contain the .NET assemblies that the compiler reads. They are in `@fable-org/fable-metadata`.
 
@@ -118,7 +119,7 @@ worker.addEventListener("message", (event) => {
 - `Language` is one of the names in [Languages](#languages).
 - A file is an object with `Name` and `Content`.
 
-The F# types are `WorkerRequest` and `WorkerAnswer` in `src/Worker/Shared.fs`. An F# client encodes and decodes them with `Thoth.Json` (`Encode.Auto.toString`, `WorkerRequest.Decoder`, `WorkerAnswer.Decoder`).
+The F# types are `WorkerRequest` and `WorkerAnswer` in `src/Messages.fs`. Refer to [F# client](#f-client).
 
 ### Requests
 
@@ -191,7 +192,7 @@ All the answers have the field `Id`.
 | `FoundDeclarationLocation` | `Location` |
 | `FoundSymbolUses` | `Uses` |
 
-The types of `Fable.Standalone` are in `src/Interfaces.fs`. A type that has `[<StringEnum>]` is a string in the JSON: the name of the case with a lowercase first letter, for example `"error"` or `"inactiveCode"`. A field with the value `None` is absent.
+The types of `Fable.Standalone` that the answers use are in `src/Messages.fs`. A type that has `[<StringEnum>]` is a string in the JSON: the name of the case with a lowercase first letter, for example `"error"` or `"inactiveCode"`. A field with the value `None` is absent.
 
 | Field | Type | Content |
 | --- | --- | --- |
@@ -326,6 +327,30 @@ const InlineExprChunkUrls = info.InlineExprHeaders.map((_, index) => `https://ex
 ```
 
 `OutPath` is the path that the output uses to import the file. `test/worker/run.mjs` has an example.
+
+### F# client
+
+Add `src/Messages.fs` to the project of the client. It has the types of the requests, of the answers and of their content.
+
+With `Thoth.Json`, add `src/Worker/Shared.fs` after it. Encode a request with `Encode.Auto.toString`. Decode an answer with `WorkerAnswer.Decoder`, or use `ObservableWorker`.
+
+With `Thoth.Json.Core`, `Thoth.Json.Core.Auto` and `Thoth.Json.JavaScript`, do not add `src/Worker/Shared.fs`:
+
+```fsharp
+open Thoth.Json.Core
+open Thoth.Json.Core.Auto
+open Thoth.Json.JavaScript
+open Fable.WebWorker
+
+let requestEncoder = Encode.Auto.generateEncoderCached<WorkerRequest>()
+let answerDecoder = Decode.Auto.generateDecoderCached<WorkerAnswer>()
+
+let encode (request: WorkerRequest) : string =
+    Encode.toString 0 (requestEncoder request)
+
+let decode (data: string) : Result<WorkerAnswer, string> =
+    Decode.fromString answerDecoder data
+```
 
 ## Precompiled libraries
 

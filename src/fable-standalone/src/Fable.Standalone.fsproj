@@ -85,6 +85,7 @@
     <Compile Include="../../Fable.Compiler/BrowserInlineExprs.fs" />
 
     <!-- Fable.Standalone -->
+    <Compile Include="Messages.fs"/>
     <Compile Include="Interfaces.fs"/>
     <Compile Include="Lexer.fs"/>
     <Compile Include="Main.fs"/>

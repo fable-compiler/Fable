@@ -1,7 +1,7 @@
 # Worker harness
 
 Drives `dist/worker.min.js` from Node, over the same Thoth-encoded protocol it speaks in a browser
-(`src/Worker/Shared.fs`). The worker only needs four browser globals - `self`, `importScripts`,
+(`src/Messages.fs`). The worker only needs four browser globals - `self`, `importScripts`,
 `postMessage` and `fetch` - so a `vm` context is enough to run the real published artifact outside a
 browser, which is otherwise the only place it can be exercised.
 
