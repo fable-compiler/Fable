@@ -58,6 +58,7 @@ type FableState =
         FableOptions: string[]
         Language: string
         PrecompiledInfo: PrecompiledState option
+        FableLibraryUrl: string option
     }
 
 type State =
@@ -84,6 +85,11 @@ let private fableLibraryDir (language: string) =
     | "beam"
     | "erlang" -> "fable-library-beam"
     | _ -> failwith $"Unsupported language: %s{language}"
+
+let private fableLibrary (fable: FableState) =
+    match fableLibraryDir fable.Language, fable.FableLibraryUrl with
+    | ("fable-library-js" | "fable-library-ts"), Some url -> url
+    | dir, _ -> dir
 
 type SourceWriter(sourceMaps: bool, language: string) =
     let sb = System.Text.StringBuilder()
@@ -176,6 +182,7 @@ let private createFableState (request: Request.CreateChecker) =
                 FableOptions = fableOptions
                 Language = request.Language
                 PrecompiledInfo = precompiledInfo
+                FableLibraryUrl = request.FableLibraryUrl
             }
     }
 
@@ -230,7 +237,7 @@ let private emitFile (fable: FableState) (parseResults: IParseAndCheckResults) f
             measureTime
                 (fun () ->
                     fable.Manager.CompileToTargetAst(
-                        fableLibraryDir fable.Language,
+                        fableLibrary fable,
                         parseResults,
                         fileName,
                         typedArrays,

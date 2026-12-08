@@ -126,7 +126,7 @@ All the requests have the required field `Id`.
 
 | Request | Other required fields | Optional fields | Answer |
 | --- | --- | --- | --- |
-| `CreateChecker` | `RefsDirUrl`, `Language`, `OtherFSharpOptions` | `ExtraRefs`, `RefsExtraSuffix`, `PrecompiledInfo` | `Loaded` or `LoadFailed` |
+| `CreateChecker` | `RefsDirUrl`, `Language`, `OtherFSharpOptions` | `ExtraRefs`, `RefsExtraSuffix`, `PrecompiledInfo`, `FableLibraryUrl` | `Loaded` or `LoadFailed` |
 | `ChangeOptions` | `Language`, `OtherFSharpOptions` | | `OptionsChanged` |
 | `ParseCode` | `Code` | | `ParsedCode` |
 | `ParseFile` | `File`, `Files` | | `ParsedCode` |
@@ -157,6 +157,7 @@ The worker also writes an error to the console for a request that it cannot deco
 | `RefsExtraSuffix` | string | A suffix for the assembly URLs that the worker makes from `RefsDirUrl`. The worker fetches `<RefsDirUrl>/<name>.dll<RefsExtraSuffix>`. Default: no suffix. |
 | `OtherFSharpOptions` | string[] | Options for the F# compiler, and the Fable options `--typedArrays` and `--sourceMaps`. An empty array means no options. |
 | `PrecompiledInfo` | object | The data of a precompiled library. Default: no precompiled library. |
+| `FableLibraryUrl` | string | The base of the imports of the runtime library, for JavaScript and TypeScript. Refer to [`FableLibraryUrl`](#fablelibraryurl). Default: `fable-library-js` or `fable-library-ts`. |
 | `Code` | string | The F# source of one file. The name of the file is `test.fs`. |
 | `Files` | file[] | The files of the project, in the order of compilation. |
 | `File` of `ParseFile` | string | The `Name` of the file to check. |
@@ -263,6 +264,22 @@ const ExtraRefs = [
 ```
 
 To set the URL of an assembly of `Fable.Metadata.coreAssemblies`, add an item with its name and a `Url`. The worker loads each assembly one time.
+
+### `FableLibraryUrl`
+
+The output imports the runtime library from `<FableLibraryUrl>/<module>.js` in JavaScript, and from `<FableLibraryUrl>/<module>.ts` in TypeScript. A final `/` in `FableLibraryUrl` is optional.
+
+```js
+worker.postMessage(JSON.stringify(["CreateChecker", { Id: 1, RefsDirUrl: "https://example.com/metadata", Language: "javascript", OtherFSharpOptions: [], FableLibraryUrl: "https://example.com/fable-standalone/dist/fable-library-js" }]))
+```
+
+```js
+import { length } from "https://example.com/fable-standalone/dist/fable-library-js/List.js";
+```
+
+Without `FableLibraryUrl`, the import is `"fable-library-js/List.js"`, or `"fable-library-ts/List.ts"` in TypeScript.
+
+`ChangeOptions` does not change `FableLibraryUrl`. The other languages do not use it.
 
 ### `ChangeOptions`
 

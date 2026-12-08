@@ -1114,6 +1114,59 @@ if (precompiledInfo) {
     }
 }
 
+// FableLibraryUrl is the base of the fable-library imports, for JavaScript and TypeScript only.
+{
+    const library = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, library)
+    const base = { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }
+    const source = ["module Test", "let length = List.length [ 1 ]", `let text = sprintf "%i" length`].join("\n")
+    const codeOf = async (code = source) => {
+        const { Code, Diagnostics } = await request("CompileCode", { Code: code }, "CodeCompiled")
+        if (Diagnostics.length) failures.push(`FableLibraryUrl: ${Diagnostics[0].Message}`)
+        return Code
+    }
+    const importsOf = async (code) => [...(await codeOf(code)).matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort().join(" ")
+    const expectImports = (label, actual, expected) => {
+        if (actual !== expected) failures.push(`FableLibraryUrl (${label}): expected the imports ${expected}, got ${actual}`)
+        console.log(`  FableLibraryUrl (${label}): ${actual}`)
+    }
+    const changeLanguage = (language) => request("ChangeOptions", { Language: language, OtherFSharpOptions: [] }, "OptionsChanged")
+    try {
+        for (const [label, fields] of [["absent", {}], ["null", { FableLibraryUrl: null }]]) {
+            await request("CreateChecker", { ...base, ...fields }, "Loaded")
+            expectImports(label, await importsOf(), "fable-library-js/List.js fable-library-js/String.js")
+        }
+        await changeLanguage("typescript")
+        const typescript = (await importsOf()).replaceAll("fable-library-ts/", "https://example.com/lib/")
+        await changeLanguage("python")
+        const python = await codeOf()
+        await changeLanguage("beam")
+        const beam = await codeOf()
+
+        for (const [label, url] of [["no final slash", "https://example.com/lib"], ["final slash", "https://example.com/lib/"]]) {
+            await request("CreateChecker", { ...base, FableLibraryUrl: url }, "Loaded")
+            expectImports(`${label}, javascript`, await importsOf(), "https://example.com/lib/List.js https://example.com/lib/String.js")
+            await changeLanguage("typescript")
+            expectImports(`${label}, typescript`, await importsOf(), typescript)
+            await changeLanguage("python")
+            if (await codeOf() !== python) failures.push(`FableLibraryUrl (${label}) changed the Python code`)
+            await changeLanguage("beam")
+            if (await codeOf() !== beam) failures.push(`FableLibraryUrl (${label}) changed the Erlang code`)
+            await changeLanguage("js")
+            expectImports(`${label}, javascript after other languages`, await importsOf(), "https://example.com/lib/List.js https://example.com/lib/String.js")
+        }
+        if (!python.includes("fable_library") && !python.includes("fable-library-py")) failures.push(`the Python code has no import of fable-library: ${python}`)
+
+        if (precompiledInfo) {
+            await request("CreateChecker", { ...base, FableLibraryUrl: "/lib/", ExtraRefs: extraRefs("Fable.Precompiled"), PrecompiledInfo: precompiledInfo }, "Loaded")
+            const app = ["module App", `let parsed = Library.parse "1"`, "let length = List.length [ 1 ]", "let next = Library.next 1"].join("\n")
+            expectImports("inline member of a precompiled library", await importsOf(app), [path.resolve(precompiledDir, "Library.js"), "/lib/Int32.js", "/lib/List.js", "/lib/Types.js"].sort().join(" "))
+        }
+    } catch (e) {
+        failures.push(`FableLibraryUrl: ${e?.message ?? e}`)
+    }
+}
+
 const kinds = [
     "Loaded", "LoadFailed", "OptionsChanged", "InvalidRequest", "ParsedCode", "CodeCompiled", "FilesCompiled", "CompilerCrashed",
     "Tokenized", "FileNotParsed", "FoundSemanticClassification", "FoundTooltip", "FoundCompletions", "FoundCompletionDescription", "FoundDeclarationLocation", "FoundSymbolUses",

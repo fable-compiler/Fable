@@ -61,6 +61,9 @@ and `CompileCode` before the answer of `CreateChecker`, and checks that they use
 It loads assemblies from `ExtraRefs` with and without a `Url`, and compares the URLs that the worker
 fetches. It gives a `Url` to a core assembly, and checks that the worker fetches it one time, from
 that URL. It checks that a `Url` that fails is in the `LoadFailed` message.
+It compiles with `FableLibraryUrl` absent, `null`, with a final slash and without one, and compares
+the imports in JavaScript and TypeScript. It checks that the Python and Erlang outputs do not change,
+and that an inline member of the precompiled library imports from the URL.
 
 It gives an `Id` to each request, and checks that the next answer is the expected one and has that
 `Id`. A missing answer stops the run after the time of `--answer-limit`.

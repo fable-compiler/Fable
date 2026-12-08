@@ -62,6 +62,8 @@ module Request =
             RefsExtraSuffix: string option
             /// From `fable precompile`; name its assembly in ExtraRefs as well
             PrecompiledInfo: PrecompiledInfo option
+            /// Base of the fable-library imports, for JavaScript and TypeScript only
+            FableLibraryUrl: string option
         }
 
     type ChangeOptions =
