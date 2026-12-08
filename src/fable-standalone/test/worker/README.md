@@ -96,6 +96,8 @@ It checks that a file of `CompileFiles` gets `FileNotParsed`, and that `CompileF
 results of `ParseFile`. It compiles a project, checks it with an added file, sends a tooltip request
 for a file of the first compile, and checks that the next `ParseFile` and `CompileFiles` give no
 error.
+It sends them after a `ChangeOptions` request, and checks that they answer from the results of the
+previous options.
 It starts a second worker, sends requests before `CreateChecker` has an answer, and checks that each
 one gets its answer after `Loaded`. It then sends `CompileFiles` and `Tokenize` without their optional
 fields.

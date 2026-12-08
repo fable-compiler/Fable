@@ -218,6 +218,8 @@ The worker answers `FileNotParsed` if no `ParseCode`, `ParseFile` or `CompileCod
 
 `CompileCode` replaces the results of `test.fs`, as `ParseCode` does, also if the compilation has errors. `CompileFiles` does not change the results. To send requests that have `File` for a file of a project, send `ParseFile` first.
 
+`ChangeOptions` keeps the results. They are from the options of the request that checked the file.
+
 `FoundCompletionDescription` has an empty `Tooltips` if no item has the `Name`. If two items have the same `NameInList`, the worker uses the first.
 
 ### `CreateChecker`

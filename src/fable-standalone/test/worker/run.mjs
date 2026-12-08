@@ -1347,7 +1347,14 @@ if (precompiledInfo) {
         const withError = await request("CompileCode", { Code: [source.replaceAll("single", "other"), "let bad = undefinedThing"].join("\n") }, "CodeCompiled")
         if (withError.Code !== "" || !withError.Diagnostics.some((e) => e.Severity === "error")) failures.push("CompileCode with an F# error gave code")
         await expectTooltip("GetTooltip after CompileCode with an F# error", { ...at, LineText: otherLine }, "val other:")
-        console.log("  editor requests after CompileCode and CompileFiles checked")
+
+        // The checks of the checker that ChangeOptions replaced stay usable
+        await request("CompileCode", { Code: source }, "CodeCompiled")
+        await request("ParseFile", { File: "B.fs", Files: files }, "ParsedCode")
+        await request("ChangeOptions", { Language: "python", OtherFSharpOptions: ["--define:OTHER"] }, "OptionsChanged")
+        await expectEditorAnswers("after ChangeOptions", {}, "test.fs")
+        await expectEditorAnswers("with File after ChangeOptions", { File: "B.fs" }, "A.fs")
+        console.log("  editor requests after CompileCode, CompileFiles and ChangeOptions checked")
     } catch (e) {
         failures.push(`editor requests after a compile: ${e?.message ?? e}`)
     }
