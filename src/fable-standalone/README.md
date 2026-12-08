@@ -230,7 +230,7 @@ The worker answers `FileNotParsed` if no `ParseCode`, `ParseFile` or `CompileCod
 
 | Answer | State of the worker |
 | --- | --- |
-| `Loaded` | The worker uses the assemblies, the precompiled library, the language and the options of the new request. It discards the results of `ParseCode` and `ParseFile`, and the completions. |
+| `Loaded` | The worker uses the assemblies, the precompiled library, the language and the options of the new request. It discards the results of `ParseCode`, `ParseFile` and `CompileCode`, and the completions. |
 | `LoadFailed` | The worker keeps the assemblies, the precompiled library, the language, the options, the parse results and the completions that it had before the request. |
 
 A request that comes during the load uses the new state after `Loaded`, and the previous state after `LoadFailed`.

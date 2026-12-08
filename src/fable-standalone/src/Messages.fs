@@ -323,14 +323,14 @@ module Request =
     type GetSemanticClassification =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode
+            /// A file of ParseFile; None means the file of ParseCode and CompileCode
             File: string option
         }
 
     type GetTooltip =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode
+            /// A file of ParseFile; None means the file of ParseCode and CompileCode
             File: string option
             Line: int
             Column: int
@@ -340,7 +340,7 @@ module Request =
     type GetCompletions =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode
+            /// A file of ParseFile; None means the file of ParseCode and CompileCode
             File: string option
             Line: int
             Column: int
@@ -357,7 +357,7 @@ module Request =
     type GetDeclarationLocation =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode
+            /// A file of ParseFile; None means the file of ParseCode and CompileCode
             File: string option
             Line: int
             Column: int
@@ -367,7 +367,7 @@ module Request =
     type GetSymbolUses =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode
+            /// A file of ParseFile; None means the file of ParseCode and CompileCode
             File: string option
             Line: int
             Column: int
@@ -521,7 +521,7 @@ type WorkerAnswer =
     | FilesCompiled of Answer.FilesCompiled
     | CompilerCrashed of Answer.CompilerCrashed
     | Tokenized of Answer.Tokenized
-    /// The answer to a Get request for a file that has no ParseCode or ParseFile
+    /// The answer to a Get request for a file that no ParseCode, ParseFile or CompileCode checked
     | FileNotParsed of Answer.FileNotParsed
     | FoundSemanticClassification of Answer.FoundSemanticClassification
     | FoundTooltip of Answer.FoundTooltip
