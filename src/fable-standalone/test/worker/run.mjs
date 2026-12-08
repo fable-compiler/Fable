@@ -1387,18 +1387,24 @@ if (precompiledInfo) {
         await request("CompileFiles", { Files: [file] }, "FilesCompiled")
         await request("GetTooltip", { File: file.Name, Line: 3, Column: 5, LineText: "let value0 (input: int) =" }, "FoundTooltip")
     }
-    const expectStable = async (label, count, run) => {
+    // No parse request replaces the results of the compile. A state that stays alive adds about 40 MB for each request.
+    const compile = async (i) => {
+        await request("ChangeOptions", { Language: i % 2 ? "python" : "javascript", OtherFSharpOptions: [] }, "OptionsChanged")
+        await request("CompileCode", { Code: `${fixture[0].Content}\nlet edit${i} = ${i}` }, "CodeCompiled")
+    }
+    const expectStable = async (label, count, limit, run) => {
         await run(0)
         const before = await heap()
         for (let i = 1; i <= count; i++) await run(i)
         const added = await heap() - before
-        if (added > 60) failures.push(`${count} ${label} added ${added.toFixed(0)} MB to the heap`)
+        if (added > limit) failures.push(`${count} ${label} added ${added.toFixed(0)} MB to the heap`)
         console.log(`  heap: ${count} ${label} added ${added.toFixed(0)} MB`)
     }
     try {
         await load()
-        await expectStable("CreateChecker requests after Loaded", 4, load)
-        await expectStable("ChangeOptions requests, each with parse, compile and tooltip requests", 4, edit)
+        await expectStable("CreateChecker requests after Loaded", 4, 60, load)
+        await expectStable("ChangeOptions requests, each with one CompileCode request", 4, 30, compile)
+        await expectStable("ChangeOptions requests, each with parse, compile and tooltip requests", 4, 60, edit)
     } catch (e) {
         failures.push(`memory: ${e?.message ?? e}`)
     }

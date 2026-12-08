@@ -72,6 +72,8 @@ It measures the heap after `CreateChecker` requests that follow `Loaded`, and fa
 increases by more than 60 MB: the worker must not keep the state that a request replaced.
 It does the same measurement for `ChangeOptions` requests that each have parse, compile and tooltip
 requests after them.
+It also sends `ChangeOptions` requests that each have only one `CompileCode` request after them, and
+fails if the heap increases by more than 30 MB.
 It loads assemblies from `ExtraRefs` with and without a `Url`, and compares the URLs that the worker
 fetches. It gives a `Url` to a core assembly, and checks that the worker fetches it one time, from
 that URL. It checks that a `Url` that fails is in the `LoadFailed` message.
