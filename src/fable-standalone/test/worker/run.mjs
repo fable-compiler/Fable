@@ -51,7 +51,7 @@ const headroom = []
 const requestHeadroom = []
 const consoleErrors = []
 
-// URLs that the name of the file does not resolve
+// URLs that the name of the file does not resolve, with the path of a file or the bytes of the response
 const routes = new Map()
 
 const startWorker = () => {
@@ -74,7 +74,7 @@ const startWorker = () => {
             if (url.includes("Offline.Lib")) throw new TypeError("fetch failed")
             if (url.includes("Html.Lib")) return { ok: true, arrayBuffer: async () => new TextEncoder().encode("<!DOCTYPE html>").buffer }
             if (!file) return { ok: false, status: 404, statusText: "Not Found" }
-            const b = fs.readFileSync(file)
+            const b = Buffer.isBuffer(file) ? file : fs.readFileSync(file)
             return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), text: async () => b.toString("utf8") }
         },
         reportHeadroom: (frames) => headroom.push(frames),
@@ -163,6 +163,18 @@ const expectAnswers = (label, actual, expected) => {
 
 const extraRefs = (...names) => names.map((Name) => ({ Name }))
 
+// Loads that fetch all the assemblies, but the checker cannot import them
+const domUrl = "https://cdn.example/packages/dom.bin?v=1"
+const truncatedUrl = "https://cdn.example/packages/truncated.bin"
+routes.set(domUrl, path.join(libDir, "Browser.Dom.dll"))
+routes.set(truncatedUrl, fs.readFileSync(path.join(libDir, "Browser.Dom.dll")).subarray(0, 3000))
+const badLoads = [
+    ["a truncated assembly", { ExtraRefs: [{ Name: "Browser.Dom", Url: truncatedUrl }] }, "Cannot import the assemblies"],
+    ["another assembly at the Url of FSharp.Core", { ExtraRefs: [{ Name: "FSharp.Core", Url: domUrl }] }, "Cannot import the assemblies"],
+    ["a Name with .dll", { ExtraRefs: [{ Name: "Browser.Dom.dll", Url: domUrl }] }, "Browser.Dom.dll"],
+    ["a reference in the options", { OtherFSharpOptions: ["-r:nope.dll"] }, "nope.dll"],
+]
+
 const exitOnFailure = () => {
     if (!failures.length) return
     console.error("\nFAILED")
@@ -215,6 +227,7 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
         ["URL with slashes at the end", "LoadFailed", ["Ghost.Lib"], null, ["file:///assemblies/Ghost.Lib.dll: 404 Not Found"], "javascript", { RefsDirUrl: "file:///assemblies//" }],
         ["inline expressions, HTTP error", "LoadFailed", [], withChunk(missingChunk), ["inline expressions", missingChunk, "404 Not Found"]],
         ["inline expressions, network error", "LoadFailed", [], withChunk(offlineChunk), ["inline expressions", offlineChunk, "fetch failed"]],
+        ...badLoads.map(([label, fields, expected]) => [label, "LoadFailed", [], null, ["Cannot import the assemblies", expected], "javascript", fields]),
         ["contents of the inline expressions", "InvalidRequest", [], { CompilerVersion: fableVersion, Files: [], InlineExprHeaders: [], InlineExprChunks: [] }, ["Cannot decode the request", "InlineExprChunkUrls"]],
         ["malformed PrecompiledInfo", "InvalidRequest", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["Cannot decode the request", "PrecompiledInfo", "Files"]],
     ]
@@ -1047,6 +1060,15 @@ if (precompiledInfo) {
         await load(browser)
         expectState("switch back: errors", await compileErrors(), 0)
 
+        for (const [label, fields] of badLoads) {
+            await load({ ...browser, ...fields }, "LoadFailed")
+            expectState(`switch that fails (${label}): errors with the old libraries`, await compileErrors(), 0)
+        }
+        const badOptions = await request("ChangeOptions", { Language: "python", OtherFSharpOptions: ["-r:nope.dll"] }, "CompilerCrashed")
+        if (!badOptions.Message.includes("nope.dll")) failures.push(`ChangeOptions that fails: ${badOptions.Message}`)
+        const afterBadOptions = await request("CompileCode", { Code: domSource }, "CodeCompiled")
+        expectState("ChangeOptions that fails: language and errors with the old options", [afterBadOptions.Language, hardCount(afterBadOptions.Diagnostics)], ["javascript", 0])
+
         if (precompiledInfo) {
             const app = ["module App", `let parsed = Library.parse "1"`, "let next = Library.next 1"].join("\n")
             const precompiled = { ExtraRefs: extraRefs("Fable.Precompiled"), PrecompiledInfo: precompiledInfo }
@@ -1072,9 +1094,7 @@ if (precompiledInfo) {
 {
     const perUrl = startWorker()
     const request = (name, fields, expected) => ask(name, fields, expected, perUrl)
-    const domUrl = "https://cdn.example/packages/dom.bin?v=1"
     const coreUrl = "https://cdn.example/core/fsharp-core"
-    routes.set(domUrl, path.join(libDir, "Browser.Dom.dll"))
     routes.set(coreUrl, path.join(libDir, "FSharp.Core.dll"))
     const base = { RefsDirUrl: "file:///assemblies/", RefsExtraSuffix: ".txt", Language: "javascript", OtherFSharpOptions: [] }
     const refs = [

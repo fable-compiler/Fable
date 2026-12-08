@@ -47,6 +47,8 @@ It repeats this for different user file names, and through the manager with its 
 It sends `CreateChecker` requests that cannot load: a precompiled library of a different Fable
 version, an assembly that gives an HTTP error, a network error or a response that is not an assembly,
 a file of inline expressions that gives an HTTP error or a network error,
+assemblies that the F# compiler cannot import (a file that is not complete, another assembly at the
+`Url` of `FSharp.Core`, a `Name` with `.dll`, a `-r:` option),
 and a language that is not supported. It checks that each `LoadFailed` message names the cause and
 that the console has the error. It checks that the assembly URL has `RefsExtraSuffix`, and that it
 has one slash after a `RefsDirUrl` that ends with slashes. It checks that the console has the error
@@ -58,6 +60,8 @@ library, and with a load that fails. It checks that a successful load replaces t
 parse results and the completions, and that a load that fails changes nothing. It sends `ParseCode`
 and `CompileCode` before the answer of `CreateChecker`, and checks that they use the new state after
 `Loaded` and the previous state after `LoadFailed`.
+It sends the loads that the F# compiler cannot import, and a `ChangeOptions` with a `-r:` option,
+after `Loaded`. It checks that the worker keeps the previous state.
 It measures the heap after `CreateChecker` requests that follow `Loaded`, and fails if the heap
 increases by more than 60 MB: the worker must not keep the state that a request replaced.
 It loads assemblies from `ExtraRefs` with and without a `Url`, and compares the URLs that the worker

@@ -117,6 +117,22 @@ type SourceWriter(language: string) =
 
     member _.Result = sb.ToString()
 
+let private createChecker (manager: IFableManager) references reader otherFSharpOptions language =
+    measureTime
+        (fun () ->
+            let checker =
+                manager.CreateChecker(references, reader, otherFSharpOptions, language)
+
+            // The checker imports the assemblies at its first use. ClearCache is a first use.
+            try
+                manager.ClearCache checker
+            with er ->
+                failwith $"Cannot import the assemblies: %s{er.Message}"
+
+            checker
+        )
+        ()
+
 let private createFableState (request: Request.CreateChecker) =
     async {
         let extraRefs = defaultArg request.ExtraRefs [||]
@@ -168,9 +184,7 @@ let private createFableState (request: Request.CreateChecker) =
         let! reader = getAssemblyReader (getBlobUrl, references) |> Async.AwaitPromise
 
         let (checker, checkerTime) =
-            measureTime
-                (fun () -> manager.CreateChecker(references, reader, request.OtherFSharpOptions, request.Language))
-                ()
+            createChecker manager references reader request.OtherFSharpOptions request.Language
 
         return
             {
@@ -196,16 +210,7 @@ let private changeOptions (fable: FableState) (request: Request.ChangeOptions) =
             fable
         else
             let (checker, checkerTime) =
-                measureTime
-                    (fun () ->
-                        fable.Manager.CreateChecker(
-                            fable.References,
-                            fable.Reader,
-                            request.OtherFSharpOptions,
-                            request.Language
-                        )
-                    )
-                    ()
+                createChecker fable.Manager fable.References fable.Reader request.OtherFSharpOptions request.Language
 
             { fable with
                 Checker = checker

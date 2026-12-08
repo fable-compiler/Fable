@@ -203,7 +203,7 @@ The types of `Fable.Standalone` that the answers use are in `src/Messages.fs`. A
 | `Code` of `CodeCompiled` | string | The output. It is empty if there is an F# error. |
 | `Code` of `FilesCompiled` | string[] | The output of each file of `FilesToEmit`, in the same order. It is an empty array if there is an F# error. |
 | `Language` | string | The `Language` of the last `CreateChecker` or `ChangeOptions` request. |
-| `Stats` | object | The durations in milliseconds: `FCS_checker`, `FCS_parsing`, `Fable_transform`. |
+| `Stats` | object | The durations in milliseconds: `FCS_checker`, `FCS_parsing`, `Fable_transform`. `FCS_checker` is the time to make the checker and import the assemblies. |
 | `Lines` | `Fable.Standalone.Token[][]` | The tokens of each line of `Source`. |
 | `File` | string | The name of the file that is not parsed. It is `test.fs` if the request has no `File`. |
 | `Items` of `FoundSemanticClassification` | `Fable.Standalone.SemanticClassification[]` | The classified ranges of the file. |
@@ -243,6 +243,7 @@ The worker answers `LoadFailed` in these conditions:
 
 - It cannot fetch an assembly. The message has the assembly name, the URL and the HTTP status or the network error.
 - A response is not an assembly. The message has the assembly name and the URL.
+- The F# compiler cannot import the assemblies. The message starts with `Cannot import the assemblies`. Examples: a file that is not complete, a `Name` that ends with `.dll`, a `-r:` option in `OtherFSharpOptions` for an assembly that is not loaded.
 - `PrecompiledInfo` is from a different Fable version. The message has the two versions.
 - It cannot fetch an item of `InlineExprChunkUrls`. The message has the URL and the HTTP status or the network error.
 - The language is not supported.
@@ -293,7 +294,7 @@ worker.postMessage(JSON.stringify(["ChangeOptions", { Id: 3, Language: "python",
 
 The worker makes a new checker only if the `Language` or the `OtherFSharpOptions` change.
 
-The worker answers `OptionsChanged`. If the language is not supported, it answers `CompilerCrashed` and keeps the previous values.
+The worker answers `OptionsChanged`. If the language is not supported, or the F# compiler cannot import the assemblies with the new options, it answers `CompilerCrashed` and keeps the previous values.
 
 ### `InvalidRequest`
 
