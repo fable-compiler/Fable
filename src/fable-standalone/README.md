@@ -74,64 +74,210 @@ let compile (references: string[]) (readAllBytes: string -> byte[]) (source: str
 - `references` has the assembly names without `.dll`.
 - `readAllBytes` gets an assembly name with `.dll` and returns the bytes of the assembly.
 - The first argument of `CompileToTargetAst` is the directory that the output uses for the imports of the runtime library.
-- The last argument of `CreateChecker` and of `CompileToTargetAst` is the target language, for example `javascript` or `python`. The two must be the same. `getLanguage` in `src/Main.fs` has all the names.
+- The last argument of `CreateChecker` and of `CompileToTargetAst` is the target language. The two must be the same. Refer to [Languages](#languages).
+
+## Languages
+
+| Language | Names |
+| --- | --- |
+| JavaScript | `javascript`, `js` |
+| TypeScript | `typescript`, `ts` |
+| Python | `python`, `py` |
+| Dart | `dart` |
+| Rust | `rust`, `rs` |
+| Erlang | `beam`, `erlang` |
+
+The names are not case-sensitive.
 
 ## Worker
 
-The worker receives and sends strings. Each string is a `WorkerRequest` or a `WorkerAnswer` of `src/Worker/Shared.fs`, encoded with `Thoth.Json` (`Encode.Auto.toString`). A union case is an array of the case name and the fields.
+`worker.min.js` is a classic worker. Do not start it as a module worker.
 
 ```js
-worker.postMessage(JSON.stringify(["CreateChecker", "https://example.com/metadata", [], null, "javascript", [], null]))
+const worker = new Worker("https://example.com/fable-standalone/dist/worker.min.js")
 ```
+
+The worker receives and sends strings. Each string is the JSON of an array with two items: the name of the message and an object with the fields.
+
+```js
+worker.postMessage(JSON.stringify(["CreateChecker", { Id: 1, RefsDirUrl: "https://example.com/metadata", Language: "javascript", OtherFSharpOptions: [] }]))
+worker.postMessage(JSON.stringify(["CompileFiles", { Id: 2, Files: [{ Name: "Program.fs", Content: "module Program" }] }]))
+
+worker.addEventListener("message", (event) => {
+    const [name, fields] = JSON.parse(event.data)
+    if (name === "FilesCompiled" && fields.Id === 2) console.log(fields.Code[0])
+})
+```
+
+- Each request has an `Id`, which is an integer. The client selects the value.
+- Each request gets one answer. The answer has the `Id` of the request.
+- The answers come in the order of the requests.
+- An optional field can be absent or `null` in a request. In an answer, a field that has no value is absent.
+- The worker ignores the keys that it does not know.
+- `Line` is 1-based and `Column` is 0-based. `LineText` is the full text of the line.
+- `Language` is one of the names in [Languages](#languages).
+- A file is an object with `Name` and `Content`.
+
+The F# types are `WorkerRequest` and `WorkerAnswer` in `src/Worker/Shared.fs`. An F# client encodes and decodes them with `Thoth.Json` (`Encode.Auto.toString`, `WorkerRequest.Decoder`, `WorkerAnswer.Decoder`).
+
+### Requests
+
+All the requests have the required field `Id`.
+
+| Request | Other required fields | Optional fields | Answer |
+| --- | --- | --- | --- |
+| `CreateChecker` | `RefsDirUrl`, `Language`, `OtherFSharpOptions` | `ExtraRefs`, `RefsExtraSuffix`, `PrecompiledInfo` | `Loaded` or `LoadFailed` |
+| `ChangeOptions` | `Language`, `OtherFSharpOptions` | | `OptionsChanged` |
+| `ParseCode` | `Code` | | `ParsedCode` |
+| `ParseFile` | `File`, `Files` | | `ParsedCode` |
+| `CompileCode` | `Code` | | `CodeCompiled` |
+| `CompileFiles` | `Files` | `FilesToEmit` | `FilesCompiled` |
+| `Tokenize` | `Source` | `Defines` | `Tokenized` |
+| `GetSemanticClassification` | | `File` | `FoundSemanticClassification` or `FileNotParsed` |
+| `GetTooltip` | `Line`, `Column`, `LineText` | `File` | `FoundTooltip` or `FileNotParsed` |
+| `GetCompletions` | `Line`, `Column`, `LineText` | `File` | `FoundCompletions` or `FileNotParsed` |
+| `GetCompletionDescription` | `Name` | | `FoundCompletionDescription` |
+| `GetDeclarationLocation` | `Line`, `Column`, `LineText` | `File` | `FoundDeclarationLocation` or `FileNotParsed` |
+| `GetSymbolUses` | `Line`, `Column`, `LineText` | `File` | `FoundSymbolUses` or `FileNotParsed` |
+
+A request can also get one of these answers:
+
+| Answer | Condition |
+| --- | --- |
+| `InvalidRequest` | The worker cannot decode the request, the compiler is not loaded, or the request is `CreateChecker` and the compiler is loaded. |
+| `CompilerCrashed` | The compiler is loaded and the request fails. |
+
+The worker also writes an error to the console for a request that it cannot decode, for `LoadFailed` and for `CompilerCrashed`.
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `Id` | integer | The identifier of the request. |
+| `RefsDirUrl` | string | The URL of the directory that has the assemblies. The assemblies are in the `lib` directory of `@fable-org/fable-metadata`. |
+| `ExtraRefs` | string[] | The names, without `.dll`, of the assemblies to load in addition to those of `Fable.Metadata.coreAssemblies`. Default: none. |
+| `RefsExtraSuffix` | string | A suffix for the assembly URLs. The worker fetches `<RefsDirUrl>/<name>.dll<RefsExtraSuffix>`. Default: no suffix. |
+| `OtherFSharpOptions` | string[] | Options for the F# compiler, and the Fable options `--typedArrays` and `--sourceMaps`. An empty array means no options. |
+| `PrecompiledInfo` | object | The data of a precompiled library. Default: no precompiled library. |
+| `Code` | string | The F# source of one file. The name of the file is `test.fs`. |
+| `Files` | file[] | The files of the project, in the order of compilation. |
+| `File` of `ParseFile` | string | The `Name` of the file to check. |
+| `File` of the other requests | string | The `File` of a `ParseFile` request. Default: the file of `ParseCode`. |
+| `FilesToEmit` | string[] | The `Name` of each file to compile. The worker checks all the files. Default: all the files. An empty array also means all the files. |
+| `Source` | string | The F# source to tokenize. |
+| `Defines` | string[] | The symbols that are defined for `#if`. Default: none. |
+| `Name` | string | The `NameInList` of an item in the `Items` of the last `FoundCompletions` answer. |
+
+### Answers
+
+All the answers have the field `Id`.
+
+| Answer | Other fields |
+| --- | --- |
+| `Loaded` | `Version` |
+| `LoadFailed` | `Message` |
+| `OptionsChanged` | |
+| `InvalidRequest` | `Message` |
+| `ParsedCode` | `Diagnostics` |
+| `CodeCompiled` | `Code`, `Language`, `Diagnostics`, `Stats` |
+| `FilesCompiled` | `Code`, `Language`, `Diagnostics`, `Stats` |
+| `CompilerCrashed` | `Message` |
+| `Tokenized` | `Lines` |
+| `FileNotParsed` | `File` |
+| `FoundSemanticClassification` | `Items` |
+| `FoundTooltip` | `Tooltips` |
+| `FoundCompletions` | `Items` |
+| `FoundCompletionDescription` | `Tooltips` |
+| `FoundDeclarationLocation` | `Location` |
+| `FoundSymbolUses` | `Uses` |
+
+The types of `Fable.Standalone` are in `src/Interfaces.fs`. A type that has `[<StringEnum>]` is a string in the JSON: the name of the case with a lowercase first letter, for example `"error"` or `"inactiveCode"`. A field with the value `None` is absent.
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `Id` | integer | The `Id` of the request. In `InvalidRequest`, it is absent if the worker cannot read the `Id` of the request. |
+| `Version` | string | The version of Fable. |
+| `Message` | string | The error message. |
+| `Diagnostics` | `Fable.Standalone.Error[]` | The errors and the warnings. |
+| `Code` of `CodeCompiled` | string | The output. It is empty if there is an F# error. |
+| `Code` of `FilesCompiled` | string[] | The output of each file of `FilesToEmit`, in the same order. It is an empty array if there is an F# error. |
+| `Language` | string | The `Language` of the last `CreateChecker` or `ChangeOptions` request. |
+| `Stats` | object | The durations in milliseconds: `FCS_checker`, `FCS_parsing`, `Fable_transform`. |
+| `Lines` | `Fable.Standalone.Token[][]` | The tokens of each line of `Source`. |
+| `File` | string | The name of the file that is not parsed. It is `test.fs` if the request has no `File`. |
+| `Items` of `FoundSemanticClassification` | `Fable.Standalone.SemanticClassification[]` | The classified ranges of the file. |
+| `Items` of `FoundCompletions` | `Fable.Standalone.Completion[]` | The completions. |
+| `Tooltips` | `Fable.Standalone.ToolTip[]` | The tooltips. |
+| `Location` | `Fable.Standalone.DeclarationLocation` | A union case: an array of the case name and the fields. |
+| `Uses` | `Fable.Standalone.SymbolUse[]` | The uses of the symbol in the file. |
+
+A compilation is successful if no item of `Diagnostics` has the `Severity` `"error"`. If the error is from Fable, the `Code` of the item is `"FABLE"`, or `"EXCEPTION"` for an exception in the compiler, and the `Code` of the answer can have output.
+
+The worker answers `FileNotParsed` if no `ParseCode` or `ParseFile` request parsed the file. The `Items` of the last `FoundCompletions` answer do not change.
+
+`FoundCompletionDescription` has an empty `Tooltips` if no item has the `Name`. If two items have the same `NameInList`, the worker uses the first.
 
 ### `CreateChecker`
 
-`CreateChecker` must be the first request. The worker ignores the requests that it receives before the first `CreateChecker`. After `Loaded`, it ignores `CreateChecker`.
-
-| Field | Content |
-| --- | --- |
-| `refsDirUrl` | The URL of the directory that has the assemblies. |
-| `extraRefs` | The names, without `.dll`, of the assemblies to load in addition to those of `Fable.Metadata.coreAssemblies`. |
-| `refsExtraSuffix` | A suffix for the assembly URLs. The worker fetches `<refsDirUrl>/<name>.dll<refsExtraSuffix>`. |
-| `language` | The target language, for example `javascript` or `python`. |
-| `otherFSharpOptions` | Options for the F# compiler, and the Fable options `--typedArrays` and `--sourceMaps`. |
-| `precompiledInfo` | The data of a precompiled library, or `null`. |
-
-The worker answers `Loaded` with its Fable version, or `LoadFailed` with a message:
+`CreateChecker` must be the first request. The worker keeps the requests that it receives during the load, and answers them after `Loaded` or `LoadFailed`.
 
 ```json
-["Loaded", "5.14.0"]
+["Loaded", { "Id": 1, "Version": "5.14.0" }]
 ```
 
 ```json
-["LoadFailed", "Cannot load FSharp.Core.dll from https://example.com/metadata/FSharp.Core.dll: 404 Not Found"]
+["LoadFailed", { "Id": 1, "Message": "Cannot load FSharp.Core.dll from https://example.com/metadata/FSharp.Core.dll: 404 Not Found" }]
 ```
 
 The worker answers `LoadFailed` in these conditions:
 
 - It cannot fetch an assembly. The message has the assembly name, the URL and the HTTP status or the network error.
 - A response is not an assembly. The message has the assembly name and the URL.
-- `precompiledInfo` is from a different Fable version. The message has the two versions.
+- `PrecompiledInfo` is from a different Fable version. The message has the two versions.
 - The language is not supported.
-- The request is an array that starts with `"CreateChecker"` and has incorrect fields. The message has the error of the decoder.
 
 After `LoadFailed`, the worker accepts a new `CreateChecker`.
 
 ### `ChangeOptions`
 
-`ChangeOptions` sets the `language` and the `otherFSharpOptions` of the next requests. It replaces the values of `CreateChecker`.
+`ChangeOptions` sets the `Language` and the `OtherFSharpOptions` of the next requests. It replaces the values of `CreateChecker`.
 
 ```js
-worker.postMessage(JSON.stringify(["ChangeOptions", "python", ["--define:MY_DEFINE"]]))
+worker.postMessage(JSON.stringify(["ChangeOptions", { Id: 3, Language: "python", OtherFSharpOptions: ["--define:MY_DEFINE"] }]))
 ```
 
-The worker does not answer. If the language is not supported, it answers `CompilerCrashed` and keeps the previous values.
+The worker answers `OptionsChanged`. If the language is not supported, it answers `CompilerCrashed` and keeps the previous values.
 
-### Compilation
+### `InvalidRequest`
 
-`CompileCode` compiles one file and answers `CompilationFinished`. `CompileFiles` compiles a project and answers `CompilationsFinished`.
+```json
+["InvalidRequest", { "Id": 4, "Message": "Cannot decode the request: Error at: `$[1].LineText`\nExpecting a string but instead got: undefined" }]
+```
 
-`CompilerCrashed` has an error message. After `Loaded`, each request that fails gets this answer.
+The worker answers `InvalidRequest` in these conditions:
+
+- The message is not a string, or the string is not JSON.
+- The name of the request is unknown.
+- A required field is absent or has an incorrect type.
+- The request is not `CreateChecker` and the compiler is not loaded.
+- The request is `CreateChecker` and the compiler is loaded.
+
+The worker does not do the request.
+
+### `PrecompiledInfo`
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `CompilerVersion` | string | The `CompilerVersion` of `precompiled_info.json`. |
+| `Files` | object[] | One object for each file of `precompiled_info.json`: `Path`, `RootModule` and the optional `OutPath`. |
+| `InlineExprHeaders` | string[] | The `InlineExprHeaders` of `precompiled_info.json`. |
+| `InlineExprChunks` | string[] | The content of each `inline_exprs/inline_exprs_<index>.browser.json`, in the same order. |
+
+In `precompiled_info.json`, `Files` is an object: each key is a path and each value has `RootModule` and `OutPath`. There, `OutPath` is `null` or `["Some", path]`. Convert it as follows:
+
+```js
+const Files = Object.entries(info.Files).map(([Path, { RootModule, OutPath }]) => ({ Path, RootModule, OutPath: OutPath ? OutPath[1] : null }))
+```
+
+`OutPath` is the path that the output uses to import the file. `test/worker/run.mjs` has an example.
 
 ## Precompiled libraries
 
@@ -145,5 +291,5 @@ With the compiler API:
 
 With the worker:
 
-- Add `Fable.Precompiled` to the `extraRefs` of `CreateChecker`.
-- Pass a `PrecompiledInfo` in the `precompiledInfo` field of `CreateChecker`.
+- Add `Fable.Precompiled` to the `ExtraRefs` of `CreateChecker`.
+- Pass the `PrecompiledInfo` field in `CreateChecker`.

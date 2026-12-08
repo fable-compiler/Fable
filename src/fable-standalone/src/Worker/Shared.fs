@@ -32,39 +32,6 @@ type PrecompiledInfo =
         InlineExprChunks: string[]
     }
 
-type WorkerRequest =
-    /// * refsExtraSuffix: e.g. add .txt extension to enable gzipping in Github Pages
-    /// * precompiledInfo: from `fable precompile`; name its assembly in extraRefs as well
-    | CreateChecker of
-        refsDirUrl: string *
-        extraRefs: string[] *
-        refsExtraSuffix: string option *
-        language: string *
-        otherFSharpOptions: string[] *
-        precompiledInfo: PrecompiledInfo option
-    /// Sets the language and the options of the next messages. There is no answer, except CompilerCrashed
-    | ChangeOptions of language: string * otherFSharpOptions: string[]
-    | ParseCode of fsharpCode: string
-    | ParseFile of file: string * fsharpCode: FSharpCodeFile[]
-    | CompileCode of fsharpCode: string
-    /// filesToEmit: which files to return output for; empty means all, the rest are still type-checked
-    | CompileFiles of fsharpCode: FSharpCodeFile[] * filesToEmit: string[]
-    | Tokenize of id: Guid * source: string * defines: string[]
-    | GetSemanticClassification of id: Guid
-    | GetSemanticClassificationForFile of id: Guid * file: string
-    | GetTooltip of id: Guid * line: int * column: int * lineText: string
-    | GetCompletions of id: Guid * line: int * column: int * lineText: string
-    /// Tooltips of an item of the last FoundCompletions answer
-    | GetCompletionDescription of id: Guid * index: int
-    | GetDeclarationLocation of id: Guid * line: int * column: int * lineText: string
-    | GetSymbolUses of id: Guid * line: int * column: int * lineText: string
-    | GetTooltipForFile of id: Guid * file: string * line: int * column: int * lineText: string
-    | GetCompletionsForFile of id: Guid * file: string * line: int * column: int * lineText: string
-    | GetDeclarationLocationForFile of id: Guid * file: string * line: int * column: int * lineText: string
-    | GetSymbolUsesForFile of id: Guid * file: string * line: int * column: int * lineText: string
-
-    static member Decoder = Decode.Auto.generateDecoder<WorkerRequest>()
-
 type CompileStats =
     {
         FCS_checker: float
@@ -72,40 +39,319 @@ type CompileStats =
         Fable_transform: float
     }
 
+[<RequireQualifiedAccess>]
+module Request =
+
+    type CreateChecker =
+        {
+            Id: int
+            RefsDirUrl: string
+            Language: string
+            OtherFSharpOptions: string[]
+            /// Assembly names without .dll, in addition to Fable.Metadata.coreAssemblies
+            ExtraRefs: string[] option
+            /// e.g. add .txt extension to enable gzipping in Github Pages
+            RefsExtraSuffix: string option
+            /// From `fable precompile`; name its assembly in ExtraRefs as well
+            PrecompiledInfo: PrecompiledInfo option
+        }
+
+    type ChangeOptions =
+        {
+            Id: int
+            Language: string
+            OtherFSharpOptions: string[]
+        }
+
+    type ParseCode =
+        {
+            Id: int
+            Code: string
+        }
+
+    type ParseFile =
+        {
+            Id: int
+            File: string
+            /// In compilation order
+            Files: FSharpCodeFile[]
+        }
+
+    type CompileCode =
+        {
+            Id: int
+            Code: string
+        }
+
+    type CompileFiles =
+        {
+            Id: int
+            Files: FSharpCodeFile[]
+            /// Names of the files to return output for; None or empty means all, the rest are still type-checked
+            FilesToEmit: string[] option
+        }
+
+    type Tokenize =
+        {
+            Id: int
+            Source: string
+            Defines: string[] option
+        }
+
+    type GetSemanticClassification =
+        {
+            Id: int
+            /// A file of ParseFile; None means the file of ParseCode
+            File: string option
+        }
+
+    type GetTooltip =
+        {
+            Id: int
+            /// A file of ParseFile; None means the file of ParseCode
+            File: string option
+            Line: int
+            Column: int
+            LineText: string
+        }
+
+    type GetCompletions =
+        {
+            Id: int
+            /// A file of ParseFile; None means the file of ParseCode
+            File: string option
+            Line: int
+            Column: int
+            LineText: string
+        }
+
+    type GetCompletionDescription =
+        {
+            Id: int
+            /// NameInList of an item of the last FoundCompletions answer
+            Name: string
+        }
+
+    type GetDeclarationLocation =
+        {
+            Id: int
+            /// A file of ParseFile; None means the file of ParseCode
+            File: string option
+            Line: int
+            Column: int
+            LineText: string
+        }
+
+    type GetSymbolUses =
+        {
+            Id: int
+            /// A file of ParseFile; None means the file of ParseCode
+            File: string option
+            Line: int
+            Column: int
+            LineText: string
+        }
+
+[<RequireQualifiedAccess>]
+module Answer =
+
+    type Loaded =
+        {
+            Id: int
+            Version: string
+        }
+
+    type LoadFailed =
+        {
+            Id: int
+            Message: string
+        }
+
+    type OptionsChanged = { Id: int }
+
+    type InvalidRequest =
+        {
+            /// None when the request has no readable Id
+            Id: int option
+            Message: string
+        }
+
+    type ParsedCode =
+        {
+            Id: int
+            Diagnostics: Fable.Standalone.Error[]
+        }
+
+    type CodeCompiled =
+        {
+            Id: int
+            Code: string
+            Language: string
+            Diagnostics: Fable.Standalone.Error[]
+            Stats: CompileStats
+        }
+
+    type FilesCompiled =
+        {
+            Id: int
+            /// Output of each emitted file, in the order of FilesToEmit
+            Code: string[]
+            Language: string
+            Diagnostics: Fable.Standalone.Error[]
+            Stats: CompileStats
+        }
+
+    type CompilerCrashed =
+        {
+            Id: int
+            Message: string
+        }
+
+    type Tokenized =
+        {
+            Id: int
+            Lines: Fable.Standalone.Token[][]
+        }
+
+    type FileNotParsed =
+        {
+            Id: int
+            File: string
+        }
+
+    type FoundSemanticClassification =
+        {
+            Id: int
+            Items: Fable.Standalone.SemanticClassification[]
+        }
+
+    type FoundTooltip =
+        {
+            Id: int
+            Tooltips: Fable.Standalone.ToolTip[]
+        }
+
+    type FoundCompletions =
+        {
+            Id: int
+            Items: Fable.Standalone.Completion[]
+        }
+
+    type FoundCompletionDescription =
+        {
+            Id: int
+            Tooltips: Fable.Standalone.ToolTip[]
+        }
+
+    type FoundDeclarationLocation =
+        {
+            Id: int
+            Location: Fable.Standalone.DeclarationLocation
+        }
+
+    type FoundSymbolUses =
+        {
+            Id: int
+            Uses: Fable.Standalone.SymbolUse[]
+        }
+
+module StrictDecode =
+
+    // Decode.int also takes a string that has an integer
+    let int: Decoder<int> =
+        fun path value ->
+            match value with
+            | :? string -> Error(path, BadPrimitive("an int", value))
+            | _ -> Decode.int path value
+
+    let extra = Extra.empty |> Extra.withCustom Encode.int int
+
+type WorkerRequest =
+    | CreateChecker of Request.CreateChecker
+    /// Sets the language and the options of the next messages
+    | ChangeOptions of Request.ChangeOptions
+    | ParseCode of Request.ParseCode
+    | ParseFile of Request.ParseFile
+    | CompileCode of Request.CompileCode
+    | CompileFiles of Request.CompileFiles
+    | Tokenize of Request.Tokenize
+    | GetSemanticClassification of Request.GetSemanticClassification
+    | GetTooltip of Request.GetTooltip
+    | GetCompletions of Request.GetCompletions
+    /// Tooltips of an item of the last FoundCompletions answer
+    | GetCompletionDescription of Request.GetCompletionDescription
+    | GetDeclarationLocation of Request.GetDeclarationLocation
+    | GetSymbolUses of Request.GetSymbolUses
+
+    static member Decoder = Decode.Auto.generateDecoder<WorkerRequest>(extra = StrictDecode.extra)
+
+    member this.Id =
+        match this with
+        | CreateChecker request -> request.Id
+        | ChangeOptions request -> request.Id
+        | ParseCode request -> request.Id
+        | ParseFile request -> request.Id
+        | CompileCode request -> request.Id
+        | CompileFiles request -> request.Id
+        | Tokenize request -> request.Id
+        | GetSemanticClassification request -> request.Id
+        | GetTooltip request -> request.Id
+        | GetCompletions request -> request.Id
+        | GetCompletionDescription request -> request.Id
+        | GetDeclarationLocation request -> request.Id
+        | GetSymbolUses request -> request.Id
+
+/// Each request gets one answer, which has the Id of the request
 type WorkerAnswer =
-    | Loaded of version: string
-    | LoadFailed of message: string
-    | ParsedCode of errors: Fable.Standalone.Error[]
-    | CompilationFinished of code: string * language: string * errors: Fable.Standalone.Error[] * stats: CompileStats
-    | CompilationsFinished of code: string[] * language: string * errors: Fable.Standalone.Error[] * stats: CompileStats
-    | CompilerCrashed of message: string
-    | Tokenized of id: Guid * lines: Fable.Standalone.Token[][]
-    | FoundSemanticClassification of id: Guid * items: Fable.Standalone.SemanticClassification[]
-    | FoundTooltip of id: Guid * tooltips: Fable.Standalone.ToolTip[]
-    | FoundCompletions of id: Guid * Fable.Standalone.Completion[]
-    | FoundCompletionDescription of id: Guid * tooltips: Fable.Standalone.ToolTip[]
-    | FoundDeclarationLocation of id: Guid * Fable.Standalone.DeclarationLocation
-    | FoundSymbolUses of id: Guid * uses: Fable.Standalone.SymbolUse[]
+    | Loaded of Answer.Loaded
+    | LoadFailed of Answer.LoadFailed
+    | OptionsChanged of Answer.OptionsChanged
+    | InvalidRequest of Answer.InvalidRequest
+    | ParsedCode of Answer.ParsedCode
+    | CodeCompiled of Answer.CodeCompiled
+    | FilesCompiled of Answer.FilesCompiled
+    | CompilerCrashed of Answer.CompilerCrashed
+    | Tokenized of Answer.Tokenized
+    /// The answer to a Get request for a file that has no ParseCode or ParseFile
+    | FileNotParsed of Answer.FileNotParsed
+    | FoundSemanticClassification of Answer.FoundSemanticClassification
+    | FoundTooltip of Answer.FoundTooltip
+    | FoundCompletions of Answer.FoundCompletions
+    | FoundCompletionDescription of Answer.FoundCompletionDescription
+    | FoundDeclarationLocation of Answer.FoundDeclarationLocation
+    | FoundSymbolUses of Answer.FoundSymbolUses
 
     static member Decoder = Decode.Auto.generateDecoder<WorkerAnswer>()
 
-type ObservableWorker<'InMsg>(worker: obj, decoder: Decoder<'InMsg>, ?name: string) =
+/// onDecodeError gets the data and the error of each message that the decoder rejects
+type ObservableWorker<'InMsg>
+    (worker: obj, decoder: Decoder<'InMsg>, ?name: string, ?onDecodeError: obj -> string -> unit)
+    =
     let name = defaultArg name "FABLE WORKER"
     let listeners = Dictionary<Guid, IObserver<'InMsg>>()
+
+    let decode (data: obj) =
+        match data with
+        | :? string as msg ->
+            try
+                Decode.fromString decoder msg
+            with ex ->
+                Error ex.Message
+        | _ -> Error "The message is not a string"
 
     do
         worker?addEventListener (
             "message",
             fun ev ->
-                match ev?data: obj with
-                | :? string as msg when not (String.IsNullOrEmpty(msg)) ->
-                    match Decode.fromString decoder msg with
-                    | Ok msg ->
-                        // JS.console.log("[" + name + "] Received:", msg)
-                        for listener in listeners.Values do
-                            listener.OnNext(msg)
-                    | Error err -> JS.console.error ("[" + name + "] Cannot decode:", err)
-                | _ -> ()
+                let data: obj = ev?data
+
+                match decode data with
+                | Ok msg ->
+                    for listener in listeners.Values do
+                        listener.OnNext(msg)
+                | Error err ->
+                    JS.console.error ("[" + name + "] Cannot decode:", err)
+                    onDecodeError |> Option.iter (fun handler -> handler data err)
         )
 
     member _.Worker = worker

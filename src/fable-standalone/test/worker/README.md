@@ -20,6 +20,7 @@ Options:
 | `--dist <path>` | a different build, e.g. an unpacked npm tarball |
 | `--metadata <path>` | assemblies directory (defaults to `src/fable-metadata/lib`) |
 | `--precompiled <path>` | output directory of `fable precompile`, referenced as a precompiled library |
+| `--answer-limit 120000` | how many milliseconds to wait for an answer (default 120000) |
 
 The fixture is generated, so nothing is downloaded.
 
@@ -29,7 +30,9 @@ It hovers a library function and a documented user function, and checks that the
 has no stray spaces and keeps the FCS tags and the XML doc. It then asks for the declaration of a
 project symbol, an FSharp.Core symbol and a .NET symbol, and checks that the three stay apart.
 Finally it asks for every use of a project symbol and checks that the definition is marked.
-It also lists completions and fetches the description of one of them by index.
+It also lists completions and fetches the description of one of them by name. It checks that no two
+completions have the same name and that an unknown name gives no tooltip. It fetches the description
+of a completion that needs backticks by its `NameInList`.
 The parsed fixture carries one warning and one error, checked for their FCS code and severity.
 Finally it tokenizes a snippet with a multi-line string and an inactive `#if` block, and asks for the
 semantic classification of the parsed fixture.
@@ -42,9 +45,24 @@ It repeats this for different user file names, and through the manager with its 
 
 It sends `CreateChecker` requests that cannot load: a precompiled library of a different Fable
 version, an assembly that gives an HTTP error, a network error or a response that is not an assembly,
-and a `precompiledInfo` with an incorrect shape. It checks that each `LoadFailed` message names the cause.
+and a language that is not supported. It checks that each `LoadFailed` message names the cause and
+that the console has the error. It checks that the assembly URL has `RefsExtraSuffix`, and that it
+has one slash after a `RefsDirUrl` that ends with slashes. It checks that the console has the error
+of a `CompilerCrashed` answer.
 It sends a `CreateChecker` request with a missing field during a load that fails, during a load that
-succeeds and after `Loaded`. It checks that only the first one gets `LoadFailed`.
+succeeds and after `Loaded`. It checks that each one gets `InvalidRequest`.
+
+It gives an `Id` to each request, and checks that the next answer is the expected one and has that
+`Id`. A missing answer stops the run after the time of `--answer-limit`.
+It sends requests that the worker cannot decode, and checks that each one gets one `InvalidRequest`
+with the `Id` when it is readable, and that the answer and the console have the name of the incorrect
+field. It sends a burst of correct, failing and incorrect requests, and compares the list of answers.
+It sends the requests that have an optional `File` with the field, without the field and with `null`,
+and checks that the answer is for the correct file. It sends them for a file that is not parsed, and
+checks that each one gets `FileNotParsed` with the name of the file.
+It starts a second worker, sends requests before `CreateChecker` has an answer, and checks that each
+one gets its answer after `Loaded`. It then sends `CompileFiles` and `Tokenize` without their optional
+fields.
 
 It creates checkers with a reference for which `readAllBytes` returns no bytes or bytes that are not
 an assembly, and checks that each error
@@ -67,7 +85,18 @@ Half the stack gone, and then the deeply recursive `CompileToTargetAst` runs on 
 Node that only showed up under `--stack-size=400`; in a browser worker it was a
 `CompilerCrashed: Maximum call stack size exceeded` that no one could reproduce off-browser.
 
-To see the margin directly, lower Node's stack to something browser-shaped:
+It measures the same headroom for each of 200 requests that wait in the queue of the worker, and
+fails if it drifts between requests. `MailboxProcessor.Receive` continues in the caller's frame when
+a message is in the queue, so before this was fixed each request ran on the stack of the requests
+before it:
+
+```text
+200 queued requests: stack headroom 12554 frames, worst request kept 65%
+```
+
+In a Chromium worker, about 145 requests in the queue stopped the worker: it gave no more answers.
+
+To see the margin directly, give Node a smaller stack than a browser worker has:
 
 ```bash
 node --stack-size=300 src/fable-standalone/test/worker/run.mjs
