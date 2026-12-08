@@ -46,35 +46,40 @@ for (const [what, where] of [["worker", path.join(dist, "worker.min.js")], ["ass
     }
 }
 
-let onMessage = null
-const answers = []
 const headroom = []
+const consoleErrors = []
 
-const ctx = {
-    console,
-    setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
-    performance, crypto, TextDecoder, TextEncoder,
-    addEventListener: (kind, fn) => { if (kind === "message") onMessage = fn },
-    postMessage: (msg) => answers.push(msg),
-    importScripts: (p) => vm.runInContext(fs.readFileSync(path.join(dist, p), "utf8"), ctx, { filename: p }),
-    fetch: async (url) => {
-        const file = [libDir, precompiledModules]
-            .filter(Boolean)
-            .map((dir) => path.join(dir, path.basename(url)))
-            .find((candidate) => fs.existsSync(candidate))
-        if (url.includes("Offline.Lib")) throw new TypeError("fetch failed")
-        if (url.includes("Html.Lib")) return { ok: true, arrayBuffer: async () => new TextEncoder().encode("<!DOCTYPE html>").buffer }
-        if (!file) return { ok: false, status: 404, statusText: "Not Found" }
-        const b = fs.readFileSync(file)
-        return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
-    },
-    reportHeadroom: (frames) => headroom.push(frames),
+const startWorker = () => {
+    let onMessage = null
+    const answers = []
+    const ctx = {
+        console: { ...console, error: (...args) => { consoleErrors.push(args.map(String).join(" ")); console.error(...args) } },
+        setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
+        performance, crypto, TextDecoder, TextEncoder,
+        addEventListener: (kind, fn) => { if (kind === "message") onMessage = fn },
+        postMessage: (msg) => answers.push(msg),
+        importScripts: (p) => vm.runInContext(fs.readFileSync(path.join(dist, p), "utf8"), ctx, { filename: p }),
+        fetch: async (url) => {
+            const file = [libDir, precompiledModules]
+                .filter(Boolean)
+                .map((dir) => path.join(dir, path.basename(url)))
+                .find((candidate) => fs.existsSync(candidate))
+            if (url.includes("Offline.Lib")) throw new TypeError("fetch failed")
+            if (url.includes("Html.Lib")) return { ok: true, arrayBuffer: async () => new TextEncoder().encode("<!DOCTYPE html>").buffer }
+            if (!file) return { ok: false, status: 404, statusText: "Not Found" }
+            const b = fs.readFileSync(file)
+            return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
+        },
+        reportHeadroom: (frames) => headroom.push(frames),
+    }
+    ctx.self = ctx
+    ctx.globalThis = ctx
+    vm.createContext(ctx)
+    vm.runInContext(fs.readFileSync(path.join(dist, "worker.min.js"), "utf8"), ctx, { filename: "worker.min.js" })
+    return { ctx, answers, post: (request) => onMessage({ data: JSON.stringify(request) }) }
 }
-ctx.self = ctx
-ctx.globalThis = ctx
-vm.createContext(ctx)
 
-vm.runInContext(fs.readFileSync(path.join(dist, "worker.min.js"), "utf8"), ctx, { filename: "worker.min.js" })
+const { ctx, answers, post } = startWorker()
 
 // init() is called lazily on CreateChecker, so wrapping it here catches every compile
 vm.runInContext(`
@@ -92,15 +97,13 @@ vm.runInContext(`
     })(__FABLE_STANDALONE__.init)
 `, ctx)
 
-const post = (request) => onMessage({ data: JSON.stringify(request) })
-
-async function answer(expected) {
+async function answer(expected, from = answers) {
     for (;;) {
-        while (answers.length) {
-            const parsed = JSON.parse(answers.shift())
-            if (parsed[0] === expected) return parsed
-            if (parsed[0] === "CompilerCrashed") throw new Error(`CompilerCrashed: ${parsed[1]}`)
-            if (parsed[0] === "LoadFailed") throw new Error(`LoadFailed: ${parsed[1]}`)
+        while (from.length) {
+            const [kind, fields] = JSON.parse(from.shift())
+            if (kind === expected) return fields
+            if (kind === "CompilerCrashed") throw new Error(`CompilerCrashed: ${fields.Message}`)
+            if (kind === "LoadFailed") throw new Error(`LoadFailed: ${fields.Message}`)
         }
         await new Promise((r) => setTimeout(r, 0))
     }
@@ -133,8 +136,8 @@ const failures = []
         const deadline = Date.now() + 30000
         while (Date.now() < deadline) {
             if (answers.length) {
-                const [kind, message] = [].concat(JSON.parse(answers.shift()))
-                return kind === "LoadFailed" ? message ?? "LoadFailed without a message" : `unexpected ${kind}`
+                const [kind, fields] = [].concat(JSON.parse(answers.shift()))
+                return kind === "LoadFailed" ? fields?.Message ?? "LoadFailed without a message" : `unexpected ${kind}`
             }
             await new Promise((r) => setTimeout(r, 10))
         }
@@ -149,10 +152,17 @@ const failures = []
         ["HTTP error", ["Ghost.Lib"], null, ["Ghost.Lib.dll", "file:///assemblies/Ghost.Lib.dll", "404 Not Found"]],
         ["network error", ["Offline.Lib"], null, ["Offline.Lib.dll", "file:///assemblies/Offline.Lib.dll", "fetch failed"]],
         ["not an assembly", ["Html.Lib"], null, ["Html.Lib.dll", "file:///assemblies/Html.Lib.dll", "not an assembly"]],
-        ["malformed precompiledInfo", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["CreateChecker", "Files"]],
+        ["malformed PrecompiledInfo", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["CreateChecker", "PrecompiledInfo", "Files"]],
     ]
     for (const [label, extraRefs, info, expected] of cases) {
-        const message = await loadFailure(["CreateChecker", "file:///assemblies", extraRefs, null, "javascript", [], info])
+        const message = await loadFailure(["CreateChecker", {
+            RefsDirUrl: "file:///assemblies",
+            Language: "javascript",
+            ExtraRefs: extraRefs,
+            RefsExtraSuffix: null,
+            OtherFSharpOptions: [],
+            PrecompiledInfo: info,
+        }])
         if (!expected.every((part) => message.includes(part)) || message.length > 1000) {
             failures.push(`a load failure (${label}) should give a message with ${expected.join(", ")}: ${message}`)
         }
@@ -168,7 +178,7 @@ const failures = []
 
 // A CreateChecker request that the worker cannot decode gets LoadFailed only when the worker is not loaded.
 {
-    const undecodable = ["CreateChecker", "file:///assemblies"]
+    const undecodable = ["CreateChecker", { RefsDirUrl: "file:///assemblies" }]
     const collect = async (isComplete) => {
         const received = []
         const deadline = Date.now() + 30000
@@ -186,11 +196,17 @@ const failures = []
         console.log(`undecodable CreateChecker ${label}: ${actual || "no answer"}`)
     }
 
-    post(["CreateChecker", "file:///assemblies", ["Ghost.Lib"], null, "javascript", [], null])
+    post(["CreateChecker", { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [], ExtraRefs: ["Ghost.Lib"] }])
     post(undecodable)
     expect("during a load that fails", await collect((received) => received.length >= 2), "LoadFailed, LoadFailed")
 
-    post(["CreateChecker", "file:///assemblies", precompiledInfo ? ["Fable.Precompiled"] : [], null, "TypeScript", ["--define:FROM_CREATE_CHECKER"], precompiledInfo])
+    post(["CreateChecker", {
+        RefsDirUrl: "file:///assemblies",
+        Language: "TypeScript",
+        ExtraRefs: precompiledInfo ? ["Fable.Precompiled"] : [],
+        OtherFSharpOptions: ["--define:FROM_CREATE_CHECKER"],
+        PrecompiledInfo: precompiledInfo,
+    }])
     post(undecodable)
     const loaded = await collect((received) => received.includes("Loaded"))
     expect("during a load that succeeds", loaded, "Loaded")
@@ -208,22 +224,22 @@ console.log(`checker ready (${fs.readdirSync(libDir).filter((f) => f.endsWith(".
 {
     const source = ["module Test", "#if FABLE_COMPILER_TYPESCRIPT && FROM_CREATE_CHECKER", `let mark = "mark"`, "#endif"].join("\n")
     const marked = async () => {
-        post(["CompileCode", source])
-        const [, code, language] = await answer("CompilationFinished")
-        return [code.includes("mark"), language].join(" ")
+        post(["CompileCode", { Code: source }])
+        const { Code, Language } = await answer("CompilationFinished")
+        return [Code.includes("mark"), Language].join(" ")
     }
     const created = await marked()
     if (created !== "true TypeScript") failures.push(`the options of CreateChecker are not used: ${created}`)
-    post(["ChangeOptions", "ts", []])
+    post(["ChangeOptions", { Language: "ts", OtherFSharpOptions: [] }])
     const changed = await marked()
     if (changed !== "false ts") failures.push(`new options with the same language are not used: ${changed}`)
-    post(["ChangeOptions", "javascript", []])
+    post(["ChangeOptions", { Language: "javascript", OtherFSharpOptions: [] }])
 }
 
 console.log(`CompileFiles: ${fixture.length} files, ${sizeKb} KB`)
 const started = Date.now()
-post(["CompileFiles", fixture, []])
-const [, modules, , errors, stats] = await answer("CompilationsFinished")
+post(["CompileFiles", { Files: fixture, FilesToEmit: [] }])
+const { Code: modules, Errors: errors, Stats: stats } = await answer("CompilationsFinished")
 console.log(`  ${modules.length} modules in ${((Date.now() - started) / 1000).toFixed(1)}s ` +
     `(type-check ${stats.FCS_parsing.toFixed(0)}ms, transform ${stats.Fable_transform.toFixed(0)}ms)`)
 
@@ -244,8 +260,8 @@ if (rest.length && kept < 95) {
 }
 
 const last = fixture[fixture.length - 1].Name
-post(["CompileFiles", fixture, [last]])
-const [, subset, , subsetErrors, subsetStats] = await answer("CompilationsFinished")
+post(["CompileFiles", { Files: fixture, FilesToEmit: [last] }])
+const { Code: subset, Errors: subsetErrors, Stats: subsetStats } = await answer("CompilationsFinished")
 console.log(`re-emit ${last} only: ${subset.length} module ` +
     `(type-check ${subsetStats.FCS_parsing.toFixed(0)}ms, transform ${subsetStats.Fable_transform.toFixed(0)}ms ` +
     `vs ${stats.Fable_transform.toFixed(0)}ms for all)`)
@@ -259,9 +275,9 @@ if (subsetStats.Fable_transform >= stats.Fable_transform) {
 
 // BEAM names in the web compiler use its existing hash, with no cryptography metadata.
 const longFunction = "long" + "x".repeat(230)
-post(["ChangeOptions", "beam", []])
-post(["CompileFiles", [{ Name: "Program.fs", Content: `module Demo\nlet ${longFunction} () = 42` }], []])
-const [, beamModules, , beamErrors] = await answer("CompilationsFinished")
+post(["ChangeOptions", { Language: "beam", OtherFSharpOptions: [] }])
+post(["CompileFiles", { Files: [{ Name: "Program.fs", Content: `module Demo\nlet ${longFunction} () = 42` }], FilesToEmit: null }])
+const { Code: beamModules, Errors: beamErrors } = await answer("CompilationsFinished")
 const beamHard = (beamErrors ?? []).filter((e) => e.Severity === "error")
 if (beamHard.length) failures.push(`BEAM example failed: ${beamHard[0].Message}`)
 const beamCode = beamModules.join("\n")
@@ -271,22 +287,22 @@ if (!/longx+_[0-9a-f]{8}\(/.test(beamCode)) {
 
 // A collision in a state key must be diagnosed even if the unprefixed names remain distinct.
 const mutablePrefix = "a".repeat(220)
-post(["CompileFiles", [{ Name: "Program.fs", Content: [
+post(["CompileFiles", { Files: [{ Name: "Program.fs", Content: [
     "module Demo",
     `let mutable ${mutablePrefix}a2 = 1`,
     `let mutable ${mutablePrefix}cp = 2`,
     `let read () = ${mutablePrefix}a2, ${mutablePrefix}cp`,
-].join("\n") }], []])
-const [, , , collisionErrors] = await answer("CompilationsFinished")
+].join("\n") }], FilesToEmit: null }])
+const { Errors: collisionErrors } = await answer("CompilationsFinished")
 if (!(collisionErrors ?? []).some((e) => e.Severity === "error" && e.Message.includes("share Erlang state key"))) {
     failures.push("standalone BEAM did not diagnose colliding mutable state keys")
 }
 console.log("  BEAM example hashing and state-key diagnostics checked")
 
 for (const language of ["Python", "python", "py"]) {
-    post(["ChangeOptions", language, []])
-    post(["CompileCode", "module Test\nlet total = List.sum [ 1; 2 ]"])
-    const [, code] = await answer("CompilationFinished")
+    post(["ChangeOptions", { Language: language, OtherFSharpOptions: [] }])
+    post(["CompileCode", { Code: "module Test\nlet total = List.sum [ 1; 2 ]" }])
+    const { Code: code } = await answer("CompilationFinished")
     const modules = [...code.matchAll(/^from (\S+) import/gm)].map((m) => m[1])
     if (!modules.includes("fable_library_py.list") || modules.some((m) => /[^\w.]/.test(m))) {
         failures.push(`incorrect imports for the language ${language}: ${modules.join(", ")}`)
@@ -302,8 +318,8 @@ const absLine = `let abs = System.Math.Abs(-1)`
 const greLine = `let g = gre`
 const genericLine = `let addOne (x: 'a) = x + 1`
 const undefinedLine = `let bad = undefinedThing`
-post(["ParseFile", "Program.fs", [{ Name: "Program.fs", Content: ["module Demo", "/// Says hello.", greetLine, runLine, absLine, greLine, genericLine, undefinedLine].join("\n") }]])
-const [, parsedErrors] = await answer("ParsedCode")
+post(["ParseFile", { File: "Program.fs", Files: [{ Name: "Program.fs", Content: ["module Demo", "/// Says hello.", greetLine, runLine, absLine, greLine, genericLine, undefinedLine].join("\n") }] }])
+const { Errors: parsedErrors } = await answer("ParsedCode")
 
 // Diagnostics: the FCS error number and the real severity must come through.
 const diagnostics = parsedErrors.map((e) => `${e.Code}:${e.Severity}@${e.StartLine}`)
@@ -320,14 +336,14 @@ const signatureOf = (tooltips) => (tooltips[0]?.Signature ?? []).map((t) => t.Te
 
 // Columns are 0-based: the first character of an identifier and the position just after its last
 // character must both resolve it.
-post(["GetTooltipForFile", "00000000-0000-0000-0000-000000000001", "Program.fs", 3, 34, greetLine])
-const [, , sprintfTooltip] = await answer("FoundTooltip")
+post(["GetTooltip", { Id: "00000000-0000-0000-0000-000000000001", File: "Program.fs", Line: 3, Column: 34, LineText: greetLine }])
+const { Tooltips: sprintfTooltip } = await answer("FoundTooltip")
 const sprintfSignature = signatureOf(sprintfTooltip)
 if (!sprintfSignature.includes("Printf.StringFormat<")) failures.push(`tooltip has stray spaces: ${sprintfSignature}`)
 console.log(`  tooltip: ${sprintfSignature}`)
 
-post(["GetTooltipForFile", "00000000-0000-0000-0000-000000000002", "Program.fs", 4, 13, runLine])
-const [, , greetTooltip] = await answer("FoundTooltip")
+post(["GetTooltip", { Id: "00000000-0000-0000-0000-000000000002", File: "Program.fs", Line: 4, Column: 13, LineText: runLine }])
+const { Tooltips: greetTooltip } = await answer("FoundTooltip")
 const signature = greetTooltip[0]?.Signature ?? []
 const greetSignature = signatureOf(greetTooltip)
 if (!greetSignature.startsWith("val greet:")) failures.push(`unexpected tooltip signature: ${greetSignature}`)
@@ -340,9 +356,10 @@ console.log(`  tooltip: ${greetSignature} (${signature.length} tagged parts, ${g
 // Declaration locations: a project symbol, an FSharp.Core symbol (whose recorded file is not in the
 // project) and a .NET symbol must stay distinguishable.
 const declarationOf = async (id, line, col, lineText) => {
-    post(["GetDeclarationLocationForFile", id, "Program.fs", line, col, lineText])
-    const [, , location] = await answer("FoundDeclarationLocation")
-    return location
+    post(["GetDeclarationLocation", { Id: id, File: "Program.fs", Line: line, Column: col, LineText: lineText }])
+    const { Id, Location } = await answer("FoundDeclarationLocation")
+    if (Id !== id) failures.push(`the answer of the request ${id} has the Id ${Id}`)
+    return Location
 }
 const greetDecl = await declarationOf("00000000-0000-0000-0000-000000000003", 4, 13, runLine)
 const sprintfDecl = await declarationOf("00000000-0000-0000-0000-000000000004", 3, 34, greetLine)
@@ -359,8 +376,8 @@ if (absDecl[0] !== "External" || absDecl[2] !== "System.Math.Abs(System.Int32)")
 console.log(`  declarations: greet in ${greetDecl[1]?.FileName}, sprintf in ${sprintfDecl[1]?.FileName}, Math.Abs in ${absDecl[1]}`)
 
 // Symbol uses: the definition of greet and its use must both come back, and nothing else.
-post(["GetSymbolUsesForFile", "00000000-0000-0000-0000-000000000006", "Program.fs", 4, 13, runLine])
-const [, , greetUses] = await answer("FoundSymbolUses")
+post(["GetSymbolUses", { Id: "00000000-0000-0000-0000-000000000006", File: "Program.fs", Line: 4, Column: 13, LineText: runLine }])
+const { Uses: greetUses } = await answer("FoundSymbolUses")
 const usesText = greetUses.map((u) => `${u.Range.FileName}:${u.Range.StartLine}:${u.Range.StartColumn}-${u.Range.EndColumn}${u.IsDefinition ? " (definition)" : ""}`)
 const definitions = greetUses.filter((u) => u.IsDefinition)
 if (greetUses.length !== 2 || definitions.length !== 1 || definitions[0].Range.StartLine !== 3 || greetUses.some((u) => u.Range.FileName !== "Program.fs")) {
@@ -371,8 +388,8 @@ console.log(`  symbol uses of greet: ${usesText.join(", ")}`)
 // Completions: the full item must come back, and the description of an item must be fetchable
 // afterwards by index.
 const completionsStarted = Date.now()
-post(["GetCompletionsForFile", "00000000-0000-0000-0000-000000000007", "Program.fs", 6, 11, greLine])
-const [, , greCompletions] = await answer("FoundCompletions")
+post(["GetCompletions", { Id: "00000000-0000-0000-0000-000000000007", File: "Program.fs", Line: 6, Column: 11, LineText: greLine }])
+const { Items: greCompletions } = await answer("FoundCompletions")
 const completionsMs = Date.now() - completionsStarted
 const greetIndex = greCompletions.findIndex((c) => c.NameInList === "greet")
 const greet = greCompletions[greetIndex]
@@ -381,8 +398,8 @@ if (!greet || greet.NameInCode !== "greet" || greet.FullName !== "Demo.greet") {
 }
 console.log(`  completions for "${greLine}": ${greCompletions.length} items in ${completionsMs}ms`)
 
-post(["GetCompletionDescription", "00000000-0000-0000-0000-000000000008", greetIndex])
-const [, , greetDescription] = await answer("FoundCompletionDescription")
+post(["GetCompletionDescription", { Id: "00000000-0000-0000-0000-000000000008", Index: greetIndex }])
+const { Tooltips: greetDescription } = await answer("FoundCompletionDescription")
 if (!greetDescription[0]?.XmlDoc?.includes(" Says hello.")) {
     failures.push(`completion description lost the XML doc: ${JSON.stringify(greetDescription)}`)
 }
@@ -390,8 +407,9 @@ console.log(`  completion description of greet: ${signatureOf(greetDescription)}
 
 // Tokens and semantic classification: the lexer must carry state across lines, and the checker
 // must classify identifiers by what they are.
-post(["Tokenize", "00000000-0000-0000-0000-000000000010", ["let s = \"\"\"multi", "line\"\"\" // done", "#if FOO", "let hidden = 1", "#endif"].join("\n"), []])
-const [, , tokenLines] = await answer("Tokenized")
+const tokenSource = ["let s = \"\"\"multi", "line\"\"\" // done", "#if FOO", "let hidden = 1", "#endif"].join("\n")
+post(["Tokenize", { Id: "00000000-0000-0000-0000-000000000010", Source: tokenSource, Defines: [] }])
+const { Lines: tokenLines } = await answer("Tokenized")
 const tokenText = tokenLines.map((line) => line.map((t) => `${t.Color}:${t.StartColumn}-${t.EndColumn}`).join(" "))
 if (tokenLines[0]?.[0]?.Color !== "keyword" || tokenLines[0][0].EndColumn !== 3) failures.push(`first token should be the keyword let: ${tokenText[0]}`)
 if (!tokenLines[1]?.some((t) => t.Color === "string") || !tokenLines[1]?.some((t) => t.Color === "comment")) {
@@ -400,8 +418,8 @@ if (!tokenLines[1]?.some((t) => t.Color === "string") || !tokenLines[1]?.some((t
 if (!tokenLines[3]?.every((t) => t.Color === "inactiveCode")) failures.push(`code under #if FOO should be inactive: ${tokenText[3]}`)
 console.log(`  tokens: ${tokenText.join(" | ")}`)
 
-post(["GetSemanticClassificationForFile", "00000000-0000-0000-0000-000000000011", "Program.fs"])
-const [, , classified] = await answer("FoundSemanticClassification")
+post(["GetSemanticClassification", { Id: "00000000-0000-0000-0000-000000000011", File: "Program.fs" }])
+const { Items: classified } = await answer("FoundSemanticClassification")
 const classifiedText = classified.map((c) => `${c.Type}@${c.Range.StartLine}:${c.Range.StartColumn}-${c.Range.EndColumn}`)
 if (!classified.some((c) => c.Type === "function" && c.Range.StartLine === 3 && c.Range.StartColumn === 4 && c.Range.EndColumn === 9)) {
     failures.push(`greet should be classified as a function: ${classifiedText.join(", ")}`)
@@ -442,10 +460,10 @@ if (precompiledInfo) {
         console.log(`  ${label}: ${actual.join(", ")}`)
     }
 
-    post(["ChangeOptions", "javascript", []])
+    post(["ChangeOptions", { Language: "javascript", OtherFSharpOptions: [] }])
     for (const name of userFiles) {
-        post(["CompileFiles", [{ Name: inlineFile(name), Content: inline }, { Name: name, Content: app }], []])
-        const [, inlined, , inlinedErrors] = await answer("CompilationsFinished")
+        post(["CompileFiles", { Files: [{ Name: inlineFile(name), Content: inline }, { Name: name, Content: app }], FilesToEmit: [] }])
+        const { Code: inlined, Errors: inlinedErrors } = await answer("CompilationsFinished")
         const inlinedHard = (inlinedErrors ?? []).filter((e) => e.Severity === "error")
         if (inlinedHard.length) failures.push(`precompiled inline example failed for ${name}: ${inlinedHard[0].Message}`)
         const imports = [...inlined.join("\n").matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort()
@@ -640,13 +658,13 @@ if (precompiledInfo) {
     console.log(`  defines (direct, python checker to javascript): ${mismatch}`)
 
     const compile = async () => {
-        post(["CompileCode", source])
-        const [, code, language, errors, stats] = await answer("CompilationFinished")
+        post(["CompileCode", { Code: source }])
+        const { Code: code, Language: language, Errors: errors, Stats: stats } = await answer("CompilationFinished")
         const hard = errors.filter((e) => e.Severity === "error")
         if (hard.length) failures.push(`defines (worker, ${language}): ${hard[0].Message}`)
         return { code, language, checker: stats.FCS_checker }
     }
-    const changeOptions = (language, options) => post(["ChangeOptions", language, options])
+    const changeOptions = (language, options) => post(["ChangeOptions", { Language: language, OtherFSharpOptions: options }])
 
     changeOptions("python", [])
     const python = await compile()
@@ -654,16 +672,16 @@ if (precompiledInfo) {
     if (python.language !== "python") failures.push(`the answer should have the language python: ${python.language}`)
 
     const parse = async () => {
-        post(["ParseCode", ["module Test", "#if FABLE_COMPILER_JAVASCRIPT", "let a: int = 1", "#else", "let a: int = notJavaScript", "#endif"].join("\n")])
-        const [, errors] = await answer("ParsedCode")
+        post(["ParseCode", { Code: ["module Test", "#if FABLE_COMPILER_JAVASCRIPT", "let a: int = 1", "#else", "let a: int = notJavaScript", "#endif"].join("\n") }])
+        const { Errors: errors } = await answer("ParsedCode")
         return errors.length
     }
     if (await parse() === 0) failures.push("ParseCode has the JavaScript define in Python")
     changeOptions("javascript", [])
     if (await parse() !== 0) failures.push("ParseCode does not have the JavaScript define after ChangeOptions")
 
-    post(["CompileFiles", [{ Name: "Test.fs", Content: source }], []])
-    const [, javascriptCode, javascriptLanguage] = await answer("CompilationsFinished")
+    post(["CompileFiles", { Files: [{ Name: "Test.fs", Content: source }], FilesToEmit: [] }])
+    const { Code: javascriptCode, Language: javascriptLanguage } = await answer("CompilationsFinished")
     expectMarks("worker, javascript", marksOf(javascriptCode.join("\n")), `${standard} FABLE_COMPILER_JAVASCRIPT`)
     if (javascriptLanguage !== "javascript") failures.push(`the answer should have the language javascript: ${javascriptLanguage}`)
 
@@ -683,21 +701,154 @@ if (precompiledInfo) {
     for (const language of ["python", "javascript"]) {
         changeOptions(language, [])
         changeOptions("cobol", [])
-        const [, unsupported] = await answer("CompilerCrashed")
+        const { Message: unsupported } = await answer("CompilerCrashed")
         if (!unsupported.includes("Unsupported language: cobol")) failures.push(`unexpected error for an unsupported language: ${unsupported}`)
         const after = await compile()
         if (after.language !== language) failures.push(`an unsupported language changed ${language} to ${after.language}`)
     }
 
-    post(["ParseFile", "Test.fs", [{ Name: "Test.fs", Content: "module Test\nlet a = 1" }]])
+    post(["ParseFile", { File: "Test.fs", Files: [{ Name: "Test.fs", Content: "module Test\nlet a = 1" }] }])
     await answer("ParsedCode")
     changeOptions("python", [])
-    post(["GetCompletionsForFile", "00000000-0000-0000-0000-000000000012", "Test.fs", 2, 50, "let a = 1"])
+    post(["GetCompletions", { Id: "00000000-0000-0000-0000-000000000012", File: "Test.fs", Line: 2, Column: 50, LineText: "let a = 1" }])
     await answer("CompilerCrashed")
-    post(["ParseFile", "Missing.fs", [{ Name: "Test.fs", Content: "module Test" }]])
+    post(["ParseFile", { File: "Missing.fs", Files: [{ Name: "Test.fs", Content: "module Test" }] }])
     await answer("CompilerCrashed")
     const afterFailure = await compile()
     if (afterFailure.language !== "python") failures.push(`a request that failed changed the language to ${afterFailure.language}`)
+}
+
+// The requests with an optional File use the file of ParseCode when File is absent or null.
+{
+    const useLine = "let two = single 1"
+    const sinLine = "let s = sin"
+    const id = "00000000-0000-0000-0000-000000000020"
+    const at = { Id: id, Line: 3, Column: 13, LineText: useLine }
+    const ask = async (request, fields, expected) => {
+        post([request, fields])
+        const found = await answer(expected)
+        if (found.Id !== id) failures.push(`${request}: the answer has the Id ${found.Id}`)
+        return found
+    }
+    post(["ChangeOptions", { Language: "javascript", OtherFSharpOptions: [] }])
+    post(["ParseFile", { File: "Program.fs", Files: [{ Name: "Program.fs", Content: ["module Demo", "/// Says hello.", greetLine, runLine].join("\n") }] }])
+    await answer("ParsedCode")
+    post(["ParseCode", { Code: ["module Single", "let single (n: int) = n + 1", useLine, sinLine].join("\n") }])
+    await answer("ParsedCode")
+
+    for (const [label, file] of [["absent", {}], ["null", { File: null }]]) {
+        const tooltip = signatureOf((await ask("GetTooltip", { ...at, ...file }, "FoundTooltip")).Tooltips)
+        if (!tooltip.startsWith("val single:")) failures.push(`GetTooltip with File ${label}: ${tooltip}`)
+
+        const { Location } = await ask("GetDeclarationLocation", { ...at, ...file }, "FoundDeclarationLocation")
+        if (Location[0] !== "Found" || Location[1].FileName !== "test.fs" || Location[1].StartLine !== 2) {
+            failures.push(`GetDeclarationLocation with File ${label}: ${JSON.stringify(Location)}`)
+        }
+
+        const { Uses } = await ask("GetSymbolUses", { ...at, ...file }, "FoundSymbolUses")
+        if (Uses.length !== 2 || Uses.some((u) => u.Range.FileName !== "test.fs")) {
+            failures.push(`GetSymbolUses with File ${label}: ${JSON.stringify(Uses)}`)
+        }
+
+        const completions = await ask("GetCompletions", { Id: id, Line: 4, Column: 11, LineText: sinLine, ...file }, "FoundCompletions")
+        const single = completions.Items.findIndex((c) => c.FullName === "Single.single")
+        if (single < 0) failures.push(`GetCompletions with File ${label}: no Single.single in ${completions.Items.length} items`)
+        const description = await ask("GetCompletionDescription", { Id: id, Index: single }, "FoundCompletionDescription")
+        if (!signatureOf(description.Tooltips).startsWith("val single:")) {
+            failures.push(`GetCompletionDescription after GetCompletions with File ${label}: ${signatureOf(description.Tooltips)}`)
+        }
+
+        const { Items } = await ask("GetSemanticClassification", { Id: id, ...file }, "FoundSemanticClassification")
+        if (!Items.some((c) => c.Type === "function" && c.Range.StartLine === 2 && c.Range.StartColumn === 4 && c.Range.EndColumn === 10)) {
+            failures.push(`GetSemanticClassification with File ${label}: ${JSON.stringify(Items)}`)
+        }
+    }
+
+    const inFile = { Id: id, File: "Program.fs", Line: 4, Column: 13, LineText: runLine }
+    const tooltip = signatureOf((await ask("GetTooltip", inFile, "FoundTooltip")).Tooltips)
+    if (!tooltip.startsWith("val greet:")) failures.push(`GetTooltip with File after ParseCode: ${tooltip}`)
+    const { Location } = await ask("GetDeclarationLocation", inFile, "FoundDeclarationLocation")
+    if (Location[0] !== "Found" || Location[1].FileName !== "Program.fs") failures.push(`GetDeclarationLocation with File after ParseCode: ${JSON.stringify(Location)}`)
+    const { Uses } = await ask("GetSymbolUses", inFile, "FoundSymbolUses")
+    if (Uses.length !== 2 || Uses.some((u) => u.Range.FileName !== "Program.fs")) failures.push(`GetSymbolUses with File after ParseCode: ${JSON.stringify(Uses)}`)
+    const completions = await ask("GetCompletions", { Id: id, File: "Program.fs", Line: 4, Column: 16, LineText: runLine }, "FoundCompletions")
+    if (!completions.Items.some((c) => c.FullName === "Demo.greet")) failures.push("GetCompletions with File after ParseCode: no Demo.greet")
+    const { Items } = await ask("GetSemanticClassification", { Id: id, File: "Program.fs" }, "FoundSemanticClassification")
+    if (!Items.some((c) => c.Type === "function" && c.Range.StartLine === 3 && c.Range.EndColumn === 9)) failures.push(`GetSemanticClassification with File after ParseCode: ${JSON.stringify(Items)}`)
+    const unknown = await ask("GetTooltip", { ...at, File: "Unknown.fs" }, "FoundTooltip")
+    if (unknown.Tooltips.length !== 0) failures.push(`GetTooltip with a File that is not parsed: ${JSON.stringify(unknown.Tooltips)}`)
+    console.log("  requests with and without File checked")
+}
+
+// A request that the worker cannot decode gets no answer, and the console has the name of the incorrect field.
+{
+    const id = "00000000-0000-0000-0000-000000000030"
+    const cases = [
+        ["a Line that is not an integer", ["GetTooltip", { Id: id, Line: 3.5, Column: 13, LineText: "" }], "Line"],
+        ["a Column that is not a number", ["GetTooltip", { Id: id, Line: 3, Column: "x", LineText: "" }], "Column"],
+        ["ChangeOptions without options", ["ChangeOptions", { Language: "python" }], "OtherFSharpOptions"],
+        ["a field that is absent", ["GetTooltip", { Id: id, Line: 3, Column: 13 }], "LineText"],
+        ["positional fields", ["CompileCode", "module Test"], "an object"],
+        ["an unknown request", ["GetTooltipForFile", { Id: id }], "GetTooltipForFile"],
+    ]
+    for (const [label, request, expected] of cases) {
+        consoleErrors.length = 0
+        post(request)
+        await new Promise((r) => setTimeout(r, 200))
+        const logged = consoleErrors.join("\n")
+        if (!logged.includes("Cannot decode") || !logged.includes(expected)) failures.push(`${label} should be logged with ${expected}: ${logged}`)
+        if (answers.length) failures.push(`${label} should get no answer: ${answers.splice(0).join(", ")}`)
+        console.log(`  undecodable request (${label}): ${logged.split("\n").slice(0, 2).join(" ").slice(0, 160)}`)
+    }
+    post(["CompileCode", { Code: "module Test\nlet a = 1", NotAField: 1 }])
+    const { Errors } = await answer("CompilationFinished")
+    if (Errors.length) failures.push(`a request with an unknown key failed: ${Errors[0].Message}`)
+}
+
+// A second worker gets only the required fields of each request.
+{
+    const minimal = startWorker()
+    const next = (expected) => answer(expected, minimal.answers)
+    const source = ["module Test", "#if FABLE_COMPILER_PYTHON", `let mark = "mark-python"`, "#endif", "#if FOO", "let hidden = 1", "#endif"].join("\n")
+    const files = [{ Name: "A.fs", Content: "module A\nlet a = 1" }, { Name: "B.fs", Content: "module B\nlet b = A.a" }]
+    try {
+        minimal.post(["CreateChecker", { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }])
+        const { Version } = await next("Loaded")
+        if (Version !== ctx.__FABLE_STANDALONE__.init().Version) failures.push(`Loaded has the version ${Version}`)
+
+        minimal.post(["CompileFiles", { Files: files }])
+        const all = await next("CompilationsFinished")
+        if (all.Code.length !== 2 || all.Language !== "javascript" || all.Errors.length) {
+            failures.push(`CompileFiles without FilesToEmit: ${all.Code.length} modules, ${all.Language}, ${all.Errors.length} errors`)
+        }
+        for (const [label, filesToEmit] of [["null", null], ["empty", []]]) {
+            minimal.post(["CompileFiles", { Files: files, FilesToEmit: filesToEmit }])
+            const same = await next("CompilationsFinished")
+            if (JSON.stringify(same.Code) !== JSON.stringify(all.Code)) failures.push(`CompileFiles with FilesToEmit ${label} did not give all the files`)
+        }
+        minimal.post(["CompileFiles", { Files: files, FilesToEmit: ["B.fs"] }])
+        const one = await next("CompilationsFinished")
+        if (one.Code.length !== 1 || one.Code[0] !== all.Code[1]) failures.push("CompileFiles with FilesToEmit B.fs did not give B.fs only")
+
+        minimal.post(["ChangeOptions", { Language: "python", OtherFSharpOptions: ["--define:FOO"] }])
+        minimal.post(["ChangeOptions", { Language: "python", OtherFSharpOptions: [] }])
+        minimal.post(["CompileCode", { Code: source }])
+        const python = await next("CompilationFinished")
+        if (python.Language !== "python" || !python.Code.includes("mark-python") || python.Code.includes("hidden")) {
+            failures.push(`ChangeOptions with empty OtherFSharpOptions: ${python.Language}, ${python.Code}`)
+        }
+
+        minimal.post(["Tokenize", { Id: "00000000-0000-0000-0000-000000000040", Source: source }])
+        const withoutDefines = await next("Tokenized")
+        minimal.post(["Tokenize", { Id: "00000000-0000-0000-0000-000000000041", Source: source, Defines: ["FOO"] }])
+        const withDefines = await next("Tokenized")
+        if (!withoutDefines.Lines[5]?.every((t) => t.Color === "inactiveCode")) failures.push("Tokenize without Defines: the code under #if FOO should be inactive")
+        if (withDefines.Lines[5]?.[0]?.Color !== "keyword") failures.push("Tokenize with Defines: the code under #if FOO should be active")
+        if (withDefines.Id !== "00000000-0000-0000-0000-000000000041") failures.push(`Tokenized has the Id ${withDefines.Id}`)
+        console.log("  requests with only the required fields checked")
+    } catch (e) {
+        failures.push(`requests with only the required fields: ${e?.message ?? e}`)
+    }
 }
 
 if (failures.length) {

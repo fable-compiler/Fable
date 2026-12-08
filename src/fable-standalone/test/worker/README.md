@@ -42,9 +42,14 @@ It repeats this for different user file names, and through the manager with its 
 
 It sends `CreateChecker` requests that cannot load: a precompiled library of a different Fable
 version, an assembly that gives an HTTP error, a network error or a response that is not an assembly,
-and a `precompiledInfo` with an incorrect shape. It checks that each `LoadFailed` message names the cause.
+and a `PrecompiledInfo` with an incorrect shape. It checks that each `LoadFailed` message names the cause.
 It sends a `CreateChecker` request with a missing field during a load that fails, during a load that
 succeeds and after `Loaded`. It checks that only the first one gets `LoadFailed`.
+
+It sends the requests that have an optional `File` with the field, without the field and with `null`,
+and checks that the answer is for the correct file. It sends requests that the worker cannot decode,
+and checks that there is no answer and that the console has the name of the incorrect field.
+It starts a second worker and sends each request with only its required fields.
 
 It creates checkers with a reference for which `readAllBytes` returns no bytes or bytes that are not
 an assembly, and checks that each error
