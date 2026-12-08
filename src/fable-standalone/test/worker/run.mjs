@@ -9,6 +9,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
+import v8 from "node:v8"
 import vm from "node:vm"
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
@@ -35,8 +36,7 @@ const precompiledInfo = (() => {
             OutPath: OutPath ? path.resolve(precompiledDir, OutPath[1]) : null,
         })),
         InlineExprHeaders: info.InlineExprHeaders,
-        InlineExprChunks: info.InlineExprHeaders.map((_, i) =>
-            fs.readFileSync(path.join(precompiledModules, "inline_exprs", `inline_exprs_${i}.browser.json`), "utf8")),
+        InlineExprChunkUrls: info.InlineExprHeaders.map((_, i) => `file:///precompiled/inline_exprs/inline_exprs_${i}.browser.json`),
     }
 })()
 
@@ -51,9 +51,16 @@ const headroom = []
 const requestHeadroom = []
 const consoleErrors = []
 
+// URLs that the name of the file does not resolve, with the path of a file or the bytes of the response
+const routes = new Map()
+// Milliseconds before the response of a URL
+const delays = new Map()
+
 const startWorker = () => {
     let onMessage = null
     const answers = []
+    const fetched = []
+    const served = []
     const ctx = {
         console: { ...console, error: (...args) => { consoleErrors.push(args.map(String).join(" ")); console.error(...args) } },
         setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
@@ -62,15 +69,18 @@ const startWorker = () => {
         postMessage: (msg) => answers.push(msg),
         importScripts: (p) => vm.runInContext(fs.readFileSync(path.join(dist, p), "utf8"), ctx, { filename: p }),
         fetch: async (url) => {
-            const file = [libDir, precompiledModules]
+            fetched.push(url)
+            const file = routes.get(url) ?? [libDir, precompiledModules, precompiledModules && path.join(precompiledModules, "inline_exprs")]
                 .filter(Boolean)
-                .map((dir) => path.join(dir, path.basename(url)))
+                .map((dir) => path.join(dir, path.basename(url).replace(/\.txt$/, "")))
                 .find((candidate) => fs.existsSync(candidate))
             if (url.includes("Offline.Lib")) throw new TypeError("fetch failed")
             if (url.includes("Html.Lib")) return { ok: true, arrayBuffer: async () => new TextEncoder().encode("<!DOCTYPE html>").buffer }
             if (!file) return { ok: false, status: 404, statusText: "Not Found" }
-            const b = fs.readFileSync(file)
-            return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
+            if (delays.has(url)) await new Promise((r) => setTimeout(r, delays.get(url)))
+            served.push(url)
+            const b = Buffer.isBuffer(file) ? file : fs.readFileSync(file)
+            return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), text: async () => b.toString("utf8") }
         },
         reportHeadroom: (frames) => headroom.push(frames),
         reportRequestHeadroom: (frames) => requestHeadroom.push(frames),
@@ -80,7 +90,7 @@ const startWorker = () => {
     vm.createContext(ctx)
     vm.runInContext(fs.readFileSync(path.join(dist, "worker.min.js"), "utf8"), ctx, { filename: "worker.min.js" })
     const postRaw = (data) => onMessage({ data })
-    return { ctx, answers, postRaw, post: (request) => postRaw(JSON.stringify(request)) }
+    return { ctx, answers, fetched, served, postRaw, post: (request) => postRaw(JSON.stringify(request)) }
 }
 
 const main = startWorker()
@@ -156,6 +166,20 @@ const expectAnswers = (label, actual, expected) => {
     console.log(`${label}: ${actual || "no answer"}`)
 }
 
+const extraRefs = (...names) => names.map((Name) => ({ Name }))
+
+// Loads that fetch all the assemblies, but the checker cannot import them
+const domUrl = "https://cdn.example/packages/dom.bin?v=1"
+const truncatedUrl = "https://cdn.example/packages/truncated.bin"
+routes.set(domUrl, path.join(libDir, "Browser.Dom.dll"))
+routes.set(truncatedUrl, fs.readFileSync(path.join(libDir, "Browser.Dom.dll")).subarray(0, 3000))
+const badLoads = [
+    ["a truncated assembly", { ExtraRefs: [{ Name: "Browser.Dom", Url: truncatedUrl }] }, "Cannot import the assemblies"],
+    ["another assembly at the Url of FSharp.Core", { ExtraRefs: [{ Name: "FSharp.Core", Url: domUrl }] }, "Cannot import the assemblies"],
+    ["a Name with .dll", { ExtraRefs: [{ Name: "Browser.Dom.dll", Url: domUrl }] }, "Browser.Dom.dll"],
+    ["a reference in the options", { OtherFSharpOptions: ["-r:nope.dll"] }, "nope.dll"],
+]
+
 const exitOnFailure = () => {
     if (!failures.length) return
     console.error("\nFAILED")
@@ -192,7 +216,16 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
 // A checker that cannot load must answer LoadFailed with a message that names the cause.
 {
     const fableVersion = ctx.__FABLE_STANDALONE__.init().Version
-    const precompiledBy = (version) => ({ CompilerVersion: version, Files: [], InlineExprHeaders: [], InlineExprChunks: [] })
+    const precompiledBy = (version) => ({ CompilerVersion: version, Files: [], InlineExprHeaders: [], InlineExprChunkUrls: [] })
+    const withChunk = (url) => ({ ...precompiledBy(fableVersion), InlineExprHeaders: ["a"], InlineExprChunkUrls: [url] })
+    const missingChunk = "file:///precompiled/inline_exprs/inline_exprs_404.browser.json"
+    const offlineChunk = "file:///Offline.Lib/inline_exprs/inline_exprs_0.browser.json"
+    const htmlChunk = "file:///precompiled/inline_exprs/inline_exprs_html.browser.json"
+    routes.set(htmlChunk, Buffer.from("<!DOCTYPE html><title>App</title>"))
+    const truncatedChunk = "file:///precompiled/inline_exprs/inline_exprs_truncated.browser.json"
+    routes.set(truncatedChunk, Buffer.from('[["Library_twice",{"Args":[{"Name":"value","Type":"Int32"'))
+    const objectChunk = "file:///precompiled/inline_exprs/inline_exprs_object.browser.json"
+    routes.set(objectChunk, Buffer.from('{"Library_twice":{"Args":[]}}'))
     // precompiled_info.json has an object here, the worker takes an array
     const rawFiles = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`/lib/File${i}.fs`, { RootModule: `File${i}` }]))
     const cases = [
@@ -201,16 +234,25 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
         ["network error", "LoadFailed", ["Offline.Lib"], null, ["Offline.Lib.dll", "file:///assemblies/Offline.Lib.dll", "fetch failed"]],
         ["not an assembly", "LoadFailed", ["Html.Lib"], null, ["Html.Lib.dll", "file:///assemblies/Html.Lib.dll", "not an assembly"]],
         ["unsupported language", "LoadFailed", [], null, ["cobol"], "cobol"],
-        ["URL suffix", "LoadFailed", [], null, [".dll.txt: 404 Not Found"], "javascript", { RefsExtraSuffix: ".txt" }],
+        ["URL suffix", "LoadFailed", [], null, [".dll.gone: 404 Not Found"], "javascript", { RefsExtraSuffix: ".gone" }],
         ["URL with slashes at the end", "LoadFailed", ["Ghost.Lib"], null, ["file:///assemblies/Ghost.Lib.dll: 404 Not Found"], "javascript", { RefsDirUrl: "file:///assemblies//" }],
+        ["inline expressions, HTTP error", "LoadFailed", [], withChunk(missingChunk), ["inline expressions", missingChunk, "404 Not Found"]],
+        ["inline expressions, network error", "LoadFailed", [], withChunk(offlineChunk), ["inline expressions", offlineChunk, "fetch failed"]],
+        ["inline expressions, HTML response", "LoadFailed", [], withChunk(htmlChunk), ["inline expressions", htmlChunk, "not a file of inline expressions"]],
+        ["inline expressions, truncated file", "LoadFailed", [], withChunk(truncatedChunk), ["inline expressions", truncatedChunk, "not a file of inline expressions", "JSON"]],
+        ["inline expressions, JSON that is not an array", "LoadFailed", [], withChunk(objectChunk), ["inline expressions", objectChunk, "not an array"]],
+        ["inline expressions, fewer URLs than headers", "LoadFailed", [], { ...withChunk(missingChunk), InlineExprHeaders: ["a", "b"] }, ["1 InlineExprChunkUrls", "2 InlineExprHeaders"]],
+        ["inline expressions, URLs without headers", "LoadFailed", [], { ...withChunk(missingChunk), InlineExprHeaders: [] }, ["1 InlineExprChunkUrls", "0 InlineExprHeaders"]],
+        ...badLoads.map(([label, fields, expected]) => [label, "LoadFailed", [], null, ["Cannot import the assemblies", expected], "javascript", fields]),
+        ["contents of the inline expressions", "InvalidRequest", [], { CompilerVersion: fableVersion, Files: [], InlineExprHeaders: [], InlineExprChunks: [] }, ["Cannot decode the request", "InlineExprChunkUrls"]],
         ["malformed PrecompiledInfo", "InvalidRequest", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["Cannot decode the request", "PrecompiledInfo", "Files"]],
     ]
-    for (const [label, kind, extraRefs, info, expected, language = "javascript", urls = {}] of cases) {
+    for (const [label, kind, refs, info, expected, language = "javascript", urls = {}] of cases) {
         consoleErrors.length = 0
         const { Message: message } = await ask("CreateChecker", {
             RefsDirUrl: "file:///assemblies",
             Language: language,
-            ExtraRefs: extraRefs,
+            ExtraRefs: extraRefs(...refs),
             RefsExtraSuffix: null,
             OtherFSharpOptions: [],
             PrecompiledInfo: info,
@@ -234,7 +276,7 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
     lastId += 10
 
     expectAnswers("undecodable CreateChecker during a load that fails", await burst(() => {
-        post(["CreateChecker", { Id: id, RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [], ExtraRefs: ["Ghost.Lib"] }])
+        post(["CreateChecker", { Id: id, RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [], ExtraRefs: extraRefs("Ghost.Lib") }])
         post(undecodable(id + 1))
     }, 2), [`LoadFailed#${id}`, `InvalidRequest#${id + 1}`])
 
@@ -243,7 +285,7 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
             Id: id + 2,
             RefsDirUrl: "file:///assemblies",
             Language: "TypeScript",
-            ExtraRefs: precompiledInfo ? ["Fable.Precompiled"] : [],
+            ExtraRefs: precompiledInfo ? extraRefs("Fable.Precompiled") : [],
             OtherFSharpOptions: ["--define:FROM_CREATE_CHECKER"],
             PrecompiledInfo: precompiledInfo,
         }])
@@ -253,10 +295,6 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
     exitOnFailure()
 
     expectAnswers("undecodable CreateChecker after Loaded", await burst(() => post(undecodable(id + 4)), 1), [`InvalidRequest#${id + 4}`])
-
-    const { Message } = await ask("CreateChecker", { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }, "InvalidRequest")
-    if (!Message.includes("already loaded")) failures.push(`CreateChecker after Loaded: ${Message}`)
-    console.log(`CreateChecker after Loaded: ${Message}`)
 }
 console.log(`checker ready (${fs.readdirSync(libDir).filter((f) => f.endsWith(".dll")).length} assemblies)`)
 
@@ -520,7 +558,7 @@ if (precompiledInfo) {
         ["a file with no output", () => undefined, librarySources],
     ]
     const api = ["module Api", "open Fable.Core", `[<Import("useState", "react")>]`, "let useState: obj = jsNative", "let twice (x: int) = x * 2"].join("\n")
-    const main = [app, "let four = Api.twice 2", "let hook = Api.useState", `Fable.Core.JsInterop.importSideEffects "./x.css"`].join("\n")
+    const program = [app, "let four = Api.twice 2", "let hook = Api.useState", `Fable.Core.JsInterop.importSideEffects "./x.css"`].join("\n")
 
     for (const [label, toOutPath, expected] of hosts) {
         const hostInfo = {
@@ -532,14 +570,15 @@ if (precompiledInfo) {
                 return found && toOutPath(found)
             },
             InlineExprHeaders: precompiledInfo.InlineExprHeaders,
-            ReadInlineExprsChunk: (index) => precompiledInfo.InlineExprChunks[index],
+            ReadInlineExprsChunk: (index) =>
+                fs.readFileSync(path.join(precompiledModules, "inline_exprs", path.basename(precompiledInfo.InlineExprChunkUrls[index])), "utf8"),
         }
         for (const name of userFiles) {
             asked.length = 0
             const apiName = name.slice(0, name.lastIndexOf("/") + 1) + "Api.fs"
             const manager = ctx.__FABLE_STANDALONE__.init()
             const checker = manager.CreateChecker(references, readAllBytes, [])
-            const results = manager.ParseAndCheckProject(checker, "test.fsproj", [apiName, inlineFile(name), name], [api, inline, main], hostInfo)
+            const results = manager.ParseAndCheckProject(checker, "test.fsproj", [apiName, inlineFile(name), name], [api, inline, program], hostInfo)
             const received = []
             for (const file of [apiName, name]) {
                 const result = manager.CompileToTargetAst("fable-library-js", results, file, false, "javascript")
@@ -557,6 +596,8 @@ if (precompiledInfo) {
             console.log(`  TryGetOutPath for ${name}, ${label}: ${[...new Set(asked)].join(", ")}`)
         }
     }
+    const notFetched = precompiledInfo.InlineExprChunkUrls.filter((url) => !main.fetched.includes(url))
+    if (notFetched.length) failures.push(`the worker did not fetch ${notFetched.join(", ")}`)
 }
 
 // A reference that the host cannot read must be named in the error.
@@ -708,15 +749,15 @@ if (precompiledInfo) {
     expectMarks("worker, javascript", marksOf(javascriptCode.join("\n")), `${standard} FABLE_COMPILER_JAVASCRIPT`)
     if (javascriptLanguage !== "javascript") failures.push(`the answer should have the language javascript: ${javascriptLanguage}`)
 
-    const workerOptions = ["--typedArrays", ...hostDefines]
+    const workerOptions = [...hostDefines]
     await changeOptions("python", workerOptions)
     const host = await compile()
     expectMarks("worker, host passes the defines", marksOf(host.code), `${standard} FABLE_COMPILER_PYTHON CUSTOM debug`)
     if (host.checker === python.checker) failures.push("the worker did not make a new checker for new options")
 
     // The worker must keep its checker when the F# options and the language do not change.
-    for (const [language, options] of [["python", workerOptions], ["Python", workerOptions], ["py", workerOptions], ["python", hostDefines]]) {
-        await changeOptions(language, options)
+    for (const [language, options, typedArrays] of [["python", workerOptions], ["Python", workerOptions], ["py", workerOptions], ["python", hostDefines, false]]) {
+        await ask("ChangeOptions", { Language: language, OtherFSharpOptions: options, TypedArrays: typedArrays }, "OptionsChanged")
         const same = await compile()
         if (same.checker !== host.checker) failures.push(`the worker made a new checker for ${language} ${options.join(" ")}`)
     }
@@ -863,7 +904,7 @@ if (precompiledInfo) {
 
 {
     const id = lastId + 1
-    lastId += 20
+    lastId += 30
     const good = "module Test\nlet a = 1"
     const requests = [
         [["CompileCode", { Id: id, Code: good }], `CodeCompiled#${id}`],
@@ -877,7 +918,9 @@ if (precompiledInfo) {
         [["ChangeOptions", { Id: id + 7, Language: "python", OtherFSharpOptions: [] }], `OptionsChanged#${id + 7}`],
         [["CompileFiles", { Id: id + 8, Files: [{ Name: "Test.fs", Content: good }] }], `FilesCompiled#${id + 8}`],
         [["GetCompletions", { Id: id + 9, Line: 2, Column: 50, LineText: "let a = 1" }], `CompilerCrashed#${id + 9}`],
-        [["CreateChecker", { Id: id + 10, RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }], `InvalidRequest#${id + 10}`],
+        [["CreateChecker", { Id: id + 10, RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }], `Loaded#${id + 10}`],
+        [["GetSemanticClassification", { Id: id + 19 }], `FileNotParsed#${id + 19}`],
+        [["ParseCode", { Id: id + 20, Code: good }], `ParsedCode#${id + 20}`],
         [["GetSemanticClassification", { Id: id + 11 }], `FoundSemanticClassification#${id + 11}`],
         [["GetTooltip", { Id: id + 12, Line: 2, Column: 4, LineText: "let a = 1" }], `FoundTooltip#${id + 12}`],
         [["GetDeclarationLocation", { Id: id + 13, Line: 2, Column: 4, LineText: "let a = 1" }], `FoundDeclarationLocation#${id + 13}`],
@@ -934,7 +977,7 @@ if (precompiledInfo) {
         }, 7, minimal)
         expectAnswers("  requests during the load", duringLoad, [
             `Loaded#${id}`, `ParsedCode#${id + 1}`, `InvalidRequest#${id + 2}`, `OptionsChanged#${id + 3}`,
-            `CodeCompiled#${id + 4}`, `InvalidRequest#${id + 5}`, `Tokenized#${id + 6}`,
+            `CodeCompiled#${id + 4}`, `Loaded#${id + 5}`, `Tokenized#${id + 6}`,
         ])
         await request("ChangeOptions", { Language: "javascript", OtherFSharpOptions: [] }, "OptionsChanged")
 
@@ -972,6 +1015,399 @@ if (precompiledInfo) {
     if (Version !== ctx.__FABLE_STANDALONE__.init().Version) failures.push(`Loaded has the version ${Version}`)
     const notParsed = await ask("GetTooltip", { Line: 1, Column: 0, LineText: "" }, "FileNotParsed", loaded)
     if (notParsed.File !== "test.fs") failures.push(`GetTooltip before ParseCode: ${JSON.stringify(notParsed)}`)
+}
+
+// CreateChecker after Loaded replaces the libraries. A load that fails keeps the previous ones.
+{
+    const switching = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, switching)
+    const base = { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }
+    const load = (fields, expected = "Loaded") => request("CreateChecker", { ...base, ...fields }, expected)
+    const browser = { ExtraRefs: extraRefs("Browser.Dom", "Browser.Blob", "Browser.Event", "Browser.WebStorage") }
+    const ghost = { ExtraRefs: extraRefs("Ghost.Lib") }
+    const domLine = "let title = Browser.Dom.document.title"
+    const domSource = ["module Dom", domLine].join("\n")
+    const hardCount = (diagnostics) => diagnostics.filter((e) => e.Severity === "error").length
+    const expectState = (label, actual, expected) => {
+        if (JSON.stringify(actual) !== JSON.stringify(expected)) failures.push(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
+        console.log(`  ${label}: ${JSON.stringify(actual)}`)
+    }
+    const compileErrors = async (source = domSource) => hardCount((await request("CompileCode", { Code: source }, "CodeCompiled")).Diagnostics)
+    const descriptionCount = async () => (await request("GetCompletionDescription", { Name: "title" }, "FoundCompletionDescription")).Tooltips.length
+    // The requests are in the queue of the worker before CreateChecker has its answer
+    const queued = async (fields, expected) => {
+        const id = lastId + 1
+        lastId += 3
+        switching.post(["CreateChecker", { Id: id, ...base, ...fields }])
+        switching.post(["ParseCode", { Id: id + 1, Code: domSource }])
+        switching.post(["CompileCode", { Id: id + 2, Code: domSource }])
+        const first = await answer(expected, switching.answers)
+        const parsed = await answer("ParsedCode", switching.answers)
+        const compiled = await answer("CodeCompiled", switching.answers)
+        const ids = [first.Id, parsed.Id, compiled.Id].join(" ")
+        if (ids !== [id, id + 1, id + 2].join(" ")) failures.push(`requests behind CreateChecker: the answers have the Ids ${ids}`)
+        return [hardCount(parsed.Diagnostics) > 0, hardCount(compiled.Diagnostics) > 0]
+    }
+
+    try {
+        await load(browser)
+        expectState("switch: first load, errors", await compileErrors(), 0)
+        await request("ParseCode", { Code: domSource }, "ParsedCode")
+        await request("GetCompletions", { Line: 2, Column: 0, LineText: domLine }, "FoundCompletions")
+        expectState("switch: first load, descriptions", await descriptionCount(), 1)
+
+        const { Message } = await load(ghost, "LoadFailed")
+        if (!Message.includes("Ghost.Lib.dll")) failures.push(`switch that fails: ${Message}`)
+        expectState("switch that fails: errors with the old libraries", await compileErrors(), 0)
+        const kept = await request("GetTooltip", { Line: 2, Column: 4, LineText: domLine }, "FoundTooltip")
+        if (!signatureOf(kept.Tooltips).startsWith("val title:")) failures.push(`switch that fails: the parse results changed: ${signatureOf(kept.Tooltips)}`)
+        expectState("switch that fails: descriptions", await descriptionCount(), 1)
+        expectState("switch that fails: errors of the requests behind it", await queued(ghost, "LoadFailed"), [false, false])
+
+        const { Version } = await load({})
+        if (Version !== ctx.__FABLE_STANDALONE__.init().Version) failures.push(`the second Loaded has the version ${Version}`)
+        const notParsed = await request("GetTooltip", { Line: 2, Column: 4, LineText: domLine }, "FileNotParsed")
+        if (notParsed.File !== "test.fs") failures.push(`switch: the parse results were kept: ${JSON.stringify(notParsed)}`)
+        expectState("switch to other assemblies: descriptions", await descriptionCount(), 0)
+        expectState("switch to other assemblies: errors", await compileErrors() > 0, true)
+        expectState("switch that fails: errors of the requests behind it, other assemblies", await queued(ghost, "LoadFailed"), [true, true])
+        expectState("switch back: errors of the requests behind it", await queued(browser, "Loaded"), [false, false])
+        expectState("switch to other assemblies: errors of the requests behind it", await queued({}, "Loaded"), [true, true])
+        await load(browser)
+        expectState("switch back: errors", await compileErrors(), 0)
+
+        for (const [label, fields] of badLoads) {
+            await load({ ...browser, ...fields }, "LoadFailed")
+            expectState(`switch that fails (${label}): errors with the old libraries`, await compileErrors(), 0)
+        }
+        const badOptions = await request("ChangeOptions", { Language: "python", OtherFSharpOptions: ["-r:nope.dll"] }, "CompilerCrashed")
+        if (!badOptions.Message.includes("nope.dll")) failures.push(`ChangeOptions that fails: ${badOptions.Message}`)
+        const afterBadOptions = await request("CompileCode", { Code: domSource }, "CodeCompiled")
+        expectState("ChangeOptions that fails: language and errors with the old options", [afterBadOptions.Language, hardCount(afterBadOptions.Diagnostics)], ["javascript", 0])
+
+        if (precompiledInfo) {
+            const app = ["module App", `let parsed = Library.parse "1"`, "let next = Library.next 1"].join("\n")
+            const precompiled = { ExtraRefs: extraRefs("Fable.Precompiled"), PrecompiledInfo: precompiledInfo }
+            await load(precompiled)
+            expectState("precompiled library present: errors", await compileErrors(app), 0)
+            await load({})
+            expectState("precompiled library absent: errors", await compileErrors(app) > 0, true)
+            await load({ ...precompiled, PrecompiledInfo: { ...precompiledInfo, CompilerVersion: "0.0.1" } }, "LoadFailed")
+            expectState("precompiled library that fails to load: errors", await compileErrors(app) > 0, true)
+            await load(precompiled)
+            await load(ghost, "LoadFailed")
+            const missingChunk = "file:///precompiled/inline_exprs/inline_exprs_404.browser.json"
+            const chunk = await load({ ...precompiled, PrecompiledInfo: { ...precompiledInfo, InlineExprChunkUrls: [missingChunk] } }, "LoadFailed")
+            if (!chunk.Message.includes(missingChunk)) failures.push(`a chunk URL that fails: ${chunk.Message}`)
+            expectState("precompiled library present again, then two switches that fail: errors", await compileErrors(app), 0)
+        }
+    } catch (e) {
+        failures.push(`switch of libraries: ${e?.message ?? e}`)
+    }
+}
+
+// ExtraRefs: an item with Url uses that URL exactly, an item without Url uses RefsDirUrl and RefsExtraSuffix.
+{
+    const perUrl = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, perUrl)
+    const coreUrl = "https://cdn.example/core/fsharp-core"
+    routes.set(coreUrl, path.join(libDir, "FSharp.Core.dll"))
+    const base = { RefsDirUrl: "file:///assemblies/", RefsExtraSuffix: ".txt", Language: "javascript", OtherFSharpOptions: [] }
+    const refs = [
+        { Name: "Browser.Dom", Url: domUrl },
+        { Name: "Browser.Blob" },
+        { Name: "Browser.Event", Url: null },
+        { Name: "Browser.WebStorage" },
+        { Name: "FSharp.Core", Url: coreUrl },
+        { Name: "System.Runtime" },
+    ]
+    try {
+        await request("CreateChecker", base, "Loaded")
+        const coreCount = perUrl.fetched.length
+        perUrl.fetched.length = 0
+        await request("CreateChecker", { ...base, ExtraRefs: refs }, "Loaded")
+        const fetched = perUrl.fetched.slice().sort()
+        const count = (url) => fetched.filter((found) => found === url).length
+        const expected = [domUrl, coreUrl, "file:///assemblies/Browser.Blob.dll.txt", "file:///assemblies/Browser.Event.dll.txt", "file:///assemblies/System.Runtime.dll.txt"]
+        for (const url of expected) {
+            if (count(url) !== 1) failures.push(`ExtraRefs: ${url} was fetched ${count(url)} times`)
+        }
+        const other = fetched.filter((url) => /Browser\.Dom\.dll|FSharp\.Core\.dll/.test(url))
+        if (other.length) failures.push(`ExtraRefs: an assembly that has a Url was also fetched from ${other.join(", ")}`)
+        if (fetched.length !== coreCount + 4) failures.push(`ExtraRefs: expected ${coreCount + 4} fetches, got ${fetched.length}`)
+        if (new Set(fetched).size !== fetched.length) failures.push("ExtraRefs: an assembly was fetched two times")
+        const { Diagnostics } = await request("CompileCode", { Code: "module Dom\nlet title = Browser.Dom.document.title" }, "CodeCompiled")
+        if (Diagnostics.length) failures.push(`ExtraRefs: the assembly of a Url is not usable: ${Diagnostics[0].Message}`)
+        console.log(`  ExtraRefs: ${fetched.length} fetches, ${coreCount} for the core assemblies only, ${[domUrl, coreUrl].join(", ")}`)
+
+        const missingUrl = "https://cdn.example/missing/dom.bin"
+        const { Message } = await request("CreateChecker", { ...base, ExtraRefs: [{ Name: "Browser.Dom", Url: missingUrl }] }, "LoadFailed")
+        if (!Message.includes(`Cannot load Browser.Dom.dll from ${missingUrl}: 404 Not Found`)) failures.push(`ExtraRefs with a Url that fails: ${Message}`)
+        const names = await request("CreateChecker", { ...base, ExtraRefs: ["Browser.Dom"] }, "InvalidRequest")
+        if (!names.Message.includes("ExtraRefs")) failures.push(`ExtraRefs with a name only: ${names.Message}`)
+        console.log(`  ExtraRefs with a name only: ${names.Message.replace(/\s+/g, " ").slice(0, 130)}`)
+    } catch (e) {
+        failures.push(`ExtraRefs: ${e?.message ?? e}`)
+    }
+}
+
+// FableLibraryUrl is the base of the fable-library imports, for JavaScript and TypeScript only.
+{
+    const library = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, library)
+    const base = { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }
+    const source = ["module Test", "let length = List.length [ 1 ]", `let text = sprintf "%i" length`].join("\n")
+    const codeOf = async (code = source) => {
+        const { Code, Diagnostics } = await request("CompileCode", { Code: code }, "CodeCompiled")
+        if (Diagnostics.length) failures.push(`FableLibraryUrl: ${Diagnostics[0].Message}`)
+        return Code
+    }
+    const importsOf = async (code) => [...(await codeOf(code)).matchAll(/from "([^"]+)"/g)].map((m) => m[1]).sort().join(" ")
+    const expectImports = (label, actual, expected) => {
+        if (actual !== expected) failures.push(`FableLibraryUrl (${label}): expected the imports ${expected}, got ${actual}`)
+        console.log(`  FableLibraryUrl (${label}): ${actual}`)
+    }
+    const changeLanguage = (language) => request("ChangeOptions", { Language: language, OtherFSharpOptions: [] }, "OptionsChanged")
+    try {
+        for (const [label, fields] of [["absent", {}], ["null", { FableLibraryUrl: null }]]) {
+            await request("CreateChecker", { ...base, ...fields }, "Loaded")
+            expectImports(label, await importsOf(), "fable-library-js/List.js fable-library-js/String.js")
+        }
+        await changeLanguage("typescript")
+        const typescript = (await importsOf()).replaceAll("fable-library-ts/", "https://example.com/lib/")
+        const others = {}
+        for (const [language, library] of [["python", "fable_library_py"], ["beam", "fable_string"], ["dart", "fable-library-dart"], ["rust", "fable_library_rust"]]) {
+            await changeLanguage(language)
+            others[language] = await codeOf()
+            if (!others[language].includes(library)) failures.push(`the ${language} code does not use ${library}: ${others[language]}`)
+        }
+
+        for (const [label, url] of [["no final slash", "https://example.com/lib"], ["final slash", "https://example.com/lib/"]]) {
+            await request("CreateChecker", { ...base, FableLibraryUrl: url }, "Loaded")
+            expectImports(`${label}, javascript`, await importsOf(), "https://example.com/lib/List.js https://example.com/lib/String.js")
+            await changeLanguage("typescript")
+            expectImports(`${label}, typescript`, await importsOf(), typescript)
+            for (const language of Object.keys(others)) {
+                await changeLanguage(language)
+                if (await codeOf() !== others[language]) failures.push(`FableLibraryUrl (${label}) changed the ${language} code`)
+            }
+            await changeLanguage("js")
+            expectImports(`${label}, javascript after other languages`, await importsOf(), "https://example.com/lib/List.js https://example.com/lib/String.js")
+        }
+
+        if (precompiledInfo) {
+            await request("CreateChecker", { ...base, FableLibraryUrl: "/lib/", ExtraRefs: extraRefs("Fable.Precompiled"), PrecompiledInfo: precompiledInfo }, "Loaded")
+            const app = ["module App", `let parsed = Library.parse "1"`, "let length = List.length [ 1 ]", "let next = Library.next 1"].join("\n")
+            expectImports("inline member of a precompiled library", await importsOf(app), [path.resolve(precompiledDir, "Library.js"), "/lib/Int32.js", "/lib/List.js", "/lib/Types.js"].sort().join(" "))
+        }
+    } catch (e) {
+        failures.push(`FableLibraryUrl: ${e?.message ?? e}`)
+    }
+}
+
+// TypedArrays: absent means true. A change of TypedArrays keeps the checker.
+{
+    const typed = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, typed)
+    const base = { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }
+    const source = "module Test\nlet numbers = [| 1; 2 |]"
+    const compile = async () => {
+        const { Code, Diagnostics, Stats } = await request("CompileCode", { Code: source }, "CodeCompiled")
+        if (Diagnostics.length) failures.push(`TypedArrays: ${Diagnostics[0].Message}`)
+        return { typedArray: Code.includes("new Int32Array([1, 2])"), plainArray: Code.includes("numbers = [1, 2]"), checker: Stats.FCS_checker }
+    }
+    const cases = [["absent", {}, true], ["null", { TypedArrays: null }, true], ["true", { TypedArrays: true }, true], ["false", { TypedArrays: false }, false]]
+    const expectArray = (label, found, expected) => {
+        if (found.typedArray !== expected || found.plainArray === expected) failures.push(`TypedArrays ${label}: expected ${expected ? "a typed array" : "an array"}`)
+    }
+    try {
+        for (const [label, fields, expected] of cases) {
+            await request("CreateChecker", { ...base, ...fields }, "Loaded")
+            expectArray(`${label} in CreateChecker`, await compile(), expected)
+        }
+        // The last CreateChecker has TypedArrays false: ChangeOptions replaces it, also when it is absent
+        const { checker } = await compile()
+        for (const [label, fields, expected] of [...cases, ...cases.slice().reverse()]) {
+            await request("ChangeOptions", { Language: "javascript", OtherFSharpOptions: [], ...fields }, "OptionsChanged")
+            const found = await compile()
+            expectArray(`${label} in ChangeOptions`, found, expected)
+            if (found.checker !== checker) failures.push(`TypedArrays ${label} in ChangeOptions made a new checker`)
+        }
+        console.log("  TypedArrays absent, null, true and false checked")
+
+        // The worker gives all of OtherFSharpOptions to the F# compiler, which ignores these
+        for (const option of ["--typedArrays", "--clampByteArrays", "--sourceMaps"]) {
+            await request("ChangeOptions", { Language: "javascript", OtherFSharpOptions: [option], TypedArrays: false }, "OptionsChanged")
+            expectArray(`false with ${option} in OtherFSharpOptions`, await compile(), false)
+        }
+    } catch (e) {
+        failures.push(`TypedArrays: ${e?.message ?? e}`)
+    }
+}
+
+// A precompiled library with files in two directories.
+if (precompiledInfo) {
+    const library = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, library)
+    const load = (info) => request("CreateChecker", {
+        RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [], ExtraRefs: extraRefs("Fable.Precompiled"), PrecompiledInfo: info,
+    }, "Loaded")
+    // Nested.viaLibrary is inline and calls Library.next, of a file in another directory
+    const app = ["module App", "let three = Nested.viaLibrary 2", "let next = Library.next 1"].join("\n")
+    try {
+        await load({ ...precompiledInfo, InlineExprChunkUrls: [] })
+        const noInline = await request("CompileCode", { Code: app }, "CodeCompiled")
+        if (!noInline.Diagnostics.some((e) => e.Severity === "error" && e.Message.includes("Cannot find the body of inline member"))) {
+            failures.push(`no InlineExprChunkUrls: a call to an inline member should give an error: ${JSON.stringify(noInline.Diagnostics)}`)
+        }
+        const notInline = await request("CompileCode", { Code: "module App\nlet next = Library.next 1" }, "CodeCompiled")
+        if (notInline.Diagnostics.length) failures.push(`no InlineExprChunkUrls: a call to a member that is not inline: ${notInline.Diagnostics[0].Message}`)
+
+        // One inline expression in each chunk. The responses come in the reverse order.
+        const exprs = JSON.parse(fs.readFileSync(path.join(precompiledModules, "inline_exprs", "inline_exprs_0.browser.json"), "utf8"))
+        const urls = exprs.map((_, i) => `https://cdn.example/inline_exprs/${i}.json`)
+        exprs.forEach((expr, i) => routes.set(urls[i], Buffer.from(JSON.stringify([expr]))))
+        urls.forEach((url, i) => delays.set(url, 100 * (urls.length - i)))
+        await load({ ...precompiledInfo, InlineExprHeaders: exprs.map(([name]) => name), InlineExprChunkUrls: urls })
+        const order = library.served.filter((url) => urls.includes(url))
+        if (exprs.length < 2 || order.join(" ") !== urls.slice().reverse().join(" ")) failures.push(`the chunks should be served in the reverse order: ${order.join(" ")}`)
+        const both = await request("CompileCode", { Code: ["module App", `let parsed = Library.parse "1"`, "let three = Nested.viaLibrary 2"].join("\n") }, "CodeCompiled")
+        if (both.Diagnostics.length || !both.Code.includes("tryParse(") || !both.Code.includes("next(2)")) {
+            failures.push(`chunks served in the reverse order: ${JSON.stringify(both).slice(0, 600)}`)
+        }
+        console.log("  inline expressions: no URLs, and chunks served in the reverse order, checked")
+    } catch (e) {
+        failures.push(`precompiled library: ${e?.message ?? e}`)
+    }
+}
+
+// CompileCode gives its check to the editor requests, as ParseCode does. CompileFiles does not change the results.
+{
+    const editor = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, editor)
+    const singleLine = "let single (n: int) = n + 1"
+    const useLine = "let two = single 1"
+    const source = ["module Single", singleLine, useLine].join("\n")
+    const files = [{ Name: "A.fs", Content: `module A\n${singleLine}` }, { Name: "B.fs", Content: `module B\nopen A\n${useLine}` }]
+    const at = { Line: 3, Column: 13, LineText: useLine }
+    const tooltipOf = async (fields) => signatureOf((await request("GetTooltip", fields, "FoundTooltip")).Tooltips)
+    const expectTooltip = async (label, fields, expected) => {
+        const tooltip = await tooltipOf(fields)
+        if (!tooltip.startsWith(expected)) failures.push(`${label}: expected the tooltip ${expected}, got ${tooltip}`)
+    }
+    const expectEditorAnswers = async (label, file, fileName) => {
+        await expectTooltip(`GetTooltip ${label}`, { ...at, ...file }, "val single:")
+        const { Location } = await request("GetDeclarationLocation", { ...at, ...file }, "FoundDeclarationLocation")
+        if (Location[0] !== "Found" || Location[1].FileName !== fileName) failures.push(`GetDeclarationLocation ${label}: ${JSON.stringify(Location)}`)
+        const { Uses } = await request("GetSymbolUses", { ...at, ...file }, "FoundSymbolUses")
+        if (!Uses.some((u) => u.Range.StartLine === 3 && u.Range.StartColumn === 10)) failures.push(`GetSymbolUses ${label}: ${JSON.stringify(Uses)}`)
+        const { Items: completions } = await request("GetCompletions", { ...at, Column: 16, ...file }, "FoundCompletions")
+        if (!completions.some((c) => c.NameInList === "single")) failures.push(`GetCompletions ${label}: no single in ${completions.length} items`)
+        const { Items } = await request("GetSemanticClassification", { ...file }, "FoundSemanticClassification")
+        if (!Items.some((c) => c.Type === "function" && c.Range.StartLine === 3)) failures.push(`GetSemanticClassification ${label}: ${JSON.stringify(Items)}`)
+    }
+    try {
+        await request("CreateChecker", { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }, "Loaded")
+
+        const expectNotParsed = async (label, fields, file) => {
+            try {
+                const notParsed = await request("GetTooltip", fields, "FileNotParsed")
+                if (notParsed.File !== file) failures.push(`GetTooltip ${label}: ${JSON.stringify(notParsed)}`)
+            } catch (e) {
+                failures.push(`GetTooltip ${label}: ${e?.message ?? e}`)
+            }
+        }
+        await request("CompileFiles", { Files: files }, "FilesCompiled")
+        await expectNotParsed("for a file of CompileFiles", { ...at, File: "B.fs" }, "B.fs")
+        await expectNotParsed("without File after CompileFiles", at, "test.fs")
+
+        // CompileFiles keeps the results of ParseFile, and no editor request checks an old list of files
+        const helper = { Name: "Helper.fs", Content: "module Helper\nlet helper = 1" }
+        const added = { Name: "Added.fs", Content: "module Added\nlet added = 1" }
+        const program = (value) => ({ Name: "Program.fs", Content: `module Program\nlet total = Added.added + Helper.helper + ${value}` })
+        const inProgram = { File: "Program.fs", Line: 2, Column: 4, LineText: "let total = Added.added + Helper.helper + 1" }
+        const expectNoError = (label, { Diagnostics }) => {
+            if (Diagnostics.length) failures.push(`${label}: ${JSON.stringify(Diagnostics.map((e) => e.Message))}`)
+        }
+        await request("CompileFiles", { Files: [helper] }, "FilesCompiled")
+        expectNoError("ParseFile with an added file", await request("ParseFile", { File: "Program.fs", Files: [added, helper, program(1)] }, "ParsedCode"))
+        await expectTooltip("GetTooltip after ParseFile with an added file", inProgram, "val total: int")
+        await expectNotParsed("for a file of an older CompileFiles", { File: "Helper.fs", Line: 2, Column: 4, LineText: "let helper = 1" }, "Helper.fs")
+        expectNoError("ParseFile after a tooltip request", await request("ParseFile", { File: "Program.fs", Files: [added, helper, program(2)] }, "ParsedCode"))
+        expectNoError("CompileFiles after a tooltip request", await request("CompileFiles", { Files: [added, helper, program(3)], FilesToEmit: ["Program.fs"] }, "FilesCompiled"))
+        const changed = { Name: "Program.fs", Content: 'module Program\nlet total = "text"' }
+        expectNoError("CompileFiles with a changed file", await request("CompileFiles", { Files: [changed] }, "FilesCompiled"))
+        await expectTooltip("GetTooltip after CompileFiles with a changed file", inProgram, "val total: int")
+
+        await request("CompileCode", { Code: source }, "CodeCompiled")
+        await expectEditorAnswers("after CompileCode", {}, "test.fs")
+
+        // A compile with an F# error
+        const otherLine = useLine.replace("single", "other")
+        const withError = await request("CompileCode", { Code: [source.replaceAll("single", "other"), "let bad = undefinedThing"].join("\n") }, "CodeCompiled")
+        if (withError.Code !== "" || !withError.Diagnostics.some((e) => e.Severity === "error")) failures.push("CompileCode with an F# error gave code")
+        await expectTooltip("GetTooltip after CompileCode with an F# error", { ...at, LineText: otherLine }, "val other:")
+
+        // The checks of the checker that ChangeOptions replaced stay usable
+        await request("CompileCode", { Code: source }, "CodeCompiled")
+        await request("ParseFile", { File: "B.fs", Files: files }, "ParsedCode")
+        await request("ChangeOptions", { Language: "python", OtherFSharpOptions: ["--define:OTHER"] }, "OptionsChanged")
+        await expectEditorAnswers("after ChangeOptions", {}, "test.fs")
+        await expectEditorAnswers("with File after ChangeOptions", { File: "B.fs" }, "A.fs")
+        console.log("  editor requests after CompileCode, CompileFiles and ChangeOptions checked")
+    } catch (e) {
+        failures.push(`editor requests after a compile: ${e?.message ?? e}`)
+    }
+}
+
+// A request must not keep the state that was before it: a state with a checker is about 40 MB.
+{
+    v8.setFlagsFromString("--expose-gc")
+    const gc = vm.runInNewContext("gc")
+    const memory = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, memory)
+    const heap = async () => {
+        for (let i = 0; i < 4; i++) {
+            gc()
+            await new Promise((r) => setTimeout(r, 20))
+        }
+        return process.memoryUsage().heapUsed / 1e6
+    }
+    const load = async () => {
+        await request("CreateChecker", { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }, "Loaded")
+        await request("CompileCode", { Code: fixture[0].Content }, "CodeCompiled")
+    }
+    // ChangeOptions makes a new checker, and the requests after it replace all the results of the old one
+    const edit = async (i) => {
+        await request("ChangeOptions", { Language: i % 2 ? "python" : "javascript", OtherFSharpOptions: [] }, "OptionsChanged")
+        const file = { Name: "Program.fs", Content: `${fixture[0].Content}\nlet edit${i} = ${i}` }
+        await request("ParseCode", { Code: file.Content }, "ParsedCode")
+        await request("CompileCode", { Code: file.Content }, "CodeCompiled")
+        await request("ParseFile", { File: file.Name, Files: [file] }, "ParsedCode")
+        await request("CompileFiles", { Files: [file] }, "FilesCompiled")
+        await request("GetTooltip", { File: file.Name, Line: 3, Column: 5, LineText: "let value0 (input: int) =" }, "FoundTooltip")
+    }
+    // No parse request replaces the results of the compile. A state that stays alive adds about 40 MB for each request.
+    const compile = async (i) => {
+        await request("ChangeOptions", { Language: i % 2 ? "python" : "javascript", OtherFSharpOptions: [] }, "OptionsChanged")
+        await request("CompileCode", { Code: `${fixture[0].Content}\nlet edit${i} = ${i}` }, "CodeCompiled")
+    }
+    const expectStable = async (label, count, limit, run) => {
+        await run(0)
+        const before = await heap()
+        for (let i = 1; i <= count; i++) await run(i)
+        const added = await heap() - before
+        if (added > limit) failures.push(`${count} ${label} added ${added.toFixed(0)} MB to the heap`)
+        console.log(`  heap: ${count} ${label} added ${added.toFixed(0)} MB`)
+    }
+    try {
+        await load()
+        await expectStable("CreateChecker requests after Loaded", 4, 60, load)
+        await expectStable("ChangeOptions requests, each with one CompileCode request", 4, 30, compile)
+        await expectStable("ChangeOptions requests, each with parse, compile and tooltip requests", 4, 60, edit)
+    } catch (e) {
+        failures.push(`memory: ${e?.message ?? e}`)
+    }
 }
 
 const kinds = [

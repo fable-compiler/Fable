@@ -32,6 +32,35 @@ export function getAssemblyReader(getUrl, assemblies) {
         });
 }
 
+function fetchInlineExprChunk(url) {
+    return fetch(url)
+        .then(function (res) {
+            if (!res.ok) {
+                throw new Error(res.status + " " + res.statusText);
+            }
+            return res.text();
+        })
+        .then(function (text) {
+            let exprs;
+            try {
+                exprs = JSON.parse(text);
+            } catch (err) {
+                throw new Error("the response is not a file of inline expressions: " + err.message);
+            }
+            if (!Array.isArray(exprs)) {
+                throw new Error("the response is not a file of inline expressions: it is not an array");
+            }
+            return text;
+        })
+        .catch(function (err) {
+            throw new Error("Cannot load the inline expressions from " + url + ": " + err.message);
+        });
+}
+
+export function fetchInlineExprChunks(urls) {
+    return Promise.all(urls.map(fetchInlineExprChunk));
+}
+
 // JSON.stringify doesn't escape line/paragraph separators, which are not valid in JS.
 // https://github.com/expressjs/express/issues/1132
 export function escapeJsStringLiteral(str) {

@@ -9,8 +9,9 @@ The Fable compiler, compiled to JavaScript. It compiles F# code in environments 
 | `dist/bundle.min.js` | The compiler. It sets the global `__FABLE_STANDALONE__`. |
 | `dist/worker.min.js` | A web worker for the compiler. It loads `bundle.min.js` from its own directory. |
 | `dist/fable-library-js/` | The JavaScript runtime library that the compiled code imports. |
-| `src/Interfaces.fs` | The F# types of the compiler API. |
-| `src/Worker/Shared.fs` | The F# types of the worker messages. |
+| `src/Messages.fs` | The F# types of the worker messages and of their content. It depends on `Fable.Core` only. |
+| `src/Interfaces.fs` | The F# types of the compiler API. It uses the types of `src/Messages.fs`. |
+| `src/Worker/Shared.fs` | The `Thoth.Json` decoders of the worker messages, and `ObservableWorker`. |
 
 The package does not contain the .NET assemblies that the compiler reads. They are in `@fable-org/fable-metadata`.
 
@@ -118,7 +119,7 @@ worker.addEventListener("message", (event) => {
 - `Language` is one of the names in [Languages](#languages).
 - A file is an object with `Name` and `Content`.
 
-The F# types are `WorkerRequest` and `WorkerAnswer` in `src/Worker/Shared.fs`. An F# client encodes and decodes them with `Thoth.Json` (`Encode.Auto.toString`, `WorkerRequest.Decoder`, `WorkerAnswer.Decoder`).
+The F# types are `WorkerRequest` and `WorkerAnswer` in `src/Messages.fs`. Refer to [F# client](#f-client).
 
 ### Requests
 
@@ -126,8 +127,8 @@ All the requests have the required field `Id`.
 
 | Request | Other required fields | Optional fields | Answer |
 | --- | --- | --- | --- |
-| `CreateChecker` | `RefsDirUrl`, `Language`, `OtherFSharpOptions` | `ExtraRefs`, `RefsExtraSuffix`, `PrecompiledInfo` | `Loaded` or `LoadFailed` |
-| `ChangeOptions` | `Language`, `OtherFSharpOptions` | | `OptionsChanged` |
+| `CreateChecker` | `RefsDirUrl`, `Language`, `OtherFSharpOptions` | `ExtraRefs`, `RefsExtraSuffix`, `PrecompiledInfo`, `FableLibraryUrl`, `TypedArrays` | `Loaded` or `LoadFailed` |
+| `ChangeOptions` | `Language`, `OtherFSharpOptions` | `TypedArrays` | `OptionsChanged` |
 | `ParseCode` | `Code` | | `ParsedCode` |
 | `ParseFile` | `File`, `Files` | | `ParsedCode` |
 | `CompileCode` | `Code` | | `CodeCompiled` |
@@ -144,7 +145,7 @@ A request can also get one of these answers:
 
 | Answer | Condition |
 | --- | --- |
-| `InvalidRequest` | The worker cannot decode the request, the compiler is not loaded, or the request is `CreateChecker` and the compiler is loaded. |
+| `InvalidRequest` | The worker cannot decode the request, or the compiler is not loaded. |
 | `CompilerCrashed` | The compiler is loaded and the request fails. |
 
 The worker also writes an error to the console for a request that it cannot decode, for `LoadFailed` and for `CompilerCrashed`.
@@ -153,14 +154,16 @@ The worker also writes an error to the console for a request that it cannot deco
 | --- | --- | --- |
 | `Id` | integer | The identifier of the request. |
 | `RefsDirUrl` | string | The URL of the directory that has the assemblies. The assemblies are in the `lib` directory of `@fable-org/fable-metadata`. |
-| `ExtraRefs` | string[] | The names, without `.dll`, of the assemblies to load in addition to those of `Fable.Metadata.coreAssemblies`. Default: none. |
-| `RefsExtraSuffix` | string | A suffix for the assembly URLs. The worker fetches `<RefsDirUrl>/<name>.dll<RefsExtraSuffix>`. Default: no suffix. |
-| `OtherFSharpOptions` | string[] | Options for the F# compiler, and the Fable options `--typedArrays` and `--sourceMaps`. An empty array means no options. |
+| `ExtraRefs` | object[] | The assemblies to load in addition to those of `Fable.Metadata.coreAssemblies`. Refer to [`ExtraRefs`](#extrarefs). Default: none. |
+| `RefsExtraSuffix` | string | A suffix for the assembly URLs that the worker makes from `RefsDirUrl`. The worker fetches `<RefsDirUrl>/<name>.dll<RefsExtraSuffix>`. Default: no suffix. |
+| `OtherFSharpOptions` | string[] | Options for the F# compiler. An empty array means no options. Fable options such as `--typedArrays` have no effect here. |
+| `TypedArrays` | boolean | `true`: the output uses JavaScript typed arrays for the numeric arrays. `false`: it uses `Array`. Default: `true`. |
 | `PrecompiledInfo` | object | The data of a precompiled library. Default: no precompiled library. |
+| `FableLibraryUrl` | string | The base of the imports of the runtime library, for JavaScript and TypeScript. Refer to [`FableLibraryUrl`](#fablelibraryurl). Default: `fable-library-js` or `fable-library-ts`. |
 | `Code` | string | The F# source of one file. The name of the file is `test.fs`. |
 | `Files` | file[] | The files of the project, in the order of compilation. |
 | `File` of `ParseFile` | string | The `Name` of the file to check. |
-| `File` of the other requests | string | The `File` of a `ParseFile` request. Default: the file of `ParseCode`. |
+| `File` of the other requests | string | The `File` of a `ParseFile` request. Default: `test.fs`, the file of `ParseCode` and `CompileCode`. |
 | `FilesToEmit` | string[] | The `Name` of each file to compile. The worker checks all the files. Default: all the files. An empty array also means all the files. |
 | `Source` | string | The F# source to tokenize. |
 | `Defines` | string[] | The symbols that are defined for `#if`. Default: none. |
@@ -189,7 +192,7 @@ All the answers have the field `Id`.
 | `FoundDeclarationLocation` | `Location` |
 | `FoundSymbolUses` | `Uses` |
 
-The types of `Fable.Standalone` are in `src/Interfaces.fs`. A type that has `[<StringEnum>]` is a string in the JSON: the name of the case with a lowercase first letter, for example `"error"` or `"inactiveCode"`. A field with the value `None` is absent.
+The types of `Fable.Standalone` that the answers use are in `src/Messages.fs`. A type that has `[<StringEnum>]` is a string in the JSON: the name of the case with a lowercase first letter, for example `"error"` or `"inactiveCode"`. A field with the value `None` is absent.
 
 | Field | Type | Content |
 | --- | --- | --- |
@@ -200,7 +203,7 @@ The types of `Fable.Standalone` are in `src/Interfaces.fs`. A type that has `[<S
 | `Code` of `CodeCompiled` | string | The output. It is empty if there is an F# error. |
 | `Code` of `FilesCompiled` | string[] | The output of each file of `FilesToEmit`, in the same order. It is an empty array if there is an F# error. |
 | `Language` | string | The `Language` of the last `CreateChecker` or `ChangeOptions` request. |
-| `Stats` | object | The durations in milliseconds: `FCS_checker`, `FCS_parsing`, `Fable_transform`. |
+| `Stats` | object | The durations in milliseconds: `FCS_checker`, `FCS_parsing`, `Fable_transform`. `FCS_checker` is the time to make the checker and import the assemblies. |
 | `Lines` | `Fable.Standalone.Token[][]` | The tokens of each line of `Source`. |
 | `File` | string | The name of the file that is not parsed. It is `test.fs` if the request has no `File`. |
 | `Items` of `FoundSemanticClassification` | `Fable.Standalone.SemanticClassification[]` | The classified ranges of the file. |
@@ -211,13 +214,26 @@ The types of `Fable.Standalone` are in `src/Interfaces.fs`. A type that has `[<S
 
 A compilation is successful if no item of `Diagnostics` has the `Severity` `"error"`. If the error is from Fable, the `Code` of the item is `"FABLE"`, or `"EXCEPTION"` for an exception in the compiler, and the `Code` of the answer can have output.
 
-The worker answers `FileNotParsed` if no `ParseCode` or `ParseFile` request parsed the file. The `Items` of the last `FoundCompletions` answer do not change.
+The worker answers `FileNotParsed` if no `ParseCode`, `ParseFile` or `CompileCode` request checked the file. The `Items` of the last `FoundCompletions` answer do not change.
+
+`CompileCode` replaces the results of `test.fs`, as `ParseCode` does, also if the compilation has errors. `CompileFiles` does not change the results. To send requests that have `File` for a file of a project, send `ParseFile` first.
+
+`ChangeOptions` keeps the results. They are from the options of the request that checked the file.
 
 `FoundCompletionDescription` has an empty `Tooltips` if no item has the `Name`. If two items have the same `NameInList`, the worker uses the first.
 
 ### `CreateChecker`
 
 `CreateChecker` must be the first request. The worker keeps the requests that it receives during the load, and answers them after `Loaded` or `LoadFailed`.
+
+`CreateChecker` can be sent again after `Loaded`, to use other assemblies or another precompiled library in the same worker.
+
+| Answer | State of the worker |
+| --- | --- |
+| `Loaded` | The worker uses the assemblies, the precompiled library, the language and the options of the new request. It discards the results of `ParseCode`, `ParseFile` and `CompileCode`, and the completions. |
+| `LoadFailed` | The worker keeps the assemblies, the precompiled library, the language, the options, the parse results and the completions that it had before the request. |
+
+A request that comes during the load uses the new state after `Loaded`, and the previous state after `LoadFailed`.
 
 ```json
 ["Loaded", { "Id": 1, "Version": "5.14.0" }]
@@ -231,20 +247,60 @@ The worker answers `LoadFailed` in these conditions:
 
 - It cannot fetch an assembly. The message has the assembly name, the URL and the HTTP status or the network error.
 - A response is not an assembly. The message has the assembly name and the URL.
+- The F# compiler cannot import the assemblies. The message starts with `Cannot import the assemblies`. Examples: a file that is not complete, a `Name` that ends with `.dll`, a `-r:` option in `OtherFSharpOptions` for an assembly that is not loaded.
 - `PrecompiledInfo` is from a different Fable version. The message has the two versions.
+- It cannot fetch an item of `InlineExprChunkUrls`. The message has the URL and the HTTP status or the network error.
+- A response for an item of `InlineExprChunkUrls` is not a JSON array. Examples: an HTML page, a file that is not complete. The message has the URL and the cause.
+- `InlineExprChunkUrls` is not empty and does not have one URL for each item of `InlineExprHeaders`.
 - The language is not supported.
 
-After `LoadFailed`, the worker accepts a new `CreateChecker`.
+After a `LoadFailed` answer to the first `CreateChecker`, the compiler is not loaded. Send `CreateChecker` again.
+
+### `ExtraRefs`
+
+Each item of `ExtraRefs` is an object.
+
+| Field | Type | Content |
+| --- | --- | --- |
+| `Name` | string | The name of the assembly, without `.dll`. Required. |
+| `Url` | string | The URL of the assembly. The worker fetches this URL with no change. Default: `<RefsDirUrl>/<Name>.dll<RefsExtraSuffix>`. |
+
+```js
+const ExtraRefs = [
+    { Name: "Browser.Dom" },
+    { Name: "Fable.Precompiled", Url: "https://example.com/my-library/Fable.Precompiled.dll.txt" },
+]
+```
+
+To set the URL of an assembly of `Fable.Metadata.coreAssemblies`, add an item with its name and a `Url`. The worker loads each assembly one time.
+
+### `FableLibraryUrl`
+
+The output imports the runtime library from `<FableLibraryUrl>/<module>.js` in JavaScript, and from `<FableLibraryUrl>/<module>.ts` in TypeScript. A final `/` in `FableLibraryUrl` is optional.
+
+```js
+worker.postMessage(JSON.stringify(["CreateChecker", { Id: 1, RefsDirUrl: "https://example.com/metadata", Language: "javascript", OtherFSharpOptions: [], FableLibraryUrl: "https://example.com/fable-standalone/dist/fable-library-js" }]))
+```
+
+```js
+import { length } from "https://example.com/fable-standalone/dist/fable-library-js/List.js";
+```
+
+Without `FableLibraryUrl`, the import is `"fable-library-js/List.js"`, or `"fable-library-ts/List.ts"` in TypeScript.
+
+`ChangeOptions` does not change `FableLibraryUrl`. The other languages do not use it.
 
 ### `ChangeOptions`
 
-`ChangeOptions` sets the `Language` and the `OtherFSharpOptions` of the next requests. It replaces the values of `CreateChecker`.
+`ChangeOptions` sets the `Language`, the `OtherFSharpOptions` and the `TypedArrays` of the next requests. It replaces the values of `CreateChecker`. If `TypedArrays` is absent, the value is `true`.
 
 ```js
 worker.postMessage(JSON.stringify(["ChangeOptions", { Id: 3, Language: "python", OtherFSharpOptions: ["--define:MY_DEFINE"] }]))
 ```
 
-The worker answers `OptionsChanged`. If the language is not supported, it answers `CompilerCrashed` and keeps the previous values.
+The worker makes a new checker only if the `Language` or the `OtherFSharpOptions` change.
+
+The worker answers `OptionsChanged`. If the language is not supported, or the F# compiler cannot import the assemblies with the new options, it answers `CompilerCrashed` and keeps the previous values.
 
 ### `InvalidRequest`
 
@@ -258,7 +314,6 @@ The worker answers `InvalidRequest` in these conditions:
 - The name of the request is unknown.
 - A required field is absent or has an incorrect type.
 - The request is not `CreateChecker` and the compiler is not loaded.
-- The request is `CreateChecker` and the compiler is loaded.
 
 The worker does not do the request.
 
@@ -269,15 +324,40 @@ The worker does not do the request.
 | `CompilerVersion` | string | The `CompilerVersion` of `precompiled_info.json`. |
 | `Files` | object[] | One object for each file of `precompiled_info.json`: `Path`, `RootModule` and the optional `OutPath`. |
 | `InlineExprHeaders` | string[] | The `InlineExprHeaders` of `precompiled_info.json`. |
-| `InlineExprChunks` | string[] | The content of each `inline_exprs/inline_exprs_<index>.browser.json`, in the same order. |
+| `InlineExprChunkUrls` | string[] | The URL of each `inline_exprs/inline_exprs_<index>.browser.json`, in the order of `InlineExprHeaders`. The worker fetches them during the load. An empty array means no inline expressions: the worker ignores `InlineExprHeaders`, and a call to an inline member of the library gives an error. |
 
 In `precompiled_info.json`, `Files` is an object: each key is a path and each value has `RootModule` and `OutPath`. There, `OutPath` is `null` or `["Some", path]`. Convert it as follows:
 
 ```js
 const Files = Object.entries(info.Files).map(([Path, { RootModule, OutPath }]) => ({ Path, RootModule, OutPath: OutPath ? OutPath[1] : null }))
+const InlineExprChunkUrls = info.InlineExprHeaders.map((_, index) => `https://example.com/my-library/fable_modules/inline_exprs/inline_exprs_${index}.browser.json`)
 ```
 
 `OutPath` is the path that the output uses to import the file. `test/worker/run.mjs` has an example.
+
+### F# client
+
+Add `src/Messages.fs` to the project of the client. It has the types of the requests, of the answers and of their content.
+
+With `Thoth.Json`, add `src/Worker/Shared.fs` after it. Encode a request with `Encode.Auto.toString`. Decode an answer with `WorkerAnswer.Decoder`, or use `ObservableWorker`.
+
+With `Thoth.Json.Core`, `Thoth.Json.Core.Auto` and `Thoth.Json.JavaScript`, do not add `src/Worker/Shared.fs`:
+
+```fsharp
+open Thoth.Json.Core
+open Thoth.Json.Core.Auto
+open Thoth.Json.JavaScript
+open Fable.WebWorker
+
+let requestEncoder = Encode.Auto.generateEncoderCached<WorkerRequest>()
+let answerDecoder = Decode.Auto.generateDecoderCached<WorkerAnswer>()
+
+let encode (request: WorkerRequest) : string =
+    Encode.toString 0 (requestEncoder request)
+
+let decode (data: string) : Result<WorkerAnswer, string> =
+    Decode.fromString answerDecoder data
+```
 
 ## Precompiled libraries
 
@@ -291,5 +371,5 @@ With the compiler API:
 
 With the worker:
 
-- Add `Fable.Precompiled` to the `ExtraRefs` of `CreateChecker`.
+- Add `{ Name: "Fable.Precompiled" }` to the `ExtraRefs` of `CreateChecker`.
 - Pass the `PrecompiledInfo` field in `CreateChecker`.

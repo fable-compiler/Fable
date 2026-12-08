@@ -30,6 +30,8 @@ let FableInit: IFableInit = jsNative
 let getAssemblyReader (_getBlobUrl: string -> string, _refs: string[]) : JS.Promise<string -> byte[]> =
     importMember "./util.js"
 
+let fetchInlineExprChunks (_urls: string[]) : JS.Promise<string[]> = importMember "./util.js"
+
 let escapeJsStringLiteral (str: string) : string = importMember "./util.js"
 
 let measureTime f arg =
@@ -53,9 +55,10 @@ type FableState =
         References: string[]
         Reader: string -> byte[]
         OtherFSharpOptions: string[]
-        FableOptions: string[]
+        TypedArrays: bool option
         Language: string
         PrecompiledInfo: PrecompiledState option
+        FableLibraryUrl: string option
     }
 
 type State =
@@ -63,6 +66,14 @@ type State =
         Fable: FableState option
         CurrentResults: Map<string, IParseAndCheckResults>
         CurrentCompletions: CompletionItem[]
+    }
+
+// A Map.empty made in the request handler has a comparer closure that keeps the previous state alive
+let private emptyState =
+    {
+        Fable = None
+        CurrentResults = Map.empty
+        CurrentCompletions = [||]
     }
 
 /// Map a REPL language string to its fable-library directory name (used as the
@@ -83,7 +94,12 @@ let private fableLibraryDir (language: string) =
     | "erlang" -> "fable-library-beam"
     | _ -> failwith $"Unsupported language: %s{language}"
 
-type SourceWriter(sourceMaps: bool, language: string) =
+let private fableLibrary (fable: FableState) =
+    match fableLibraryDir fable.Language, fable.FableLibraryUrl with
+    | ("fable-library-js" | "fable-library-ts"), Some url -> url
+    | dir, _ -> dir
+
+type SourceWriter(language: string) =
     let sb = System.Text.StringBuilder()
 
     interface Fable.Standalone.IWriter with
@@ -101,48 +117,84 @@ type SourceWriter(sourceMaps: bool, language: string) =
 
     member _.Result = sb.ToString()
 
-// detect (and remove) the non-F# compiler options to avoid changing msg contract
-let private nonFSharpOptions =
-    set [ "--typedArrays"; "--clampByteArrays"; "--sourceMaps" ]
+let private createChecker (manager: IFableManager) references reader otherFSharpOptions language =
+    measureTime
+        (fun () ->
+            let checker =
+                manager.CreateChecker(references, reader, otherFSharpOptions, language)
 
-let private splitOptions (otherFSharpOptions: string[]) =
-    otherFSharpOptions |> Array.partition (fun x -> Set.contains x nonFSharpOptions)
+            // The checker imports the assemblies at its first use. ClearCache is a first use.
+            try
+                manager.ClearCache checker
+            with er ->
+                failwith $"Cannot import the assemblies: %s{er.Message}"
+
+            checker
+        )
+        ()
 
 let private createFableState (request: Request.CreateChecker) =
     async {
-        let fableOptions, otherFSharpOptions = splitOptions request.OtherFSharpOptions
+        let extraRefs = defaultArg request.ExtraRefs [||]
+
+        let urls =
+            extraRefs
+            |> Array.choose (fun extra -> extra.Url |> Option.map (fun url -> extra.Name, url))
+            |> Map
 
         let getBlobUrl name =
-            request.RefsDirUrl.TrimEnd('/')
-            + "/"
-            + name
-            + ".dll"
-            + (defaultArg request.RefsExtraSuffix "")
+            match Map.tryFind name urls with
+            | Some url -> url
+            | None ->
+                request.RefsDirUrl.TrimEnd('/')
+                + "/"
+                + name
+                + ".dll"
+                + (defaultArg request.RefsExtraSuffix "")
 
         let manager = FableInit.init ()
 
         // A precompiled library is only readable by the Fable that wrote it
-        let precompiledFiles =
-            request.PrecompiledInfo
-            |> Option.map (fun info ->
-                if info.CompilerVersion <> manager.Version then
-                    failwith
-                        $"Library was precompiled using Fable v%s{info.CompilerVersion} but you're using v%s{manager.Version}. Please use same version."
+        let! precompiledInfo =
+            async {
+                match request.PrecompiledInfo with
+                | None -> return None
+                | Some info ->
+                    if info.CompilerVersion <> manager.Version then
+                        failwith
+                            $"Library was precompiled using Fable v%s{info.CompilerVersion} but you're using v%s{manager.Version}. Please use same version."
 
-                {
-                    Files = info.Files |> Array.map (fun f -> f.Path, f) |> Map
-                    InlineExprHeaders = info.InlineExprHeaders
-                    InlineExprChunks = info.InlineExprChunks
-                }
-            )
+                    let headers =
+                        if Array.isEmpty info.InlineExprChunkUrls then
+                            [||]
+                        else
+                            info.InlineExprHeaders
+
+                    if info.InlineExprChunkUrls.Length <> headers.Length then
+                        failwith
+                            $"PrecompiledInfo has %d{info.InlineExprChunkUrls.Length} InlineExprChunkUrls and %d{headers.Length} InlineExprHeaders. Give one URL for each header, or no URL."
+
+                    let! chunks = fetchInlineExprChunks info.InlineExprChunkUrls |> Async.AwaitPromise
+
+                    return
+                        Some
+                            {
+                                Files = info.Files |> Array.map (fun f -> f.Path, f) |> Map
+                                InlineExprHeaders = headers
+                                InlineExprChunks = chunks
+                            }
+            }
 
         let references =
-            Array.append Fable.Metadata.coreAssemblies (defaultArg request.ExtraRefs [||])
+            extraRefs
+            |> Array.map _.Name
+            |> Array.append Fable.Metadata.coreAssemblies
+            |> Array.distinct
 
         let! reader = getAssemblyReader (getBlobUrl, references) |> Async.AwaitPromise
 
         let (checker, checkerTime) =
-            measureTime (fun () -> manager.CreateChecker(references, reader, otherFSharpOptions, request.Language)) ()
+            createChecker manager references reader request.OtherFSharpOptions request.Language
 
         return
             {
@@ -151,34 +203,24 @@ let private createFableState (request: Request.CreateChecker) =
                 LoadTime = checkerTime
                 References = references
                 Reader = reader
-                OtherFSharpOptions = otherFSharpOptions
-                FableOptions = fableOptions
+                OtherFSharpOptions = request.OtherFSharpOptions
+                TypedArrays = request.TypedArrays
                 Language = request.Language
-                PrecompiledInfo = precompiledFiles
+                PrecompiledInfo = precompiledInfo
+                FableLibraryUrl = request.FableLibraryUrl
             }
     }
 
 let private changeOptions (fable: FableState) (request: Request.ChangeOptions) =
-    let fableOptions, otherFSharpOptions = splitOptions request.OtherFSharpOptions
-
     let fable =
         if
-            fable.OtherFSharpOptions = otherFSharpOptions
+            fable.OtherFSharpOptions = request.OtherFSharpOptions
             && fableLibraryDir fable.Language = fableLibraryDir request.Language
         then
             fable
         else
             let (checker, checkerTime) =
-                measureTime
-                    (fun () ->
-                        fable.Manager.CreateChecker(
-                            fable.References,
-                            fable.Reader,
-                            otherFSharpOptions,
-                            request.Language
-                        )
-                    )
-                    ()
+                createChecker fable.Manager fable.References fable.Reader request.OtherFSharpOptions request.Language
 
             { fable with
                 Checker = checker
@@ -186,19 +228,13 @@ let private changeOptions (fable: FableState) (request: Request.ChangeOptions) =
             }
 
     { fable with
-        OtherFSharpOptions = otherFSharpOptions
-        FableOptions = fableOptions
+        OtherFSharpOptions = request.OtherFSharpOptions
+        TypedArrays = request.TypedArrays
         Language = request.Language
     }
 
 let private emitFile (fable: FableState) (parseResults: IParseAndCheckResults) fileName =
     async {
-        let typedArrays =
-            if Array.contains "--typedArrays" fable.FableOptions then
-                Some true
-            else
-                None
-
         // Fable's JS Async runs each bind's continuation inside the caller's frame and only
         // unwinds every 2000 of them, so printing the previous file leaves this one partway up a
         // sawtooth. Sleep resumes from a timer callback, i.e. an empty stack, which
@@ -209,18 +245,17 @@ let private emitFile (fable: FableState) (parseResults: IParseAndCheckResults) f
             measureTime
                 (fun () ->
                     fable.Manager.CompileToTargetAst(
-                        fableLibraryDir fable.Language,
+                        fableLibrary fable,
                         parseResults,
                         fileName,
-                        typedArrays,
+                        fable.TypedArrays,
                         fable.Language
                     )
                 )
                 ()
 
         // Print target language AST
-        let writer =
-            new SourceWriter(Array.contains "--sourceMaps" fable.FableOptions, fable.Language)
+        let writer = new SourceWriter(fable.Language)
 
         do! fable.Manager.PrintTargetAst(res, writer)
 
@@ -278,7 +313,7 @@ let private compileCode (fable: FableState) fileName fsharpNames fsharpCodes =
                 Fable_transform = fableTransformTime
             }
 
-        return (compiledCode, errors, stats)
+        return (parseResults, compiledCode, errors, stats)
     }
 
 let private compileFiles (fable: FableState) fsharpNames fsharpCodes (filesToEmit: string[]) =
@@ -352,12 +387,12 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
     async {
         match state.Fable, request with
 
-        | None, CreateChecker request ->
+        | _, CreateChecker request ->
             try
                 let! fable = createFableState request
 
                 return
-                    { state with Fable = Some fable },
+                    { emptyState with Fable = Some fable },
                     Loaded
                         {
                             Id = request.Id
@@ -381,15 +416,6 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                     {
                         Id = Some request.Id
                         Message = "The compiler is not loaded. Send CreateChecker first."
-                    }
-
-        | Some _, CreateChecker request ->
-            return
-                state,
-                InvalidRequest
-                    {
-                        Id = Some request.Id
-                        Message = "The compiler is already loaded."
                     }
 
         | Some fable, ChangeOptions request ->
@@ -429,11 +455,11 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                     }
 
         | Some fable, CompileCode request ->
-            let! (compiledCode, errors, stats) =
+            let! (res, compiledCode, errors, stats) =
                 compileCode fable FILE_NAME [| FILE_NAME |] [| request.Code |]
 
             return
-                state,
+                { state with CurrentResults = state.CurrentResults.Add(FILE_NAME, res) },
                 CodeCompiled
                     {
                         Id = request.Id
@@ -634,15 +660,7 @@ let rec private loop (box: MailboxProcessor<Result<WorkerRequest, Answer.Invalid
         return! loop box state
     }
 
-let private box =
-    MailboxProcessor.Start(fun box ->
-        {
-            Fable = None
-            CurrentResults = Map.empty
-            CurrentCompletions = [||]
-        }
-        |> loop box
-    )
+let private box = MailboxProcessor.Start(fun box -> loop box emptyState)
 
 let worker =
     ObservableWorker(

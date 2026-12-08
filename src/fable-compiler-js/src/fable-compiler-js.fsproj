@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <Compile Include="../../Fable.Transforms/Global/Metadata.fs" />
+    <Compile Include="../../fable-standalone/src/Messages.fs" />
     <Compile Include="../../fable-standalone/src/Interfaces.fs" />
     <Compile Include="Platform.fs" />
     <Compile Include="ProjectParser.fs" />
