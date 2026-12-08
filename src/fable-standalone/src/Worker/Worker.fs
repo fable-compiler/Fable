@@ -68,6 +68,14 @@ type State =
         CurrentCompletions: CompletionItem[]
     }
 
+// A Map.empty made in the request handler has a comparer closure that keeps the previous state alive
+let private emptyState =
+    {
+        Fable = None
+        CurrentResults = Map.empty
+        CurrentCompletions = [||]
+    }
+
 /// Map a REPL language string to its fable-library directory name (used as the
 /// base path for generated library imports).
 let private fableLibraryDir (language: string) =
@@ -369,11 +377,7 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                 let! fable = createFableState request
 
                 return
-                    {
-                        Fable = Some fable
-                        CurrentResults = Map.empty
-                        CurrentCompletions = [||]
-                    },
+                    { emptyState with Fable = Some fable },
                     Loaded
                         {
                             Id = request.Id
@@ -641,15 +645,7 @@ let rec private loop (box: MailboxProcessor<Result<WorkerRequest, Answer.Invalid
         return! loop box state
     }
 
-let private box =
-    MailboxProcessor.Start(fun box ->
-        {
-            Fable = None
-            CurrentResults = Map.empty
-            CurrentCompletions = [||]
-        }
-        |> loop box
-    )
+let private box = MailboxProcessor.Start(fun box -> loop box emptyState)
 
 let worker =
     ObservableWorker(

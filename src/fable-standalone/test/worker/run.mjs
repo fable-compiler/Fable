@@ -9,6 +9,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
+import v8 from "node:v8"
 import vm from "node:vm"
 
 const HERE = path.dirname(new URL(import.meta.url).pathname)
@@ -1204,6 +1205,39 @@ if (precompiledInfo) {
         }
     } catch (e) {
         failures.push(`TypedArrays: ${e?.message ?? e}`)
+    }
+}
+
+// A request must not keep the state that was before it: a state with a checker is about 40 MB.
+{
+    v8.setFlagsFromString("--expose-gc")
+    const gc = vm.runInNewContext("gc")
+    const memory = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, memory)
+    const heap = async () => {
+        for (let i = 0; i < 4; i++) {
+            gc()
+            await new Promise((r) => setTimeout(r, 20))
+        }
+        return process.memoryUsage().heapUsed / 1e6
+    }
+    const load = async () => {
+        await request("CreateChecker", { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }, "Loaded")
+        await request("CompileCode", { Code: fixture[0].Content }, "CodeCompiled")
+    }
+    const expectStable = async (label, count, run) => {
+        await run(0)
+        const before = await heap()
+        for (let i = 1; i <= count; i++) await run(i)
+        const added = await heap() - before
+        if (added > 60) failures.push(`${count} ${label} added ${added.toFixed(0)} MB to the heap`)
+        console.log(`  heap: ${count} ${label} added ${added.toFixed(0)} MB`)
+    }
+    try {
+        await load()
+        await expectStable("CreateChecker requests after Loaded", 4, load)
+    } catch (e) {
+        failures.push(`memory: ${e?.message ?? e}`)
     }
 }
 

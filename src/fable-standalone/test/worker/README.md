@@ -58,6 +58,8 @@ library, and with a load that fails. It checks that a successful load replaces t
 parse results and the completions, and that a load that fails changes nothing. It sends `ParseCode`
 and `CompileCode` before the answer of `CreateChecker`, and checks that they use the new state after
 `Loaded` and the previous state after `LoadFailed`.
+It measures the heap after `CreateChecker` requests that follow `Loaded`, and fails if the heap
+increases by more than 60 MB: the worker must not keep the state that a request replaced.
 It loads assemblies from `ExtraRefs` with and without a `Url`, and compares the URLs that the worker
 fetches. It gives a `Url` to a core assembly, and checks that the worker fetches it one time, from
 that URL. It checks that a `Url` that fails is in the `LoadFailed` message.
