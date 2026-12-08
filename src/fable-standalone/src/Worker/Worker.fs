@@ -331,15 +331,19 @@ let private truncate (s: string) =
     else
         s
 
-let private symbolUsesAt (fable: FableState) (results: IParseAndCheckResults option) line col lineText =
-    match results with
-    | None -> [||]
-    | Some res ->
-        match fable.Manager.GetSymbolAtLocation(res, line, col, lineText) with
-        | None -> [||]
-        | Some symbol -> fable.Manager.GetUsesOfSymbolInFile(res, symbol)
+let private parsedFile (state: State) (id: int) (file: string option) : Result<IParseAndCheckResults, WorkerAnswer> =
+    let file = defaultArg file FILE_NAME
 
-let private fileOf (file: string option) = defaultArg file FILE_NAME
+    match state.CurrentResults.TryFind file with
+    | Some res -> Ok res
+    | None ->
+        Error(
+            FileNotParsed
+                {
+                    Id = id
+                    File = file
+                }
+        )
 
 let private handle (state: State) (request: WorkerRequest) : Async<State * WorkerAnswer> =
     async {
@@ -403,7 +407,7 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                 ParsedCode
                     {
                         Id = request.Id
-                        Errors = res.Errors
+                        Diagnostics = res.Errors
                     }
 
         | Some fable, ParseFile request ->
@@ -418,7 +422,7 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                 ParsedCode
                     {
                         Id = request.Id
-                        Errors = res.Errors
+                        Diagnostics = res.Errors
                     }
 
         | Some fable, CompileCode request ->
@@ -427,12 +431,12 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
 
             return
                 state,
-                CompilationFinished
+                CodeCompiled
                     {
                         Id = request.Id
                         Code = compiledCode
                         Language = fable.Language
-                        Errors = errors
+                        Diagnostics = errors
                         Stats = stats
                     }
 
@@ -457,12 +461,12 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
 
             return
                 state,
-                CompilationsFinished
+                FilesCompiled
                     {
                         Id = request.Id
                         Code = code
                         Language = fable.Language
-                        Errors = errors
+                        Diagnostics = errors
                         Stats = stats
                     }
 
@@ -476,51 +480,50 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                     }
 
         | Some fable, GetSemanticClassification request ->
-            let items =
-                match state.CurrentResults.TryFind(fileOf request.File) with
-                | None -> [||]
-                | Some res -> fable.Manager.GetSemanticClassification(res)
-
-            return
-                state,
-                FoundSemanticClassification
-                    {
-                        Id = request.Id
-                        Items = items
-                    }
+            match parsedFile state request.Id request.File with
+            | Error notParsed -> return state, notParsed
+            | Ok res ->
+                return
+                    state,
+                    FoundSemanticClassification
+                        {
+                            Id = request.Id
+                            Items = fable.Manager.GetSemanticClassification(res)
+                        }
 
         | Some fable, GetTooltip request ->
-            let tooltips =
-                match state.CurrentResults.TryFind(fileOf request.File) with
-                | None -> [||]
-                | Some res -> fable.Manager.GetToolTips(res, request.Line, request.Column, request.LineText)
-
-            return
-                state,
-                FoundTooltip
-                    {
-                        Id = request.Id
-                        Tooltips = tooltips
-                    }
+            match parsedFile state request.Id request.File with
+            | Error notParsed -> return state, notParsed
+            | Ok res ->
+                return
+                    state,
+                    FoundTooltip
+                        {
+                            Id = request.Id
+                            Tooltips = fable.Manager.GetToolTips(res, request.Line, request.Column, request.LineText)
+                        }
 
         | Some fable, GetCompletions request ->
-            let items =
-                match state.CurrentResults.TryFind(fileOf request.File) with
-                | None -> [||]
-                | Some res ->
+            match parsedFile state request.Id request.File with
+            | Error notParsed -> return state, notParsed
+            | Ok res ->
+                let items =
                     fable.Manager.GetCompletionsAtLocation(res, request.Line, request.Column, request.LineText)
 
-            return
-                { state with CurrentCompletions = items },
-                FoundCompletions
-                    {
-                        Id = request.Id
-                        Items = items |> Array.map _.Completion
-                    }
+                return
+                    { state with CurrentCompletions = items },
+                    FoundCompletions
+                        {
+                            Id = request.Id
+                            Items = items |> Array.map _.Completion
+                        }
 
         | Some _, GetCompletionDescription request ->
             let tooltips =
-                match Array.tryItem request.Index state.CurrentCompletions with
+                match
+                    state.CurrentCompletions
+                    |> Array.tryFind (fun item -> item.Completion.NameInList = request.Name)
+                with
                 | None -> [||]
                 | Some item -> item.GetDescription()
 
@@ -533,35 +536,39 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                     }
 
         | Some fable, GetDeclarationLocation request ->
-            let location =
-                match state.CurrentResults.TryFind(fileOf request.File) with
-                | None -> DeclarationLocation.NotFound "file not parsed"
-                | Some res -> fable.Manager.GetDeclarationLocation(res, request.Line, request.Column, request.LineText)
-
-            return
-                state,
-                FoundDeclarationLocation
-                    {
-                        Id = request.Id
-                        Location = location
-                    }
+            match parsedFile state request.Id request.File with
+            | Error notParsed -> return state, notParsed
+            | Ok res ->
+                return
+                    state,
+                    FoundDeclarationLocation
+                        {
+                            Id = request.Id
+                            Location =
+                                fable.Manager.GetDeclarationLocation(
+                                    res,
+                                    request.Line,
+                                    request.Column,
+                                    request.LineText
+                                )
+                        }
 
         | Some fable, GetSymbolUses request ->
-            let uses =
-                symbolUsesAt
-                    fable
-                    (state.CurrentResults.TryFind(fileOf request.File))
-                    request.Line
-                    request.Column
-                    request.LineText
+            match parsedFile state request.Id request.File with
+            | Error notParsed -> return state, notParsed
+            | Ok res ->
+                let uses =
+                    match fable.Manager.GetSymbolAtLocation(res, request.Line, request.Column, request.LineText) with
+                    | None -> [||]
+                    | Some symbol -> fable.Manager.GetUsesOfSymbolInFile(res, symbol)
 
-            return
-                state,
-                FoundSymbolUses
-                    {
-                        Id = request.Id
-                        Uses = uses
-                    }
+                return
+                    state,
+                    FoundSymbolUses
+                        {
+                            Id = request.Id
+                            Uses = uses
+                        }
     }
 
 let private post (answer: WorkerAnswer) : unit =

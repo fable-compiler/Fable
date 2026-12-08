@@ -30,7 +30,8 @@ It hovers a library function and a documented user function, and checks that the
 has no stray spaces and keeps the FCS tags and the XML doc. It then asks for the declaration of a
 project symbol, an FSharp.Core symbol and a .NET symbol, and checks that the three stay apart.
 Finally it asks for every use of a project symbol and checks that the definition is marked.
-It also lists completions and fetches the description of one of them by index.
+It also lists completions and fetches the description of one of them by name. It checks that no two
+completions have the same name and that an unknown name gives no tooltip.
 The parsed fixture carries one warning and one error, checked for their FCS code and severity.
 Finally it tokenizes a snippet with a multi-line string and an inactive `#if` block, and asks for the
 semantic classification of the parsed fixture.
@@ -53,7 +54,8 @@ It sends requests that the worker cannot decode, and checks that each one gets o
 with the `Id` when it is readable, and that the answer and the console have the name of the incorrect
 field. It sends a burst of correct, failing and incorrect requests, and compares the list of answers.
 It sends the requests that have an optional `File` with the field, without the field and with `null`,
-and checks that the answer is for the correct file.
+and checks that the answer is for the correct file. It sends them for a file that is not parsed, and
+checks that each one gets `FileNotParsed` with the name of the file.
 It starts a second worker, sends requests before `CreateChecker` has an answer, and checks that each
 one gets its answer after `Loaded`. It then sends `CompileFiles` and `Tokenize` without their optional
 fields.

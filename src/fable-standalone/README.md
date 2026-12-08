@@ -105,7 +105,7 @@ worker.postMessage(JSON.stringify(["CompileFiles", { Id: 2, Files: [{ Name: "Pro
 
 worker.addEventListener("message", (event) => {
     const [name, fields] = JSON.parse(event.data)
-    if (name === "CompilationsFinished" && fields.Id === 2) console.log(fields.Code[0])
+    if (name === "FilesCompiled" && fields.Id === 2) console.log(fields.Code[0])
 })
 ```
 
@@ -130,15 +130,15 @@ All the requests have the required field `Id`.
 | `ChangeOptions` | `Language`, `OtherFSharpOptions` | | `OptionsChanged` |
 | `ParseCode` | `Code` | | `ParsedCode` |
 | `ParseFile` | `File`, `Files` | | `ParsedCode` |
-| `CompileCode` | `Code` | | `CompilationFinished` |
-| `CompileFiles` | `Files` | `FilesToEmit` | `CompilationsFinished` |
+| `CompileCode` | `Code` | | `CodeCompiled` |
+| `CompileFiles` | `Files` | `FilesToEmit` | `FilesCompiled` |
 | `Tokenize` | `Source` | `Defines` | `Tokenized` |
-| `GetSemanticClassification` | | `File` | `FoundSemanticClassification` |
-| `GetTooltip` | `Line`, `Column`, `LineText` | `File` | `FoundTooltip` |
-| `GetCompletions` | `Line`, `Column`, `LineText` | `File` | `FoundCompletions` |
-| `GetCompletionDescription` | `Index` | | `FoundCompletionDescription` |
-| `GetDeclarationLocation` | `Line`, `Column`, `LineText` | `File` | `FoundDeclarationLocation` |
-| `GetSymbolUses` | `Line`, `Column`, `LineText` | `File` | `FoundSymbolUses` |
+| `GetSemanticClassification` | | `File` | `FoundSemanticClassification` or `FileNotParsed` |
+| `GetTooltip` | `Line`, `Column`, `LineText` | `File` | `FoundTooltip` or `FileNotParsed` |
+| `GetCompletions` | `Line`, `Column`, `LineText` | `File` | `FoundCompletions` or `FileNotParsed` |
+| `GetCompletionDescription` | `Name` | | `FoundCompletionDescription` |
+| `GetDeclarationLocation` | `Line`, `Column`, `LineText` | `File` | `FoundDeclarationLocation` or `FileNotParsed` |
+| `GetSymbolUses` | `Line`, `Column`, `LineText` | `File` | `FoundSymbolUses` or `FileNotParsed` |
 
 A request can also get one of these answers:
 
@@ -164,7 +164,7 @@ The worker also writes these errors to the console.
 | `FilesToEmit` | string[] | The `Name` of each file to compile. The worker checks all the files. Default: all the files. An empty array also means all the files. |
 | `Source` | string | The F# source to tokenize. |
 | `Defines` | string[] | The symbols that are defined for `#if`. Default: none. |
-| `Index` | integer | The index of an item in the `Items` of the last `FoundCompletions` answer. |
+| `Name` | string | The `NameInList` of an item in the `Items` of the last `FoundCompletions` answer. |
 
 ### Answers
 
@@ -176,11 +176,12 @@ All the answers have the field `Id`.
 | `LoadFailed` | `Message` |
 | `OptionsChanged` | |
 | `InvalidRequest` | `Message` |
-| `ParsedCode` | `Errors` |
-| `CompilationFinished` | `Code`, `Language`, `Errors`, `Stats` |
-| `CompilationsFinished` | `Code`, `Language`, `Errors`, `Stats` |
+| `ParsedCode` | `Diagnostics` |
+| `CodeCompiled` | `Code`, `Language`, `Diagnostics`, `Stats` |
+| `FilesCompiled` | `Code`, `Language`, `Diagnostics`, `Stats` |
 | `CompilerCrashed` | `Message` |
 | `Tokenized` | `Lines` |
+| `FileNotParsed` | `File` |
 | `FoundSemanticClassification` | `Items` |
 | `FoundTooltip` | `Tooltips` |
 | `FoundCompletions` | `Items` |
@@ -195,21 +196,24 @@ The types of `Fable.Standalone` are in `src/Interfaces.fs`. A type that has `[<S
 | `Id` | integer | The `Id` of the request. In `InvalidRequest`, it is absent if the worker cannot read the `Id` of the request. |
 | `Version` | string | The version of Fable. |
 | `Message` | string | The error message. |
-| `Errors` | `Fable.Standalone.Error[]` | The errors and the warnings. |
-| `Code` of `CompilationFinished` | string | The output. It is empty if there is an F# error. |
-| `Code` of `CompilationsFinished` | string[] | The output of each file of `FilesToEmit`, in the same order. It is an empty array if there is an F# error. |
+| `Diagnostics` | `Fable.Standalone.Error[]` | The errors and the warnings. |
+| `Code` of `CodeCompiled` | string | The output. It is empty if there is an F# error. |
+| `Code` of `FilesCompiled` | string[] | The output of each file of `FilesToEmit`, in the same order. It is an empty array if there is an F# error. |
 | `Language` | string | The `Language` of the last `CreateChecker` or `ChangeOptions` request. |
 | `Stats` | object | The durations in milliseconds: `FCS_checker`, `FCS_parsing`, `Fable_transform`. |
 | `Lines` | `Fable.Standalone.Token[][]` | The tokens of each line of `Source`. |
+| `File` | string | The name of the file that is not parsed. It is `test.fs` if the request has no `File`. |
 | `Items` of `FoundSemanticClassification` | `Fable.Standalone.SemanticClassification[]` | The classified ranges of the file. |
 | `Items` of `FoundCompletions` | `Fable.Standalone.Completion[]` | The completions. |
 | `Tooltips` | `Fable.Standalone.ToolTip[]` | The tooltips. |
 | `Location` | `Fable.Standalone.DeclarationLocation` | A union case: an array of the case name and the fields. |
 | `Uses` | `Fable.Standalone.SymbolUse[]` | The uses of the symbol in the file. |
 
-A compilation is successful if no item of `Errors` has the `Severity` `"error"`. If the error is from Fable, the `Code` of the item is `"FABLE"` and the `Code` of the answer can have output.
+A compilation is successful if no item of `Diagnostics` has the `Severity` `"error"`. If the error is from Fable, the `Code` of the item is `"FABLE"` and the `Code` of the answer can have output.
 
-`FoundSemanticClassification`, `FoundTooltip`, `FoundCompletions` and `FoundSymbolUses` have an empty array if the file is not parsed. `FoundDeclarationLocation` has `["NotFound", "file not parsed"]`.
+The worker answers `FileNotParsed` if no `ParseCode` or `ParseFile` request parsed the file. The `Items` of the last `FoundCompletions` answer do not change.
+
+`FoundCompletionDescription` has an empty `Tooltips` if no item has the `Name`. If two items have the same `NameInList`, the worker uses the first.
 
 ### `CreateChecker`
 

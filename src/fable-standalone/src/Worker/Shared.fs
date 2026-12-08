@@ -128,8 +128,8 @@ module Request =
     type GetCompletionDescription =
         {
             Id: int
-            /// Index in the Items of the last FoundCompletions answer
-            Index: int
+            /// NameInList of an item of the last FoundCompletions answer
+            Name: string
         }
 
     type GetDeclarationLocation =
@@ -179,25 +179,25 @@ module Answer =
     type ParsedCode =
         {
             Id: int
-            Errors: Fable.Standalone.Error[]
+            Diagnostics: Fable.Standalone.Error[]
         }
 
-    type CompilationFinished =
+    type CodeCompiled =
         {
             Id: int
             Code: string
             Language: string
-            Errors: Fable.Standalone.Error[]
+            Diagnostics: Fable.Standalone.Error[]
             Stats: CompileStats
         }
 
-    type CompilationsFinished =
+    type FilesCompiled =
         {
             Id: int
             /// Output of each emitted file, in the order of FilesToEmit
             Code: string[]
             Language: string
-            Errors: Fable.Standalone.Error[]
+            Diagnostics: Fable.Standalone.Error[]
             Stats: CompileStats
         }
 
@@ -211,6 +211,12 @@ module Answer =
         {
             Id: int
             Lines: Fable.Standalone.Token[][]
+        }
+
+    type FileNotParsed =
+        {
+            Id: int
+            File: string
         }
 
     type FoundSemanticClassification =
@@ -291,10 +297,12 @@ type WorkerAnswer =
     | OptionsChanged of Answer.OptionsChanged
     | InvalidRequest of Answer.InvalidRequest
     | ParsedCode of Answer.ParsedCode
-    | CompilationFinished of Answer.CompilationFinished
-    | CompilationsFinished of Answer.CompilationsFinished
+    | CodeCompiled of Answer.CodeCompiled
+    | FilesCompiled of Answer.FilesCompiled
     | CompilerCrashed of Answer.CompilerCrashed
     | Tokenized of Answer.Tokenized
+    /// The answer to a Get request for a file that has no ParseCode or ParseFile
+    | FileNotParsed of Answer.FileNotParsed
     | FoundSemanticClassification of Answer.FoundSemanticClassification
     | FoundTooltip of Answer.FoundTooltip
     | FoundCompletions of Answer.FoundCompletions
