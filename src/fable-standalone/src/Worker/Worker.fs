@@ -30,6 +30,8 @@ let FableInit: IFableInit = jsNative
 let getAssemblyReader (_getBlobUrl: string -> string, _refs: string[]) : JS.Promise<string -> byte[]> =
     importMember "./util.js"
 
+let fetchInlineExprChunks (_urls: string[]) : JS.Promise<string[]> = importMember "./util.js"
+
 let escapeJsStringLiteral (str: string) : string = importMember "./util.js"
 
 let measureTime f arg =
@@ -132,19 +134,25 @@ let private createFableState (request: Request.CreateChecker) =
         let manager = FableInit.init ()
 
         // A precompiled library is only readable by the Fable that wrote it
-        let precompiledFiles =
-            request.PrecompiledInfo
-            |> Option.map (fun info ->
-                if info.CompilerVersion <> manager.Version then
-                    failwith
-                        $"Library was precompiled using Fable v%s{info.CompilerVersion} but you're using v%s{manager.Version}. Please use same version."
+        let! precompiledInfo =
+            async {
+                match request.PrecompiledInfo with
+                | None -> return None
+                | Some info ->
+                    if info.CompilerVersion <> manager.Version then
+                        failwith
+                            $"Library was precompiled using Fable v%s{info.CompilerVersion} but you're using v%s{manager.Version}. Please use same version."
 
-                {
-                    Files = info.Files |> Array.map (fun f -> f.Path, f) |> Map
-                    InlineExprHeaders = info.InlineExprHeaders
-                    InlineExprChunks = info.InlineExprChunks
-                }
-            )
+                    let! chunks = fetchInlineExprChunks info.InlineExprChunkUrls |> Async.AwaitPromise
+
+                    return
+                        Some
+                            {
+                                Files = info.Files |> Array.map (fun f -> f.Path, f) |> Map
+                                InlineExprHeaders = info.InlineExprHeaders
+                                InlineExprChunks = chunks
+                            }
+            }
 
         let references =
             extraRefs
@@ -167,7 +175,7 @@ let private createFableState (request: Request.CreateChecker) =
                 OtherFSharpOptions = otherFSharpOptions
                 FableOptions = fableOptions
                 Language = request.Language
-                PrecompiledInfo = precompiledFiles
+                PrecompiledInfo = precompiledInfo
             }
     }
 

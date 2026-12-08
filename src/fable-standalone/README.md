@@ -241,6 +241,7 @@ The worker answers `LoadFailed` in these conditions:
 - It cannot fetch an assembly. The message has the assembly name, the URL and the HTTP status or the network error.
 - A response is not an assembly. The message has the assembly name and the URL.
 - `PrecompiledInfo` is from a different Fable version. The message has the two versions.
+- It cannot fetch an item of `InlineExprChunkUrls`. The message has the URL and the HTTP status or the network error.
 - The language is not supported.
 
 After a `LoadFailed` answer to the first `CreateChecker`, the compiler is not loaded. Send `CreateChecker` again.
@@ -295,12 +296,13 @@ The worker does not do the request.
 | `CompilerVersion` | string | The `CompilerVersion` of `precompiled_info.json`. |
 | `Files` | object[] | One object for each file of `precompiled_info.json`: `Path`, `RootModule` and the optional `OutPath`. |
 | `InlineExprHeaders` | string[] | The `InlineExprHeaders` of `precompiled_info.json`. |
-| `InlineExprChunks` | string[] | The content of each `inline_exprs/inline_exprs_<index>.browser.json`, in the same order. |
+| `InlineExprChunkUrls` | string[] | The URL of each `inline_exprs/inline_exprs_<index>.browser.json`, in the order of `InlineExprHeaders`. The worker fetches them during the load. An empty array means no inline expressions: a call to an inline member of the library then gives an error. |
 
 In `precompiled_info.json`, `Files` is an object: each key is a path and each value has `RootModule` and `OutPath`. There, `OutPath` is `null` or `["Some", path]`. Convert it as follows:
 
 ```js
 const Files = Object.entries(info.Files).map(([Path, { RootModule, OutPath }]) => ({ Path, RootModule, OutPath: OutPath ? OutPath[1] : null }))
+const InlineExprChunkUrls = info.InlineExprHeaders.map((_, index) => `https://example.com/my-library/fable_modules/inline_exprs/inline_exprs_${index}.browser.json`)
 ```
 
 `OutPath` is the path that the output uses to import the file. `test/worker/run.mjs` has an example.

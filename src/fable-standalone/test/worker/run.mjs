@@ -35,8 +35,7 @@ const precompiledInfo = (() => {
             OutPath: OutPath ? path.resolve(precompiledDir, OutPath[1]) : null,
         })),
         InlineExprHeaders: info.InlineExprHeaders,
-        InlineExprChunks: info.InlineExprHeaders.map((_, i) =>
-            fs.readFileSync(path.join(precompiledModules, "inline_exprs", `inline_exprs_${i}.browser.json`), "utf8")),
+        InlineExprChunkUrls: info.InlineExprHeaders.map((_, i) => `file:///precompiled/inline_exprs/inline_exprs_${i}.browser.json`),
     }
 })()
 
@@ -67,7 +66,7 @@ const startWorker = () => {
         importScripts: (p) => vm.runInContext(fs.readFileSync(path.join(dist, p), "utf8"), ctx, { filename: p }),
         fetch: async (url) => {
             fetched.push(url)
-            const file = routes.get(url) ?? [libDir, precompiledModules]
+            const file = routes.get(url) ?? [libDir, precompiledModules, precompiledModules && path.join(precompiledModules, "inline_exprs")]
                 .filter(Boolean)
                 .map((dir) => path.join(dir, path.basename(url).replace(/\.txt$/, "")))
                 .find((candidate) => fs.existsSync(candidate))
@@ -75,7 +74,7 @@ const startWorker = () => {
             if (url.includes("Html.Lib")) return { ok: true, arrayBuffer: async () => new TextEncoder().encode("<!DOCTYPE html>").buffer }
             if (!file) return { ok: false, status: 404, statusText: "Not Found" }
             const b = fs.readFileSync(file)
-            return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }
+            return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), text: async () => b.toString("utf8") }
         },
         reportHeadroom: (frames) => headroom.push(frames),
         reportRequestHeadroom: (frames) => requestHeadroom.push(frames),
@@ -199,7 +198,10 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
 // A checker that cannot load must answer LoadFailed with a message that names the cause.
 {
     const fableVersion = ctx.__FABLE_STANDALONE__.init().Version
-    const precompiledBy = (version) => ({ CompilerVersion: version, Files: [], InlineExprHeaders: [], InlineExprChunks: [] })
+    const precompiledBy = (version) => ({ CompilerVersion: version, Files: [], InlineExprHeaders: [], InlineExprChunkUrls: [] })
+    const withChunk = (url) => ({ ...precompiledBy(fableVersion), InlineExprHeaders: ["a"], InlineExprChunkUrls: [url] })
+    const missingChunk = "file:///precompiled/inline_exprs/inline_exprs_404.browser.json"
+    const offlineChunk = "file:///Offline.Lib/inline_exprs/inline_exprs_0.browser.json"
     // precompiled_info.json has an object here, the worker takes an array
     const rawFiles = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`/lib/File${i}.fs`, { RootModule: `File${i}` }]))
     const cases = [
@@ -210,6 +212,9 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
         ["unsupported language", "LoadFailed", [], null, ["cobol"], "cobol"],
         ["URL suffix", "LoadFailed", [], null, [".dll.gone: 404 Not Found"], "javascript", { RefsExtraSuffix: ".gone" }],
         ["URL with slashes at the end", "LoadFailed", ["Ghost.Lib"], null, ["file:///assemblies/Ghost.Lib.dll: 404 Not Found"], "javascript", { RefsDirUrl: "file:///assemblies//" }],
+        ["inline expressions, HTTP error", "LoadFailed", [], withChunk(missingChunk), ["inline expressions", missingChunk, "404 Not Found"]],
+        ["inline expressions, network error", "LoadFailed", [], withChunk(offlineChunk), ["inline expressions", offlineChunk, "fetch failed"]],
+        ["contents of the inline expressions", "InvalidRequest", [], { CompilerVersion: fableVersion, Files: [], InlineExprHeaders: [], InlineExprChunks: [] }, ["Cannot decode the request", "InlineExprChunkUrls"]],
         ["malformed PrecompiledInfo", "InvalidRequest", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["Cannot decode the request", "PrecompiledInfo", "Files"]],
     ]
     for (const [label, kind, refs, info, expected, language = "javascript", urls = {}] of cases) {
@@ -523,7 +528,7 @@ if (precompiledInfo) {
         ["a file with no output", () => undefined, librarySources],
     ]
     const api = ["module Api", "open Fable.Core", `[<Import("useState", "react")>]`, "let useState: obj = jsNative", "let twice (x: int) = x * 2"].join("\n")
-    const main = [app, "let four = Api.twice 2", "let hook = Api.useState", `Fable.Core.JsInterop.importSideEffects "./x.css"`].join("\n")
+    const program = [app, "let four = Api.twice 2", "let hook = Api.useState", `Fable.Core.JsInterop.importSideEffects "./x.css"`].join("\n")
 
     for (const [label, toOutPath, expected] of hosts) {
         const hostInfo = {
@@ -535,14 +540,15 @@ if (precompiledInfo) {
                 return found && toOutPath(found)
             },
             InlineExprHeaders: precompiledInfo.InlineExprHeaders,
-            ReadInlineExprsChunk: (index) => precompiledInfo.InlineExprChunks[index],
+            ReadInlineExprsChunk: (index) =>
+                fs.readFileSync(path.join(precompiledModules, "inline_exprs", path.basename(precompiledInfo.InlineExprChunkUrls[index])), "utf8"),
         }
         for (const name of userFiles) {
             asked.length = 0
             const apiName = name.slice(0, name.lastIndexOf("/") + 1) + "Api.fs"
             const manager = ctx.__FABLE_STANDALONE__.init()
             const checker = manager.CreateChecker(references, readAllBytes, [])
-            const results = manager.ParseAndCheckProject(checker, "test.fsproj", [apiName, inlineFile(name), name], [api, inline, main], hostInfo)
+            const results = manager.ParseAndCheckProject(checker, "test.fsproj", [apiName, inlineFile(name), name], [api, inline, program], hostInfo)
             const received = []
             for (const file of [apiName, name]) {
                 const result = manager.CompileToTargetAst("fable-library-js", results, file, false, "javascript")
@@ -560,6 +566,8 @@ if (precompiledInfo) {
             console.log(`  TryGetOutPath for ${name}, ${label}: ${[...new Set(asked)].join(", ")}`)
         }
     }
+    const notFetched = precompiledInfo.InlineExprChunkUrls.filter((url) => !main.fetched.includes(url))
+    if (notFetched.length) failures.push(`the worker did not fetch ${notFetched.join(", ")}`)
 }
 
 // A reference that the host cannot read must be named in the error.
@@ -1049,7 +1057,10 @@ if (precompiledInfo) {
             expectState("precompiled library that fails to load: errors", await compileErrors(app) > 0, true)
             await load(precompiled)
             await load(ghost, "LoadFailed")
-            expectState("precompiled library present again, then a switch that fails: errors", await compileErrors(app), 0)
+            const missingChunk = "file:///precompiled/inline_exprs/inline_exprs_404.browser.json"
+            const chunk = await load({ ...precompiled, PrecompiledInfo: { ...precompiledInfo, InlineExprChunkUrls: [missingChunk] } }, "LoadFailed")
+            if (!chunk.Message.includes(missingChunk)) failures.push(`a chunk URL that fails: ${chunk.Message}`)
+            expectState("precompiled library present again, then two switches that fail: errors", await compileErrors(app), 0)
         }
     } catch (e) {
         failures.push(`switch of libraries: ${e?.message ?? e}`)
