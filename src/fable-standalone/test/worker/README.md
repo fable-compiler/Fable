@@ -31,7 +31,8 @@ has no stray spaces and keeps the FCS tags and the XML doc. It then asks for the
 project symbol, an FSharp.Core symbol and a .NET symbol, and checks that the three stay apart.
 Finally it asks for every use of a project symbol and checks that the definition is marked.
 It also lists completions and fetches the description of one of them by name. It checks that no two
-completions have the same name and that an unknown name gives no tooltip.
+completions have the same name and that an unknown name gives no tooltip. It fetches the description
+of a completion that needs backticks by its `NameInList`.
 The parsed fixture carries one warning and one error, checked for their FCS code and severity.
 Finally it tokenizes a snippet with a multi-line string and an inactive `#if` block, and asks for the
 semantic classification of the parsed fixture.
@@ -44,7 +45,10 @@ It repeats this for different user file names, and through the manager with its 
 
 It sends `CreateChecker` requests that cannot load: a precompiled library of a different Fable
 version, an assembly that gives an HTTP error, a network error or a response that is not an assembly,
-and a language that is not supported. It checks that each `LoadFailed` message names the cause.
+and a language that is not supported. It checks that each `LoadFailed` message names the cause and
+that the console has the error. It checks that the assembly URL has `RefsExtraSuffix`, and that it
+has one slash after a `RefsDirUrl` that ends with slashes. It checks that the console has the error
+of a `CompilerCrashed` answer.
 It sends a `CreateChecker` request with a missing field during a load that fails, during a load that
 succeeds and after `Loaded`. It checks that each one gets `InvalidRequest`.
 

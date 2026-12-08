@@ -201,9 +201,12 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
         ["network error", "LoadFailed", ["Offline.Lib"], null, ["Offline.Lib.dll", "file:///assemblies/Offline.Lib.dll", "fetch failed"]],
         ["not an assembly", "LoadFailed", ["Html.Lib"], null, ["Html.Lib.dll", "file:///assemblies/Html.Lib.dll", "not an assembly"]],
         ["unsupported language", "LoadFailed", [], null, ["cobol"], "cobol"],
+        ["URL suffix", "LoadFailed", [], null, [".dll.txt: 404 Not Found"], "javascript", { RefsExtraSuffix: ".txt" }],
+        ["URL with slashes at the end", "LoadFailed", ["Ghost.Lib"], null, ["file:///assemblies/Ghost.Lib.dll: 404 Not Found"], "javascript", { RefsDirUrl: "file:///assemblies//" }],
         ["malformed PrecompiledInfo", "InvalidRequest", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["Cannot decode the request", "PrecompiledInfo", "Files"]],
     ]
-    for (const [label, kind, extraRefs, info, expected, language = "javascript"] of cases) {
+    for (const [label, kind, extraRefs, info, expected, language = "javascript", urls = {}] of cases) {
+        consoleErrors.length = 0
         const { Message: message } = await ask("CreateChecker", {
             RefsDirUrl: "file:///assemblies",
             Language: language,
@@ -211,7 +214,12 @@ console.log(`worker: ${path.relative(process.cwd(), dist)}`)
             RefsExtraSuffix: null,
             OtherFSharpOptions: [],
             PrecompiledInfo: info,
+            ...urls,
         }, kind)
+        const logged = consoleErrors.join("\n")
+        if (kind === "LoadFailed" && (!logged.includes("Cannot create F# checker") || !logged.includes(expected[0]))) {
+            failures.push(`a load failure (${label}) should be logged with ${expected[0]}: ${logged}`)
+        }
         if (!expected.every((part) => message.includes(part)) || message.length > 1000) {
             failures.push(`a load failure (${label}) should give a message with ${expected.join(", ")}: ${message}`)
         }
@@ -715,8 +723,10 @@ if (precompiledInfo) {
 
     for (const language of ["python", "javascript"]) {
         await changeOptions(language, [])
+        consoleErrors.length = 0
         const { Message: unsupported } = await ask("ChangeOptions", { Language: "cobol", OtherFSharpOptions: [] }, "CompilerCrashed")
         if (!unsupported.includes("Unsupported language: cobol")) failures.push(`unexpected error for an unsupported language: ${unsupported}`)
+        if (!consoleErrors.join("\n").includes("Unsupported language: cobol")) failures.push(`a crash should be logged: ${consoleErrors.join("\n")}`)
         const after = await compile()
         if (after.language !== language) failures.push(`an unsupported language changed ${language} to ${after.language}`)
     }
@@ -782,6 +792,17 @@ if (precompiledInfo) {
     }
     const kept = await ask("GetCompletionDescription", { Name: "greet" }, "FoundCompletionDescription")
     if (!signatureOf(kept.Tooltips).startsWith("val greet:")) failures.push(`GetCompletions with a File that is not parsed changed the completions: ${signatureOf(kept.Tooltips)}`)
+
+    // NameInList has no backticks, NameInCode has them
+    const ticksLine = "let t = two"
+    await ask("ParseCode", { Code: ["module Ticks", "let ``two words`` = 1", ticksLine].join("\n") }, "ParsedCode")
+    const ticks = await ask("GetCompletions", { Line: 3, Column: 11, LineText: ticksLine }, "FoundCompletions")
+    const twoWords = ticks.Items.find((c) => c.NameInList === "two words")
+    if (twoWords?.NameInCode !== "``two words``") failures.push(`a completion that needs backticks: ${JSON.stringify(twoWords)}`)
+    const ticksDescription = await ask("GetCompletionDescription", { Name: "two words" }, "FoundCompletionDescription")
+    if (!signatureOf(ticksDescription.Tooltips).startsWith("val ``two words``")) {
+        failures.push(`GetCompletionDescription for a name that needs backticks: ${signatureOf(ticksDescription.Tooltips)}`)
+    }
     console.log("  requests with and without File checked")
 }
 
