@@ -39,17 +39,16 @@ type WorkerRequest =
         refsDirUrl: string *
         extraRefs: string[] *
         refsExtraSuffix: string option *
+        language: string *
         otherFSharpOptions: string[] *
         precompiledInfo: PrecompiledInfo option
-    | ParseCode of fsharpCode: string * otherFSharpOptions: string[]
-    | ParseFile of file: string * fsharpCode: FSharpCodeFile[] * otherFSharpOptions: string[]
-    | CompileCode of fsharpCode: string * language: string * otherFSharpOptions: string[]
+    /// Sets the language and the options of the next messages. There is no answer, except CompilerCrashed
+    | ChangeOptions of language: string * otherFSharpOptions: string[]
+    | ParseCode of fsharpCode: string
+    | ParseFile of file: string * fsharpCode: FSharpCodeFile[]
+    | CompileCode of fsharpCode: string
     /// filesToEmit: which files to return output for; empty means all, the rest are still type-checked
-    | CompileFiles of
-        fsharpCode: FSharpCodeFile[] *
-        filesToEmit: string[] *
-        language: string *
-        otherFSharpOptions: string[]
+    | CompileFiles of fsharpCode: FSharpCodeFile[] * filesToEmit: string[]
     | Tokenize of id: Guid * source: string * defines: string[]
     | GetSemanticClassification of id: Guid
     | GetSemanticClassificationForFile of id: Guid * file: string

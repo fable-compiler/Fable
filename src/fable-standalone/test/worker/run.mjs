@@ -152,7 +152,7 @@ const failures = []
         ["malformed precompiledInfo", [], { ...precompiledBy(fableVersion), Files: rawFiles }, ["CreateChecker", "Files"]],
     ]
     for (const [label, extraRefs, info, expected] of cases) {
-        const message = await loadFailure(["CreateChecker", "file:///assemblies", extraRefs, null, [], info])
+        const message = await loadFailure(["CreateChecker", "file:///assemblies", extraRefs, null, "javascript", [], info])
         if (!expected.every((part) => message.includes(part)) || message.length > 1000) {
             failures.push(`a load failure (${label}) should give a message with ${expected.join(", ")}: ${message}`)
         }
@@ -186,11 +186,11 @@ const failures = []
         console.log(`undecodable CreateChecker ${label}: ${actual || "no answer"}`)
     }
 
-    post(["CreateChecker", "file:///assemblies", ["Ghost.Lib"], null, [], null])
+    post(["CreateChecker", "file:///assemblies", ["Ghost.Lib"], null, "javascript", [], null])
     post(undecodable)
     expect("during a load that fails", await collect((received) => received.length >= 2), "LoadFailed, LoadFailed")
 
-    post(["CreateChecker", "file:///assemblies", precompiledInfo ? ["Fable.Precompiled"] : [], null, [], precompiledInfo])
+    post(["CreateChecker", "file:///assemblies", precompiledInfo ? ["Fable.Precompiled"] : [], null, "TypeScript", ["--define:FROM_CREATE_CHECKER"], precompiledInfo])
     post(undecodable)
     const loaded = await collect((received) => received.includes("Loaded"))
     expect("during a load that succeeds", loaded, "Loaded")
@@ -205,9 +205,24 @@ const failures = []
 }
 console.log(`checker ready (${fs.readdirSync(libDir).filter((f) => f.endsWith(".dll")).length} assemblies)`)
 
+{
+    const source = ["module Test", "#if FABLE_COMPILER_TYPESCRIPT && FROM_CREATE_CHECKER", `let mark = "mark"`, "#endif"].join("\n")
+    const marked = async () => {
+        post(["CompileCode", source])
+        const [, code, language] = await answer("CompilationFinished")
+        return [code.includes("mark"), language].join(" ")
+    }
+    const created = await marked()
+    if (created !== "true TypeScript") failures.push(`the options of CreateChecker are not used: ${created}`)
+    post(["ChangeOptions", "ts", []])
+    const changed = await marked()
+    if (changed !== "false ts") failures.push(`new options with the same language are not used: ${changed}`)
+    post(["ChangeOptions", "javascript", []])
+}
+
 console.log(`CompileFiles: ${fixture.length} files, ${sizeKb} KB`)
 const started = Date.now()
-post(["CompileFiles", fixture, [], "javascript", []])
+post(["CompileFiles", fixture, []])
 const [, modules, , errors, stats] = await answer("CompilationsFinished")
 console.log(`  ${modules.length} modules in ${((Date.now() - started) / 1000).toFixed(1)}s ` +
     `(type-check ${stats.FCS_parsing.toFixed(0)}ms, transform ${stats.Fable_transform.toFixed(0)}ms)`)
@@ -229,7 +244,7 @@ if (rest.length && kept < 95) {
 }
 
 const last = fixture[fixture.length - 1].Name
-post(["CompileFiles", fixture, [last], "javascript", []])
+post(["CompileFiles", fixture, [last]])
 const [, subset, , subsetErrors, subsetStats] = await answer("CompilationsFinished")
 console.log(`re-emit ${last} only: ${subset.length} module ` +
     `(type-check ${subsetStats.FCS_parsing.toFixed(0)}ms, transform ${subsetStats.Fable_transform.toFixed(0)}ms ` +
@@ -244,7 +259,8 @@ if (subsetStats.Fable_transform >= stats.Fable_transform) {
 
 // BEAM names in the web compiler use its existing hash, with no cryptography metadata.
 const longFunction = "long" + "x".repeat(230)
-post(["CompileFiles", [{ Name: "Program.fs", Content: `module Demo\nlet ${longFunction} () = 42` }], [], "beam", []])
+post(["ChangeOptions", "beam", []])
+post(["CompileFiles", [{ Name: "Program.fs", Content: `module Demo\nlet ${longFunction} () = 42` }], []])
 const [, beamModules, , beamErrors] = await answer("CompilationsFinished")
 const beamHard = (beamErrors ?? []).filter((e) => e.Severity === "error")
 if (beamHard.length) failures.push(`BEAM example failed: ${beamHard[0].Message}`)
@@ -260,7 +276,7 @@ post(["CompileFiles", [{ Name: "Program.fs", Content: [
     `let mutable ${mutablePrefix}a2 = 1`,
     `let mutable ${mutablePrefix}cp = 2`,
     `let read () = ${mutablePrefix}a2, ${mutablePrefix}cp`,
-].join("\n") }], [], "beam", []])
+].join("\n") }], []])
 const [, , , collisionErrors] = await answer("CompilationsFinished")
 if (!(collisionErrors ?? []).some((e) => e.Severity === "error" && e.Message.includes("share Erlang state key"))) {
     failures.push("standalone BEAM did not diagnose colliding mutable state keys")
@@ -275,7 +291,7 @@ const absLine = `let abs = System.Math.Abs(-1)`
 const greLine = `let g = gre`
 const genericLine = `let addOne (x: 'a) = x + 1`
 const undefinedLine = `let bad = undefinedThing`
-post(["ParseFile", "Program.fs", [{ Name: "Program.fs", Content: ["module Demo", "/// Says hello.", greetLine, runLine, absLine, greLine, genericLine, undefinedLine].join("\n") }], []])
+post(["ParseFile", "Program.fs", [{ Name: "Program.fs", Content: ["module Demo", "/// Says hello.", greetLine, runLine, absLine, greLine, genericLine, undefinedLine].join("\n") }]])
 const [, parsedErrors] = await answer("ParsedCode")
 
 // Diagnostics: the FCS error number and the real severity must come through.
@@ -388,7 +404,8 @@ console.log(`  classification: ${classifiedText.join(", ")}`)
 // A member that is not inlined is imported from the output file of the precompiled library.
 if (precompiledInfo) {
     const app = ["module App", `let parsed = Library.parse "1"`, "let length = List.length [ 1 ]", "let next = Library.next 1"].join("\n")
-    post(["CompileFiles", [{ Name: "App.fs", Content: app }], [], "javascript", []])
+    post(["ChangeOptions", "javascript", []])
+    post(["CompileFiles", [{ Name: "App.fs", Content: app }], []])
     const [, inlined, , inlinedErrors] = await answer("CompilationsFinished")
     const inlinedHard = (inlinedErrors ?? []).filter((e) => e.Severity === "error")
     if (inlinedHard.length) failures.push(`precompiled inline example failed: ${inlinedHard[0].Message}`)
@@ -529,32 +546,65 @@ if (precompiledInfo) {
     }
     console.log(`  defines (direct, python checker to javascript): ${mismatch}`)
 
-    post(["CompileCode", source, "python", []])
-    const [, pythonCode, , pythonErrors, pythonStats] = await answer("CompilationFinished")
-    if (pythonErrors.some((e) => e.Severity === "error")) failures.push(`defines (worker, python): ${pythonErrors[0].Message}`)
-    expectMarks("worker, python", marksOf(pythonCode), `${standard} FABLE_COMPILER_PYTHON`)
-
-    post(["CompileFiles", [{ Name: "Test.fs", Content: source }], [], "javascript", []])
-    const [, javascriptCode] = await answer("CompilationsFinished")
-    expectMarks("worker, javascript", marksOf(javascriptCode.join("\n")), `${standard} FABLE_COMPILER_JAVASCRIPT`)
-
-    post(["CompileCode", source, "python", ["--typedArrays", ...hostDefines]])
-    const [, hostCode, , , hostStats] = await answer("CompilationFinished")
-    expectMarks("worker, host passes the defines", marksOf(hostCode), `${standard} FABLE_COMPILER_PYTHON CUSTOM debug`)
-
-    // The worker must keep its checker when the options and the language do not change.
-    post(["ParseCode", source, ["--typedArrays", ...hostDefines]])
-    await answer("ParsedCode")
-    post(["CompileCode", source, "python", ["--typedArrays", ...hostDefines]])
-    const [, , , , sameStats] = await answer("CompilationFinished")
-    if (sameStats.FCS_checker !== hostStats.FCS_checker) failures.push("the worker made a new checker for the same options and language")
-    if (hostStats.FCS_checker === pythonStats.FCS_checker) failures.push("the worker did not make a new checker for new options")
-
-    for (const alias of ["Python", "py"]) {
-        post(["CompileCode", source, alias, ["--typedArrays", ...hostDefines]])
-        const [, , , , aliasStats] = await answer("CompilationFinished")
-        if (aliasStats.FCS_checker !== hostStats.FCS_checker) failures.push(`the worker made a new checker for the same language with the name ${alias}`)
+    const compile = async () => {
+        post(["CompileCode", source])
+        const [, code, language, errors, stats] = await answer("CompilationFinished")
+        const hard = errors.filter((e) => e.Severity === "error")
+        if (hard.length) failures.push(`defines (worker, ${language}): ${hard[0].Message}`)
+        return { code, language, checker: stats.FCS_checker }
     }
+    const changeOptions = (language, options) => post(["ChangeOptions", language, options])
+
+    changeOptions("python", [])
+    const python = await compile()
+    expectMarks("worker, python", marksOf(python.code), `${standard} FABLE_COMPILER_PYTHON`)
+    if (python.language !== "python") failures.push(`the answer should have the language python: ${python.language}`)
+
+    const parse = async () => {
+        post(["ParseCode", ["module Test", "#if FABLE_COMPILER_JAVASCRIPT", "let a: int = 1", "#else", "let a: int = notJavaScript", "#endif"].join("\n")])
+        const [, errors] = await answer("ParsedCode")
+        return errors.length
+    }
+    if (await parse() === 0) failures.push("ParseCode has the JavaScript define in Python")
+    changeOptions("javascript", [])
+    if (await parse() !== 0) failures.push("ParseCode does not have the JavaScript define after ChangeOptions")
+
+    post(["CompileFiles", [{ Name: "Test.fs", Content: source }], []])
+    const [, javascriptCode, javascriptLanguage] = await answer("CompilationsFinished")
+    expectMarks("worker, javascript", marksOf(javascriptCode.join("\n")), `${standard} FABLE_COMPILER_JAVASCRIPT`)
+    if (javascriptLanguage !== "javascript") failures.push(`the answer should have the language javascript: ${javascriptLanguage}`)
+
+    const workerOptions = ["--typedArrays", ...hostDefines]
+    changeOptions("python", workerOptions)
+    const host = await compile()
+    expectMarks("worker, host passes the defines", marksOf(host.code), `${standard} FABLE_COMPILER_PYTHON CUSTOM debug`)
+    if (host.checker === python.checker) failures.push("the worker did not make a new checker for new options")
+
+    // The worker must keep its checker when the F# options and the language do not change.
+    for (const [language, options] of [["python", workerOptions], ["Python", workerOptions], ["py", workerOptions], ["python", hostDefines]]) {
+        changeOptions(language, options)
+        const same = await compile()
+        if (same.checker !== host.checker) failures.push(`the worker made a new checker for ${language} ${options.join(" ")}`)
+    }
+
+    for (const language of ["python", "javascript"]) {
+        changeOptions(language, [])
+        changeOptions("cobol", [])
+        const [, unsupported] = await answer("CompilerCrashed")
+        if (!unsupported.includes("Unsupported language: cobol")) failures.push(`unexpected error for an unsupported language: ${unsupported}`)
+        const after = await compile()
+        if (after.language !== language) failures.push(`an unsupported language changed ${language} to ${after.language}`)
+    }
+
+    post(["ParseFile", "Test.fs", [{ Name: "Test.fs", Content: "module Test\nlet a = 1" }]])
+    await answer("ParsedCode")
+    changeOptions("python", [])
+    post(["GetCompletionsForFile", "00000000-0000-0000-0000-000000000012", "Test.fs", 2, 50, "let a = 1"])
+    await answer("CompilerCrashed")
+    post(["ParseFile", "Missing.fs", [{ Name: "Test.fs", Content: "module Test" }]])
+    await answer("CompilerCrashed")
+    const afterFailure = await compile()
+    if (afterFailure.language !== "python") failures.push(`a request that failed changed the language to ${afterFailure.language}`)
 }
 
 if (failures.length) {

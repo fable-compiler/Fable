@@ -57,7 +57,7 @@ type Writer() =
 let compile (references: string[]) (readAllBytes: string -> byte[]) (source: string) =
     async {
         let manager = FableInit.init ()
-        let checker = manager.CreateChecker(references, readAllBytes, [||])
+        let checker = manager.CreateChecker(references, readAllBytes, [||], "javascript")
 
         let results =
             manager.ParseAndCheckProject(checker, "project.fsproj", [| "Program.fs" |], [| source |])
@@ -74,14 +74,14 @@ let compile (references: string[]) (readAllBytes: string -> byte[]) (source: str
 - `references` has the assembly names without `.dll`.
 - `readAllBytes` gets an assembly name with `.dll` and returns the bytes of the assembly.
 - The first argument of `CompileToTargetAst` is the directory that the output uses for the imports of the runtime library.
-- The last argument of `CompileToTargetAst` is the target language, for example `javascript` or `python`. `getLanguage` in `src/Main.fs` has all the names.
+- The last argument of `CreateChecker` and of `CompileToTargetAst` is the target language, for example `javascript` or `python`. The two must be the same. `getLanguage` in `src/Main.fs` has all the names.
 
 ## Worker
 
 The worker receives and sends strings. Each string is a `WorkerRequest` or a `WorkerAnswer` of `src/Worker/Shared.fs`, encoded with `Thoth.Json` (`Encode.Auto.toString`). A union case is an array of the case name and the fields.
 
 ```js
-worker.postMessage(JSON.stringify(["CreateChecker", "https://example.com/metadata", [], null, [], null]))
+worker.postMessage(JSON.stringify(["CreateChecker", "https://example.com/metadata", [], null, "javascript", [], null]))
 ```
 
 ### `CreateChecker`
@@ -93,7 +93,8 @@ worker.postMessage(JSON.stringify(["CreateChecker", "https://example.com/metadat
 | `refsDirUrl` | The URL of the directory that has the assemblies. |
 | `extraRefs` | The names, without `.dll`, of the assemblies to load in addition to those of `Fable.Metadata.coreAssemblies`. |
 | `refsExtraSuffix` | A suffix for the assembly URLs. The worker fetches `<refsDirUrl>/<name>.dll<refsExtraSuffix>`. |
-| `otherFSharpOptions` | Options for the F# compiler. |
+| `language` | The target language, for example `javascript` or `python`. |
+| `otherFSharpOptions` | Options for the F# compiler, and the Fable options `--typedArrays` and `--sourceMaps`. |
 | `precompiledInfo` | The data of a precompiled library, or `null`. |
 
 The worker answers `Loaded` with its Fable version, or `LoadFailed` with a message:
@@ -111,13 +112,26 @@ The worker answers `LoadFailed` in these conditions:
 - It cannot fetch an assembly. The message has the assembly name, the URL and the HTTP status or the network error.
 - A response is not an assembly. The message has the assembly name and the URL.
 - `precompiledInfo` is from a different Fable version. The message has the two versions.
+- The language is not supported.
 - The request is an array that starts with `"CreateChecker"` and has incorrect fields. The message has the error of the decoder.
 
 After `LoadFailed`, the worker accepts a new `CreateChecker`.
 
+### `ChangeOptions`
+
+`ChangeOptions` sets the `language` and the `otherFSharpOptions` of the next requests. It replaces the values of `CreateChecker`.
+
+```js
+worker.postMessage(JSON.stringify(["ChangeOptions", "python", ["--define:MY_DEFINE"]]))
+```
+
+The worker does not answer. If the language is not supported, it answers `CompilerCrashed` and keeps the previous values.
+
 ### Compilation
 
-`CompileCode` compiles one file and answers `CompilationFinished`. `CompileFiles` compiles a project and answers `CompilationsFinished`. The two answer `CompilerCrashed` with a message when the compiler throws.
+`CompileCode` compiles one file and answers `CompilationFinished`. `CompileFiles` compiles a project and answers `CompilationsFinished`.
+
+`CompilerCrashed` has an error message. After `Loaded`, each request that fails gets this answer.
 
 ## Precompiled libraries
 
