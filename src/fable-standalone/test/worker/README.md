@@ -64,6 +64,9 @@ that URL. It checks that a `Url` that fails is in the `LoadFailed` message.
 It compiles with `FableLibraryUrl` absent, `null`, with a final slash and without one, and compares
 the imports in JavaScript and TypeScript. It checks that the Python and Erlang outputs do not change,
 and that an inline member of the precompiled library imports from the URL.
+It compiles an array of integers with `TypedArrays` absent, `null`, `true` and `false`, in
+`CreateChecker` and in `ChangeOptions`. It checks that only `false` gives a plain array, and that a
+change of `TypedArrays` keeps the checker.
 
 It gives an `Id` to each request, and checks that the next answer is the expected one and has that
 `Id`. A missing answer stops the run after the time of `--answer-limit`.

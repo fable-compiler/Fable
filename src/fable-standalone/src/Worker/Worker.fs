@@ -55,7 +55,7 @@ type FableState =
         References: string[]
         Reader: string -> byte[]
         OtherFSharpOptions: string[]
-        FableOptions: string[]
+        TypedArrays: bool option
         Language: string
         PrecompiledInfo: PrecompiledState option
         FableLibraryUrl: string option
@@ -91,7 +91,7 @@ let private fableLibrary (fable: FableState) =
     | ("fable-library-js" | "fable-library-ts"), Some url -> url
     | dir, _ -> dir
 
-type SourceWriter(sourceMaps: bool, language: string) =
+type SourceWriter(language: string) =
     let sb = System.Text.StringBuilder()
 
     interface Fable.Standalone.IWriter with
@@ -109,17 +109,8 @@ type SourceWriter(sourceMaps: bool, language: string) =
 
     member _.Result = sb.ToString()
 
-// detect (and remove) the non-F# compiler options to avoid changing msg contract
-let private nonFSharpOptions =
-    set [ "--typedArrays"; "--clampByteArrays"; "--sourceMaps" ]
-
-let private splitOptions (otherFSharpOptions: string[]) =
-    otherFSharpOptions |> Array.partition (fun x -> Set.contains x nonFSharpOptions)
-
 let private createFableState (request: Request.CreateChecker) =
     async {
-        let fableOptions, otherFSharpOptions = splitOptions request.OtherFSharpOptions
-
         let extraRefs = defaultArg request.ExtraRefs [||]
 
         let urls =
@@ -169,7 +160,9 @@ let private createFableState (request: Request.CreateChecker) =
         let! reader = getAssemblyReader (getBlobUrl, references) |> Async.AwaitPromise
 
         let (checker, checkerTime) =
-            measureTime (fun () -> manager.CreateChecker(references, reader, otherFSharpOptions, request.Language)) ()
+            measureTime
+                (fun () -> manager.CreateChecker(references, reader, request.OtherFSharpOptions, request.Language))
+                ()
 
         return
             {
@@ -178,8 +171,8 @@ let private createFableState (request: Request.CreateChecker) =
                 LoadTime = checkerTime
                 References = references
                 Reader = reader
-                OtherFSharpOptions = otherFSharpOptions
-                FableOptions = fableOptions
+                OtherFSharpOptions = request.OtherFSharpOptions
+                TypedArrays = request.TypedArrays
                 Language = request.Language
                 PrecompiledInfo = precompiledInfo
                 FableLibraryUrl = request.FableLibraryUrl
@@ -187,11 +180,9 @@ let private createFableState (request: Request.CreateChecker) =
     }
 
 let private changeOptions (fable: FableState) (request: Request.ChangeOptions) =
-    let fableOptions, otherFSharpOptions = splitOptions request.OtherFSharpOptions
-
     let fable =
         if
-            fable.OtherFSharpOptions = otherFSharpOptions
+            fable.OtherFSharpOptions = request.OtherFSharpOptions
             && fableLibraryDir fable.Language = fableLibraryDir request.Language
         then
             fable
@@ -202,7 +193,7 @@ let private changeOptions (fable: FableState) (request: Request.ChangeOptions) =
                         fable.Manager.CreateChecker(
                             fable.References,
                             fable.Reader,
-                            otherFSharpOptions,
+                            request.OtherFSharpOptions,
                             request.Language
                         )
                     )
@@ -214,19 +205,13 @@ let private changeOptions (fable: FableState) (request: Request.ChangeOptions) =
             }
 
     { fable with
-        OtherFSharpOptions = otherFSharpOptions
-        FableOptions = fableOptions
+        OtherFSharpOptions = request.OtherFSharpOptions
+        TypedArrays = request.TypedArrays
         Language = request.Language
     }
 
 let private emitFile (fable: FableState) (parseResults: IParseAndCheckResults) fileName =
     async {
-        let typedArrays =
-            if Array.contains "--typedArrays" fable.FableOptions then
-                Some true
-            else
-                None
-
         // Fable's JS Async runs each bind's continuation inside the caller's frame and only
         // unwinds every 2000 of them, so printing the previous file leaves this one partway up a
         // sawtooth. Sleep resumes from a timer callback, i.e. an empty stack, which
@@ -240,15 +225,14 @@ let private emitFile (fable: FableState) (parseResults: IParseAndCheckResults) f
                         fableLibrary fable,
                         parseResults,
                         fileName,
-                        typedArrays,
+                        fable.TypedArrays,
                         fable.Language
                     )
                 )
                 ()
 
         // Print target language AST
-        let writer =
-            new SourceWriter(Array.contains "--sourceMaps" fable.FableOptions, fable.Language)
+        let writer = new SourceWriter(fable.Language)
 
         do! fable.Manager.PrintTargetAst(res, writer)
 

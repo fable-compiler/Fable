@@ -126,8 +126,8 @@ All the requests have the required field `Id`.
 
 | Request | Other required fields | Optional fields | Answer |
 | --- | --- | --- | --- |
-| `CreateChecker` | `RefsDirUrl`, `Language`, `OtherFSharpOptions` | `ExtraRefs`, `RefsExtraSuffix`, `PrecompiledInfo`, `FableLibraryUrl` | `Loaded` or `LoadFailed` |
-| `ChangeOptions` | `Language`, `OtherFSharpOptions` | | `OptionsChanged` |
+| `CreateChecker` | `RefsDirUrl`, `Language`, `OtherFSharpOptions` | `ExtraRefs`, `RefsExtraSuffix`, `PrecompiledInfo`, `FableLibraryUrl`, `TypedArrays` | `Loaded` or `LoadFailed` |
+| `ChangeOptions` | `Language`, `OtherFSharpOptions` | `TypedArrays` | `OptionsChanged` |
 | `ParseCode` | `Code` | | `ParsedCode` |
 | `ParseFile` | `File`, `Files` | | `ParsedCode` |
 | `CompileCode` | `Code` | | `CodeCompiled` |
@@ -155,7 +155,8 @@ The worker also writes an error to the console for a request that it cannot deco
 | `RefsDirUrl` | string | The URL of the directory that has the assemblies. The assemblies are in the `lib` directory of `@fable-org/fable-metadata`. |
 | `ExtraRefs` | object[] | The assemblies to load in addition to those of `Fable.Metadata.coreAssemblies`. Refer to [`ExtraRefs`](#extrarefs). Default: none. |
 | `RefsExtraSuffix` | string | A suffix for the assembly URLs that the worker makes from `RefsDirUrl`. The worker fetches `<RefsDirUrl>/<name>.dll<RefsExtraSuffix>`. Default: no suffix. |
-| `OtherFSharpOptions` | string[] | Options for the F# compiler, and the Fable options `--typedArrays` and `--sourceMaps`. An empty array means no options. |
+| `OtherFSharpOptions` | string[] | Options for the F# compiler. An empty array means no options. Fable options such as `--typedArrays` have no effect here. |
+| `TypedArrays` | boolean | `true`: the output uses JavaScript typed arrays for the numeric arrays. `false`: it uses `Array`. Default: `true`. |
 | `PrecompiledInfo` | object | The data of a precompiled library. Default: no precompiled library. |
 | `FableLibraryUrl` | string | The base of the imports of the runtime library, for JavaScript and TypeScript. Refer to [`FableLibraryUrl`](#fablelibraryurl). Default: `fable-library-js` or `fable-library-ts`. |
 | `Code` | string | The F# source of one file. The name of the file is `test.fs`. |
@@ -283,11 +284,13 @@ Without `FableLibraryUrl`, the import is `"fable-library-js/List.js"`, or `"fabl
 
 ### `ChangeOptions`
 
-`ChangeOptions` sets the `Language` and the `OtherFSharpOptions` of the next requests. It replaces the values of `CreateChecker`.
+`ChangeOptions` sets the `Language`, the `OtherFSharpOptions` and the `TypedArrays` of the next requests. It replaces the values of `CreateChecker`. If `TypedArrays` is absent, the value is `true`.
 
 ```js
 worker.postMessage(JSON.stringify(["ChangeOptions", { Id: 3, Language: "python", OtherFSharpOptions: ["--define:MY_DEFINE"] }]))
 ```
+
+The worker makes a new checker only if the `Language` or the `OtherFSharpOptions` change.
 
 The worker answers `OptionsChanged`. If the language is not supported, it answers `CompilerCrashed` and keeps the previous values.
 

@@ -64,6 +64,8 @@ module Request =
             PrecompiledInfo: PrecompiledInfo option
             /// Base of the fable-library imports, for JavaScript and TypeScript only
             FableLibraryUrl: string option
+            /// None means true, as in the Fable CLI
+            TypedArrays: bool option
         }
 
     type ChangeOptions =
@@ -71,6 +73,8 @@ module Request =
             Id: int
             Language: string
             OtherFSharpOptions: string[]
+            /// None means true, as in the Fable CLI
+            TypedArrays: bool option
         }
 
     type ParseCode =

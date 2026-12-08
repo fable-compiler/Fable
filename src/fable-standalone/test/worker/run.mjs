@@ -719,15 +719,15 @@ if (precompiledInfo) {
     expectMarks("worker, javascript", marksOf(javascriptCode.join("\n")), `${standard} FABLE_COMPILER_JAVASCRIPT`)
     if (javascriptLanguage !== "javascript") failures.push(`the answer should have the language javascript: ${javascriptLanguage}`)
 
-    const workerOptions = ["--typedArrays", ...hostDefines]
+    const workerOptions = [...hostDefines]
     await changeOptions("python", workerOptions)
     const host = await compile()
     expectMarks("worker, host passes the defines", marksOf(host.code), `${standard} FABLE_COMPILER_PYTHON CUSTOM debug`)
     if (host.checker === python.checker) failures.push("the worker did not make a new checker for new options")
 
     // The worker must keep its checker when the F# options and the language do not change.
-    for (const [language, options] of [["python", workerOptions], ["Python", workerOptions], ["py", workerOptions], ["python", hostDefines]]) {
-        await changeOptions(language, options)
+    for (const [language, options, typedArrays] of [["python", workerOptions], ["Python", workerOptions], ["py", workerOptions], ["python", hostDefines, false]]) {
+        await ask("ChangeOptions", { Language: language, OtherFSharpOptions: options, TypedArrays: typedArrays }, "OptionsChanged")
         const same = await compile()
         if (same.checker !== host.checker) failures.push(`the worker made a new checker for ${language} ${options.join(" ")}`)
     }
@@ -1164,6 +1164,46 @@ if (precompiledInfo) {
         }
     } catch (e) {
         failures.push(`FableLibraryUrl: ${e?.message ?? e}`)
+    }
+}
+
+// TypedArrays: absent means true. A change of TypedArrays keeps the checker.
+{
+    const typed = startWorker()
+    const request = (name, fields, expected) => ask(name, fields, expected, typed)
+    const base = { RefsDirUrl: "file:///assemblies", Language: "javascript", OtherFSharpOptions: [] }
+    const source = "module Test\nlet numbers = [| 1; 2 |]"
+    const compile = async () => {
+        const { Code, Diagnostics, Stats } = await request("CompileCode", { Code: source }, "CodeCompiled")
+        if (Diagnostics.length) failures.push(`TypedArrays: ${Diagnostics[0].Message}`)
+        return { typedArray: Code.includes("new Int32Array([1, 2])"), plainArray: Code.includes("numbers = [1, 2]"), checker: Stats.FCS_checker }
+    }
+    const cases = [["absent", {}, true], ["null", { TypedArrays: null }, true], ["true", { TypedArrays: true }, true], ["false", { TypedArrays: false }, false]]
+    const expectArray = (label, found, expected) => {
+        if (found.typedArray !== expected || found.plainArray === expected) failures.push(`TypedArrays ${label}: expected ${expected ? "a typed array" : "an array"}`)
+    }
+    try {
+        for (const [label, fields, expected] of cases) {
+            await request("CreateChecker", { ...base, ...fields }, "Loaded")
+            expectArray(`${label} in CreateChecker`, await compile(), expected)
+        }
+        // The last CreateChecker has TypedArrays false: ChangeOptions replaces it, also when it is absent
+        const { checker } = await compile()
+        for (const [label, fields, expected] of [...cases, ...cases.slice().reverse()]) {
+            await request("ChangeOptions", { Language: "javascript", OtherFSharpOptions: [], ...fields }, "OptionsChanged")
+            const found = await compile()
+            expectArray(`${label} in ChangeOptions`, found, expected)
+            if (found.checker !== checker) failures.push(`TypedArrays ${label} in ChangeOptions made a new checker`)
+        }
+        console.log("  TypedArrays absent, null, true and false checked")
+
+        // The worker gives all of OtherFSharpOptions to the F# compiler, which ignores these
+        for (const option of ["--typedArrays", "--clampByteArrays", "--sourceMaps"]) {
+            await request("ChangeOptions", { Language: "javascript", OtherFSharpOptions: [option], TypedArrays: false }, "OptionsChanged")
+            expectArray(`false with ${option} in OtherFSharpOptions`, await compile(), false)
+        }
+    } catch (e) {
+        failures.push(`TypedArrays: ${e?.message ?? e}`)
     }
 }
 
