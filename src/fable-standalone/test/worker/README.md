@@ -37,6 +37,8 @@ semantic classification of the parsed fixture.
 With `--precompiled`, it compiles a call to an inline member and a call to a member that is not
 inline of the precompiled library. It checks that the inline member imports from `fable-library-js`
 and that the other member is imported from the output file of the precompiled library.
+It repeats this for different user file names, and through the manager with its own
+`IPrecompiledInfo` and `IWriter`.
 
 It sends `CreateChecker` requests that cannot load: a precompiled library of a different Fable
 version, an assembly that gives an HTTP error, a network error or a response that is not an assembly,

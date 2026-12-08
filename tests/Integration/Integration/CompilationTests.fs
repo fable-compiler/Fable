@@ -498,8 +498,17 @@ let private precompiledParentFableLibTest =
                 Directory.CreateDirectory libraryDir |> ignore
                 Directory.CreateDirectory appDir |> ignore
 
-                for file in [ "Library.fs"; "library.fsproj" ] do
-                    File.Copy(Path.Combine(testCaseDir, "library", file), Path.Combine(libraryDir, file))
+                for file in
+                    [
+                        "Library.fs"
+                        "sub/Nested.fs"
+                        "sub/deep/Deep.fs"
+                        "other/Other.fs"
+                        "library.fsproj"
+                    ] do
+                    let target = Path.Combine(libraryDir, file)
+                    Directory.CreateDirectory(Path.GetDirectoryName target) |> ignore
+                    File.Copy(Path.Combine(testCaseDir, "library", file), target)
 
                 File.Copy(Path.Combine(testCaseDir, "App.fs"), Path.Combine(appDir, "App.fs"))
 

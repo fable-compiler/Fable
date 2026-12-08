@@ -44,7 +44,8 @@ type ParseAndCheckResults
         checkFileResultsOpt: FSharpCheckFileResults option,
         checkProjectResults: FSharpCheckProjectResults,
         otherFSharpOptions: string[],
-        checkerLanguage: Language option
+        checkerLanguage: Language option,
+        precompiledInfo: IPrecompiledInfo option
     )
     =
 
@@ -59,6 +60,7 @@ type ParseAndCheckResults
     member _.CheckFileResultsOpt = checkFileResultsOpt
     member _.CheckProjectResults = checkProjectResults
     member _.CheckerLanguage = checkerLanguage
+    member _.PrecompiledInfo = precompiledInfo
 
     interface IParseAndCheckResults with
         member _.OtherFSharpOptions = otherFSharpOptions
@@ -254,7 +256,16 @@ let parseAndCheckProject (checker: CheckerImpl) projectFileName fileNames source
     let project =
         lazy (makeProject projectOptions checkResults precompiledInfo projectLogs)
 
-    ParseAndCheckResults(project, projectLogs, None, None, checkResults, checker.OtherOptions, checker.Language)
+    ParseAndCheckResults(
+        project,
+        projectLogs,
+        None,
+        None,
+        checkResults,
+        checker.OtherOptions,
+        checker.Language,
+        precompiledInfo
+    )
 
 let parseAndCheckFileInProject (checker: CheckerImpl) fileName projectFileName fileNames sources precompiledInfo =
     let results, checkResults, projectResults =
@@ -274,7 +285,8 @@ let parseAndCheckFileInProject (checker: CheckerImpl) fileName projectFileName f
         Some checkResults,
         projectResults,
         checker.OtherOptions,
-        checker.Language
+        checker.Language,
+        precompiledInfo
     )
 
 type private FcsTextTag = FSharp.Compiler.Text.TextTag
@@ -598,41 +610,74 @@ let mapFableError (com: Compiler) (log: LogEntry) =
         Code = log.Tag
     }
 
-type BabelResult(ast: Babel.Program, errors) =
-    member _.Ast = ast
+[<AbstractClass>]
+type FableResult(errors: Error[], resolveImport: string -> string) =
+    member _.ResolveImport = resolveImport
 
     interface IFableResult with
         member _.FableErrors = errors
 
-type DartResult(ast: Dart.File, errors) =
+type BabelResult(ast: Babel.Program, errors, resolveImport) =
+    inherit FableResult(errors, resolveImport)
     member _.Ast = ast
 
-    interface IFableResult with
-        member _.FableErrors = errors
-
-type PhpResult(ast: Php.PhpFile, errors) =
+type DartResult(ast: Dart.File, errors, resolveImport) =
+    inherit FableResult(errors, resolveImport)
     member _.Ast = ast
 
-    interface IFableResult with
-        member _.FableErrors = errors
-
-type PythonResult(ast: Python.AST.Module, errors) =
+type PhpResult(ast: Php.PhpFile, errors, resolveImport) =
+    inherit FableResult(errors, resolveImport)
     member _.Ast = ast
 
-    interface IFableResult with
-        member _.FableErrors = errors
-
-type RustResult(ast: Rust.AST.Types.Crate, errors) =
+type PythonResult(ast: Python.AST.Module, errors, resolveImport) =
+    inherit FableResult(errors, resolveImport)
     member _.Ast = ast
 
-    interface IFableResult with
-        member _.FableErrors = errors
-
-type BeamResult(ast: Fable.AST.Beam.ErlModule, errors) =
+type RustResult(ast: Rust.AST.Types.Crate, errors, resolveImport) =
+    inherit FableResult(errors, resolveImport)
     member _.Ast = ast
 
-    interface IFableResult with
-        member _.FableErrors = errors
+type BeamResult(ast: Fable.AST.Beam.ErlModule, errors, resolveImport) =
+    inherit FableResult(errors, resolveImport)
+    member _.Ast = ast
+
+/// An import of a precompiled file is relative to the current file, as in the CLI
+let private makeImportResolver (precompiledInfo: IPrecompiledInfo option) (currentFile: string) =
+    match precompiledInfo with
+    | None -> id
+    | Some info ->
+        let currentFile = Path.normalizePath currentFile
+        let sourceDir = currentFile.Substring(0, currentFile.LastIndexOf('/') + 1)
+
+        // Path.getRelativeFileOrDirPath counts the segments of the current file as text, also `.` and `..`
+        let rec combine (dir: string) (path: string) =
+            if path.StartsWith("./", StringComparison.Ordinal) then
+                combine dir (path.Substring(2))
+            elif path.StartsWith("../", StringComparison.Ordinal) && dir.Length > 0 then
+                let parent = dir.Substring(0, dir.Length - 1)
+                combine (parent.Substring(0, parent.LastIndexOf('/') + 1)) (path.Substring(3))
+            else
+                dir + path
+
+        // Path.GetFullPath removes the root of a path that goes above it
+        let rec removeDotDirs (acc: string list) (parts: string list) =
+            match acc, parts with
+            | _, [] -> List.rev acc |> String.concat "/"
+            | _, "." :: rest -> removeDotDirs acc rest
+            | [ "" ], ".." :: rest -> removeDotDirs acc rest
+            | _ :: acc, ".." :: rest -> removeDotDirs acc rest
+            | _, part :: rest -> removeDotDirs (part :: acc) rest
+
+        fun (path: string) ->
+            let fullPath =
+                if Path.IsPathRooted path then
+                    Path.normalizeFullPath path
+                else
+                    (combine sourceDir path).Split('/') |> Array.toList |> removeDotDirs []
+
+            match info.TryGetRootModule fullPath with
+            | None -> path
+            | Some _ -> info.TryGetOutPath fullPath |> Option.defaultValue fullPath
 
 let transformToFableAst (com: Compiler) : Fable.File =
     let fileName = com.CurrentFile
@@ -648,7 +693,7 @@ let transformToFableAst (com: Compiler) : Fable.File =
         com.AddLog(msg, Severity.Error, fileName = fileName, tag = "EXCEPTION")
         Fable.File([])
 
-let transformToTargetAst (com: CompilerImpl) (fableAst: Fable.File) : IFableResult =
+let transformToTargetAst (com: CompilerImpl) resolveImport (fableAst: Fable.File) : IFableResult =
     // get errors
     let errors = com.Logs |> Array.map (mapFableError com)
 
@@ -657,24 +702,24 @@ let transformToTargetAst (com: CompilerImpl) (fableAst: Fable.File) : IFableResu
     | JavaScript
     | TypeScript ->
         let ast = Fable2Babel.Compiler.transformFile com fableAst
-        upcast BabelResult(ast, errors)
+        upcast BabelResult(ast, errors, resolveImport)
     | Php ->
         let ast = Fable2Php.Compiler.transformFile com fableAst
-        upcast PhpResult(ast, errors)
+        upcast PhpResult(ast, errors, resolveImport)
     | Python ->
         let ast = Fable.Transforms.Python.Compiler.transformFile com fableAst
-        upcast PythonResult(ast, errors)
+        upcast PythonResult(ast, errors, resolveImport)
     | Dart ->
         let ast = Fable2Dart.Compiler.transformFile com fableAst
-        upcast DartResult(ast, errors)
+        upcast DartResult(ast, errors, resolveImport)
     | Rust ->
         let ast = Rust.Fable2Rust.Compiler.transformFile com fableAst
-        upcast RustResult(ast, errors)
+        upcast RustResult(ast, errors, resolveImport)
     | Beam ->
         let ast = Fable.Transforms.Beam.Compiler.transformFile com fableAst
         // Naming diagnostics are raised while constructing the target AST, after the earlier snapshot.
         let errors = com.Logs |> Array.map (mapFableError com)
-        upcast BeamResult(ast, errors)
+        upcast BeamResult(ast, errors, resolveImport)
 
 let compileToTargetAst (results: IParseAndCheckResults) fileName fableLibrary typedArrays language : IFableResult =
     let res = results :?> ParseAndCheckResults
@@ -693,13 +738,17 @@ let compileToTargetAst (results: IParseAndCheckResults) fileName fableLibrary ty
     for log in res.TakeProjectLogs() do
         (com :> Compiler).AddLog(log.Message, log.Severity, tag = log.Tag)
 
+    let resolveImport = makeImportResolver res.PrecompiledInfo fileName
     let fableAst = transformToFableAst com
-    fableAst |> transformToTargetAst com
+    fableAst |> transformToTargetAst com resolveImport
 
-let makeWriter (writer: IWriter) =
+let makeWriter (resolveImport: string -> string) (writer: IWriter) =
     { new Printer.Writer with
         member _.Dispose() = writer.Dispose()
-        member _.MakeImportPath(path) = writer.MakeImportPath(path)
+
+        member _.MakeImportPath(path) =
+            writer.MakeImportPath(resolveImport path)
+
         member _.AddLog(msg, severity, ?range) = ()
 
         member _.AddSourceMapping(srcLine, srcCol, genLine, genCol, _file, displayName) =
@@ -805,7 +854,12 @@ let init () =
             compileToTargetAst results fileName fableLibrary typedArrays language
 
         member _.PrintTargetAst(fableResult, writer) =
-            let writer = makeWriter writer
+            let resolveImport =
+                match fableResult with
+                | :? FableResult as result -> result.ResolveImport
+                | _ -> id
+
+            let writer = makeWriter resolveImport writer
 
             match fableResult with
             | :? BabelResult as babel -> BabelPrinter.run writer babel.Ast
