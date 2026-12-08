@@ -284,7 +284,8 @@ if (!(collisionErrors ?? []).some((e) => e.Severity === "error" && e.Message.inc
 console.log("  BEAM example hashing and state-key diagnostics checked")
 
 for (const language of ["Python", "python", "py"]) {
-    post(["CompileCode", "module Test\nlet total = List.sum [ 1; 2 ]", language, []])
+    post(["ChangeOptions", language, []])
+    post(["CompileCode", "module Test\nlet total = List.sum [ 1; 2 ]"])
     const [, code] = await answer("CompilationFinished")
     const modules = [...code.matchAll(/^from (\S+) import/gm)].map((m) => m[1])
     if (!modules.includes("fable_library_py.list") || modules.some((m) => /[^\w.]/.test(m))) {
