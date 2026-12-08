@@ -147,7 +147,7 @@ A request can also get one of these answers:
 | `InvalidRequest` | The worker cannot decode the request, the compiler is not loaded, or the request is `CreateChecker` and the compiler is loaded. |
 | `CompilerCrashed` | The compiler is loaded and the request fails. |
 
-The worker also writes these errors to the console.
+The worker also writes an error to the console for a request that it cannot decode, for `LoadFailed` and for `CompilerCrashed`.
 
 | Field | Type | Content |
 | --- | --- | --- |
@@ -209,7 +209,7 @@ The types of `Fable.Standalone` are in `src/Interfaces.fs`. A type that has `[<S
 | `Location` | `Fable.Standalone.DeclarationLocation` | A union case: an array of the case name and the fields. |
 | `Uses` | `Fable.Standalone.SymbolUse[]` | The uses of the symbol in the file. |
 
-A compilation is successful if no item of `Diagnostics` has the `Severity` `"error"`. If the error is from Fable, the `Code` of the item is `"FABLE"` and the `Code` of the answer can have output.
+A compilation is successful if no item of `Diagnostics` has the `Severity` `"error"`. If the error is from Fable, the `Code` of the item is `"FABLE"`, or `"EXCEPTION"` for an exception in the compiler, and the `Code` of the answer can have output.
 
 The worker answers `FileNotParsed` if no `ParseCode` or `ParseFile` request parsed the file. The `Items` of the last `FoundCompletions` answer do not change.
 
