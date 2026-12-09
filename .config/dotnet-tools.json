@@ -24,7 +24,7 @@
       "rollForward": false
     },
     "easybuild.shipit": {
-      "version": "3.3.0",
+      "version": "3.3.2",
       "commands": [
         "shipit"
       ],
