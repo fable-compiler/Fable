@@ -541,3 +541,23 @@ type WorkerAnswer =
     | FoundCompletionDescription of Answer.FoundCompletionDescription
     | FoundDeclarationLocation of Answer.FoundDeclarationLocation
     | FoundSymbolUses of Answer.FoundSymbolUses
+
+    /// None only for an InvalidRequest to a request that has no readable Id
+    member this.Id: int option =
+        match this with
+        | Loaded answer -> Some answer.Id
+        | LoadFailed answer -> Some answer.Id
+        | OptionsChanged answer -> Some answer.Id
+        | InvalidRequest answer -> answer.Id
+        | ParsedCode answer -> Some answer.Id
+        | CodeCompiled answer -> Some answer.Id
+        | FilesCompiled answer -> Some answer.Id
+        | CompilerCrashed answer -> Some answer.Id
+        | Tokenized answer -> Some answer.Id
+        | FileNotParsed answer -> Some answer.Id
+        | FoundSemanticClassification answer -> Some answer.Id
+        | FoundTooltip answer -> Some answer.Id
+        | FoundCompletions answer -> Some answer.Id
+        | FoundCompletionDescription answer -> Some answer.Id
+        | FoundDeclarationLocation answer -> Some answer.Id
+        | FoundSymbolUses answer -> Some answer.Id

@@ -342,6 +342,8 @@ const InlineExprChunkUrls = info.InlineExprHeaders.map((_, index) => `https://ex
 
 Add `src/Messages.fs` to the project of the client. It has the types of the requests, of the answers and of their content.
 
+`WorkerRequest.Id` and `WorkerAnswer.Id` give the `Id` of a message. `WorkerAnswer.Id` is an `int option`. It is `None` only for an `InvalidRequest` answer to a request that has no readable `Id`.
+
 With `Thoth.Json`, add `src/Worker/Shared.fs` after it. Encode a request with `Encode.Auto.toString`. Decode an answer with `WorkerAnswer.Decoder`, or use `ObservableWorker`.
 
 With `Thoth.Json.Core`, `Thoth.Json.Core.Auto` and `Thoth.Json.JavaScript`, do not add `src/Worker/Shared.fs`:
