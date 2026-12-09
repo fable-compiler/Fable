@@ -6,7 +6,7 @@
     start_with_continuations/4, start_with_continuations/5,
     sleep/1,
     await_event/1, await_event/2,
-    parallel/1,
+    parallel/1, parallel/2,
     choice/1,
     sequential/1,
     catch_async/1,
@@ -48,6 +48,7 @@
     term().
 -spec sleep(non_neg_integer()) -> async(ok).
 -spec parallel(list() | reference()) -> async(reference()).
+-spec parallel(list() | reference(), pos_integer() | undefined) -> async(reference()).
 -spec choice(list() | reference()) -> async(term()).
 -spec sequential(list()) -> async(list()).
 -spec catch_async(async(term())) -> async(term()).
@@ -513,45 +514,69 @@ invoke_await_event_cancel(CancelAction, OnCancel) ->
     end,
     OnCancel(fable_cancellation:exception()).
 
-%% Parallel: spawn one process per computation, collect results in order
-parallel(Computations) when is_reference(Computations) ->
-    parallel(get(Computations));
-parallel(Computations) ->
+%% Parallel: run each computation in its own process with a linked token, at most MaxDegree at
+%% a time. The first failure or cancellation cancels the others and is reported once every
+%% started worker has finished; results keep the input order.
+parallel(Computations) -> parallel(Computations, undefined).
+parallel(_Computations, MaxDegree) when is_integer(MaxDegree), MaxDegree < 1 ->
+    erlang:error(#{
+        exn_type => argument_exception,
+        message => fable_utils:argument_exception_message(
+            <<"maxDegreeOfParallelism must be positive, was "/utf8, (integer_to_binary(MaxDegree))/binary>>,
+            <<"maxDegreeOfParallelism">>),
+        param_name => <<"maxDegreeOfParallelism">>
+    });
+parallel(Computations, MaxDegree) ->
     fun(Ctx) ->
-        Self = self(),
-        Indexed = lists:zip(lists:seq(1, length(Computations)), Computations),
-        lists:foreach(
-            fun({Idx, Comp}) ->
-                spawn(fun() ->
-                    try
-                        Result = fable_async:run_synchronously(Comp),
-                        Self ! {async_parallel, Idx, {ok, Result}}
-                    catch
-                        _:Err ->
-                            Self ! {async_parallel, Idx, {error, Err}}
-                    end
-                end)
+        List = fable_utils:to_list(Computations),
+        Count = length(List),
+        Limit =
+            case MaxDegree of
+                undefined -> Count;
+                _ -> MaxDegree
             end,
-            Indexed
-        ),
-        Results = collect_parallel(length(Computations), #{}),
-        case Results of
-            {ok, Map} ->
-                Ordered = [maps:get(I, Map) || I <- lists:seq(1, length(Computations))],
+        {Token, Registration} = linked_token(maps:get(cancel_token, Ctx)),
+        {Waiting, Running} = start_parallel(lists:enumerate(List), Limit, Token, #{}),
+        Outcome = collect_parallel(Waiting, Running, Token, #{}, undefined),
+        fable_utils:safe_dispose(Registration),
+        case Outcome of
+            {ok, Results} ->
+                Ordered = [maps:get(Index, Results) || Index <- lists:seq(1, Count)],
                 (maps:get(on_success, Ctx))(fable_utils:new_ref(Ordered));
             {error, Err} ->
-                (maps:get(on_error, Ctx))(Err)
+                (maps:get(on_error, Ctx))(Err);
+            {cancelled, Err} ->
+                (maps:get(on_cancel, Ctx))(Err)
         end
     end.
 
-collect_parallel(0, Acc) ->
-    {ok, Acc};
-collect_parallel(N, Acc) ->
+start_parallel([{Index, Computation} | Waiting], Slots, Token, Running) when Slots > 0 ->
+    Monitor = spawn_worker(Computation, Token),
+    start_parallel(Waiting, Slots - 1, Token, Running#{Monitor => Index});
+start_parallel(Waiting, _Slots, _Token, Running) ->
+    {Waiting, Running}.
+
+collect_parallel(_Waiting, Running, _Token, Results, Failure) when map_size(Running) =:= 0 ->
+    case Failure of
+        undefined -> {ok, Results};
+        _ -> Failure
+    end;
+collect_parallel(Waiting, Running, Token, Results, Failure) ->
     receive
-        {async_parallel, Idx, {ok, Val}} ->
-            collect_parallel(N - 1, maps:put(Idx, Val, Acc));
-        {async_parallel, _Idx, {error, Err}} ->
-            {error, Err}
+        {'DOWN', Monitor, process, _, Reason} when is_map_key(Monitor, Running) ->
+            {Index, Rest} = maps:take(Monitor, Running),
+            case {worker_outcome(Reason), Failure} of
+                {{ok, Value}, undefined} ->
+                    {NextWaiting, NextRunning} = start_parallel(Waiting, 1, Token, Rest),
+                    collect_parallel(NextWaiting, NextRunning, Token, Results#{Index => Value}, undefined);
+                {{ok, _}, _} ->
+                    collect_parallel(Waiting, Rest, Token, Results, Failure);
+                {Outcome, undefined} ->
+                    fable_cancellation:cancel(Token),
+                    collect_parallel(Waiting, Rest, Token, Results, Outcome);
+                {_, _} ->
+                    collect_parallel(Waiting, Rest, Token, Results, Failure)
+            end
     end.
 
 %% Sequential: run computations one by one, collect results

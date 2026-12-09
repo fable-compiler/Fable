@@ -466,6 +466,100 @@ let ``test async parallel works`` () =
     Array.sum results |> equal 6
 
 [<Fact>]
+let ``test Async.Parallel respects maxDegreeOfParallelism`` () =
+    let counters = newCounters ()
+    let work i = async {
+        let running = addGet counters 1 1
+        if running = 3 then bump counters 2
+        if running > 3 then bump counters 3
+        do! Async.Sleep 50
+        addGet counters 1 -1 |> ignore<int>
+        return i
+    }
+    let results = Async.RunSynchronously(Async.Parallel([ for i in 1..10 -> work i ], maxDegreeOfParallelism = 3))
+    equal [| 1..10 |] results
+    equal true (count counters 2 > 0)
+    equal 0 (count counters 3)
+
+[<Fact>]
+let ``test Async.Parallel cancels the other computations when one fails`` () =
+    let counters = newCounters ()
+    let work i = async {
+        if i = 2 then
+            do! Async.Sleep 20
+            failwith "boom"
+        do! Async.Sleep 300
+        bump counters 1
+    }
+    let error =
+        match Async.RunSynchronously(Async.Catch(Async.Parallel [ for i in 0..4 -> work i ])) with
+        | Choice2Of2 error -> error.Message
+        | Choice1Of2 _ -> ""
+    Async.RunSynchronously(Async.Sleep 400)
+    equal "boom" error
+    equal 0 (count counters 1)
+
+[<Fact>]
+let ``test Async.Parallel waits for the started computations after a failure`` () =
+    let counters = newCounters ()
+    let work i = async {
+        bump counters 2
+        try
+            if i = 0 then failwith "boom"
+            do! Async.Sleep 100
+        finally
+            bump counters 1
+    }
+    Async.RunSynchronously(Async.Catch(Async.Parallel [ for i in 0..3 -> work i ])) |> ignore
+    equal (count counters 2) (count counters 1)
+
+[<Fact>]
+let ``test Async.Parallel children are cancelled when the parent's token is cancelled`` () =
+    let counters = newCounters ()
+    let child () = async {
+        do! Async.Sleep 500
+        bump counters 1
+    }
+    runCancelledAfter 200 (Async.Parallel [ child (); child (); child () ] |> Async.Ignore)
+    Async.RunSynchronously(Async.Sleep 600)
+    equal 0 (count counters 1)
+
+[<Fact>]
+let ``test Async.Parallel with an empty sequence returns an empty array`` () =
+    Async.RunSynchronously(Async.Parallel(([]: Async<int> list), maxDegreeOfParallelism = 2))
+    |> equal [||]
+
+[<Fact>]
+let ``test Async.Parallel rejects a maxDegreeOfParallelism below 1`` () =
+    let mutable raised = false
+    try
+        Async.Parallel([ async { return 1 } ], maxDegreeOfParallelism = 0) |> ignore
+    with :? ArgumentException -> raised <- true
+    equal true raised
+
+[<Fact>]
+let ``test Async.Parallel reads the sequence each time it runs`` () =
+    let mutable reads = 0
+    let computations = seq {
+        reads <- reads + 1
+        yield async { return 1 }
+    }
+    let parallelWork = Async.Parallel(computations, maxDegreeOfParallelism = 2)
+    equal 0 reads
+    Async.RunSynchronously parallelWork |> ignore
+    Async.RunSynchronously parallelWork |> ignore
+    equal 2 reads
+    let failing: seq<Async<int>> = seq { failwith "boom" }
+    match Async.RunSynchronously(Async.Catch(Async.Parallel failing)) with
+    | Choice2Of2 error -> equal "boom" error.Message
+    | Choice1Of2 _ -> failwith "Expected the sequence to fail"
+    let mutable raised = false
+    try
+        Async.Parallel(failing, maxDegreeOfParallelism = 0) |> ignore
+    with :? ArgumentException -> raised <- true
+    equal true raised
+
+[<Fact>]
 let ``test Async.Choice returns the first Some and cancels the others`` () =
     let counters = newCounters ()
     let fast = async {

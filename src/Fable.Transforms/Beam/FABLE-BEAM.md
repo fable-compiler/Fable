@@ -413,8 +413,10 @@ unfinished child is awaited. Awaiting a cancelled child raises
 `OperationCanceledException` as an error, unless the awaiting computation is cancelled
 too. `Async.Choice`
 links its workers to the parent token and cancels the remaining workers when one
-returns `Some`, fails, or is cancelled. `Async.Parallel` does not propagate its parent
-cancellation token. Pass or capture a token explicitly when its workers must observe it.
+returns `Some`, fails, or is cancelled. `Async.Parallel` links its workers to the
+parent token and starts at most `maxDegreeOfParallelism` of them at a time. The first
+failure or cancellation cancels the other workers and starts no new ones. It is
+reported after every started worker has finished.
 
 A child started by `Async.StartChild` keeps its result in a holder process until the VM
 stops. The result can be awaited from any process, also after the process that started
