@@ -104,11 +104,13 @@ let tests =
                 Fable.Compiler.Util.Imports.getTargetAbsolutePath pathResolver path "/repo/ui/web" "/out"
                 |> IO.Path.GetFullPath
 
-            target "/repo/ui/web/Host.fs" |> equal "/out/Host.fs"
-            target "/repo/ui/Play.fs" |> equal "/out/ui/Play.fs"
-            target "/repo/ui/shared/Render.fs" |> equal "/out/shared/Render.fs"
-            target "/repo/Root.fs" |> equal "/out/repo/Root.fs"
-            target "/repo/src/Library.fs" |> equal "/out/src/Library.fs"
+            let expected path = IO.Path.GetFullPath path
+
+            target "/repo/ui/web/Host.fs" |> equal (expected "/out/Host.fs")
+            target "/repo/ui/Play.fs" |> equal (expected "/out/ui/Play.fs")
+            target "/repo/ui/shared/Render.fs" |> equal (expected "/out/shared/Render.fs")
+            target "/repo/Root.fs" |> equal (expected "/out/repo/Root.fs")
+            target "/repo/src/Library.fs" |> equal (expected "/out/src/Library.fs")
 
         testCase "getRelativePath keeps the absolute path to another drive" <| fun _ ->
             let getRelativePath = Fable.Compiler.Util.Imports.getRelativePath
