@@ -289,6 +289,8 @@ module Request =
         {
             Id: int
             Code: string
+            /// None means test.fs
+            File: string option
         }
 
     type ParseFile =
@@ -303,6 +305,8 @@ module Request =
         {
             Id: int
             Code: string
+            /// None means test.fs
+            File: string option
         }
 
     type CompileFiles =
@@ -323,14 +327,14 @@ module Request =
     type GetSemanticClassification =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
         }
 
     type GetTooltip =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
             Line: int
             Column: int
@@ -340,7 +344,7 @@ module Request =
     type GetCompletions =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
             Line: int
             Column: int
@@ -357,7 +361,7 @@ module Request =
     type GetDeclarationLocation =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
             Line: int
             Column: int
@@ -367,7 +371,7 @@ module Request =
     type GetSymbolUses =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
             Line: int
             Column: int
