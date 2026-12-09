@@ -3501,9 +3501,9 @@ let systemEnv (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr option)
     | "GetEnvironmentVariable" ->
         let environ = Helper.ImportedValue(com, "os", "environ", Any)
         Helper.InstanceCall(environ, "get", t, args, ?loc = r) |> Some
-    // cpu_count is None when the count is unknown, where .NET reports at least 1
+    // process_cpu_count is None when the count is unknown, where .NET reports at least 1
     | "get_ProcessorCount" ->
-        emitExpr r t [ Helper.ImportedCall("os", "cpu_count", Any, []) ] "($0 or 1)"
+        emitExpr r t [ Helper.ImportedCall("os", "process_cpu_count", Any, []) ] "($0 or 1)"
         |> Some
     | "get_CurrentDirectory" -> Helper.ImportedCall("os", "getcwd", t, [], ?loc = r) |> Some
     | "set_CurrentDirectory" -> Helper.ImportedCall("os", "chdir", t, args, ?loc = r) |> Some
