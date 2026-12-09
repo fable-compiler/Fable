@@ -1,5 +1,5 @@
 ---
-last_commit_released: 9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a
+last_commit_released: 6c9f84159b4c3865779ca1ac34fdd3a61ab52707
 pre_release: beta
 include:
   - ../fable-library-beam/
@@ -28,6 +28,40 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 6.0.0-beta.2 - 2026-12-09
+
+### 🏗️ Breaking changes
+
+* *(standalone)* Add the standard Fable defines (#5416) ([2482795b](https://github.com/fable-compiler/Fable/commit/2482795b2b524b9d7d2bbebb8e0f5869065dd83e))
+
+### 🚀 Features
+
+* *(all)* List the compiled packages in `precompiled_info.json` ([fd2d7f5c](https://github.com/fable-compiler/Fable/commit/fd2d7f5c722c569de6547069081430e8d409450a))
+* *(all)* List the assembly references in `precompiled_info.json` (#5427) ([5578e4c0](https://github.com/fable-compiler/Fable/commit/5578e4c0eb9dc926ac415144985f4136bf9a6eca))
+* *(js/ts/python)* Support Environment.ProcessorCount (#5365) ([c58e593b](https://github.com/fable-compiler/Fable/commit/c58e593b3c35dcc36f747253623c86d9b4000352))
+
+### 🐞 Bug Fixes
+
+* *(all)* Resolve inlined `LibraryImport` to the consumer fable-library (#5407) ([34d1b18b](https://github.com/fable-compiler/Fable/commit/34d1b18b86ba1428b7411255cb15fa4823d3a1df))
+* *(all)* Give no `OutPath` to precompiled files with no output ([3f2b483c](https://github.com/fable-compiler/Fable/commit/3f2b483c78eb920d6800919e6de2890eb349460c))
+* *(all)* Do not skip `precompile` when its artifacts are missing ([e2271a81](https://github.com/fable-compiler/Fable/commit/e2271a8166442862c8c461dffdb00a56d2adb301))
+* *(all)* Do not forward `--pathmap:` to FCS in `fable precompile` ([e40c253a](https://github.com/fable-compiler/Fable/commit/e40c253a0a2f19bad5809bfd6f23ed60b1de1a00))
+* *(all)* Store relative paths in `precompiled_info.json` ([8fe65c3f](https://github.com/fable-compiler/Fable/commit/8fe65c3f2424c8bf637dd9f8c6895cdff77c9674))
+* *(all)* Give an error when a precompiled output file is missing ([e2e1ef89](https://github.com/fable-compiler/Fable/commit/e2e1ef893cb83b285704fa4c0bdb3d9131285b3f))
+* *(all)* Reject a precompiled library of another language ([78835c74](https://github.com/fable-compiler/Fable/commit/78835c744721c097cbe01809fa635806f15196f8))
+* *(all)* Warn on Python/Dart `precompile`, reject Rust/Beam ([5b4c53e7](https://github.com/fable-compiler/Fable/commit/5b4c53e76b63c3bd460b4678b75059adb3c6577e))
+* *(all)* Keep the absolute import path to a file on another drive (#5431) ([2936cf82](https://github.com/fable-compiler/Fable/commit/2936cf824d52de1412ff6d8b96cdadfb061d5fdb))
+* *(all)* Normalize the file of a warning range for `fable-disable` (#5432) ([5ac58d1b](https://github.com/fable-compiler/Fable/commit/5ac58d1b1106f5dbaa9225a8f0a07f8dc4f437b7))
+* *(beam)* Make the `Async.StartChild` timeout a `TimeoutException` (#5429) ([6ed4aab2](https://github.com/fable-compiler/Fable/commit/6ed4aab253b570f7266b3c050e897d10198d3f03))
+* *(beam)* Align Stopwatch ticks and complete API (#5105) ([821495f8](https://github.com/fable-compiler/Fable/commit/821495f81f5e0ae618329f0a897606f3c6af8a57))
+* *(dart)* Fix printfn and ** operator (#5405) ([35345a73](https://github.com/fable-compiler/Fable/commit/35345a734d33ee1cb03c114a22e7b1ddb89ea51a))
+
+### ⚡ Performance Improvements
+
+* *(standalone)* Keep the decoded inline expressions of a library (#5428) ([9dd47317](https://github.com/fable-compiler/Fable/commit/9dd4731781f55c16243c7d2d4550e59a8b99cab6))
+
+<strong><small>[View changes on Github](https://github.com/fable-compiler/Fable/compare/9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a..6c9f84159b4c3865779ca1ac34fdd3a61ab52707)</small></strong>
 
 ## 6.0.0-beta.1 - 2026-12-04
 

@@ -1,5 +1,5 @@
 ---
-last_commit_released: 9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a
+last_commit_released: 6c9f84159b4c3865779ca1ac34fdd3a61ab52707
 updaters:
   - package.json:
       file: package.json
@@ -14,6 +14,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 2.15.0 - 2026-12-09
+
+### 🚀 Features
+
+* *(js/ts/python)* Support Environment.ProcessorCount (#5365) ([c58e593b](https://github.com/fable-compiler/Fable/commit/c58e593b3c35dcc36f747253623c86d9b4000352))
+
+<strong><small>[View changes on Github](https://github.com/fable-compiler/Fable/compare/9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a..6c9f84159b4c3865779ca1ac34fdd3a61ab52707)</small></strong>
 
 ## 2.14.0 - 2026-12-04
 
