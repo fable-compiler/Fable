@@ -189,9 +189,53 @@ let private findInlineExprsChunk (headers: string[]) (memberUniqueName: string) 
 
     found
 
+type private InlineExprsChunk =
+    {
+        Text: string
+        Decoders: Collections.Generic.Dictionary<string, unit -> Result<Fable.InlineExpr, string>>
+        Exprs: Collections.Generic.Dictionary<string, Fable.InlineExpr>
+    }
+
+let private failToReadInlineExprs (index: int) (error: string) =
+    failwith $"Cannot read the precompiled library's inline expressions (chunk %d{index}): %s{error}"
+
+let private inlineExprsChunks =
+    Fable.Core.JS.Constructors.WeakMap.Create<IPrecompiledInfo, Collections.Generic.Dictionary<int, InlineExprsChunk>>()
+
+let private readInlineExprsChunk (info: IPrecompiledInfo) (index: int) =
+    let text = info.ReadInlineExprsChunk index
+
+    let chunks =
+        if inlineExprsChunks.has info then
+            inlineExprsChunks.get info
+        else
+            let chunks = Collections.Generic.Dictionary()
+            inlineExprsChunks.set (info, chunks) |> ignore
+            chunks
+
+    match chunks.TryGetValue(index) with
+    | true, chunk when chunk.Text = text -> chunk
+    | _ ->
+        match Fable.BrowserInlineExprs.fromStringDelayed text with
+        | Ok members ->
+            let decoders = Collections.Generic.Dictionary()
+
+            for name, decode in members do
+                decoders[name] <- decode
+
+            let chunk =
+                {
+                    Text = text
+                    Decoders = decoders
+                    Exprs = Collections.Generic.Dictionary()
+                }
+
+            chunks[index] <- chunk
+            chunk
+        | Error error -> failToReadInlineExprs index error
+
 let private toCompilerPrecompiledInfo (info: IPrecompiledInfo) =
-    let decodedChunks =
-        Collections.Generic.Dictionary<int, Map<string, Fable.InlineExpr>>()
+    let readChunks = Collections.Generic.Dictionary<int, InlineExprsChunk>()
 
     { new PrecompiledInfo with
         member _.DllPath = info.DllPath
@@ -204,20 +248,24 @@ let private toCompilerPrecompiledInfo (info: IPrecompiledInfo) =
             | -1 -> None
             | index ->
                 let chunk =
-                    match decodedChunks.TryGetValue(index) with
+                    match readChunks.TryGetValue(index) with
                     | true, chunk -> chunk
                     | false, _ ->
-                        let chunk =
-                            match Fable.BrowserInlineExprs.fromString (info.ReadInlineExprsChunk index) with
-                            | Ok exprs -> Map.ofArray exprs
-                            | Error error ->
-                                failwith
-                                    $"Cannot read the precompiled library's inline expressions (chunk %d{index}): %s{error}"
-
-                        decodedChunks[index] <- chunk
+                        let chunk = readInlineExprsChunk info index
+                        readChunks[index] <- chunk
                         chunk
 
-                Map.tryFind memberUniqueName chunk
+                match chunk.Exprs.TryGetValue(memberUniqueName) with
+                | true, expr -> Some expr
+                | false, _ ->
+                    match chunk.Decoders.TryGetValue(memberUniqueName) with
+                    | false, _ -> None
+                    | true, decode ->
+                        match decode () with
+                        | Ok expr ->
+                            chunk.Exprs[memberUniqueName] <- expr
+                            Some expr
+                        | Error error -> failToReadInlineExprs index error
     }
 
 let makeProject
