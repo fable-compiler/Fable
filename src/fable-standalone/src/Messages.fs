@@ -291,6 +291,8 @@ module Request =
             Code: string
             /// None means test.fs
             File: string option
+            /// true adds the semantic classification of the file to the answer; absent in the JSON means false
+            Classify: bool
         }
 
     type ParseFile =
@@ -307,6 +309,8 @@ module Request =
             Code: string
             /// None means test.fs
             File: string option
+            /// true adds the semantic classification of the file to the answer; absent in the JSON means false
+            Classify: bool
         }
 
     type CompileFiles =
@@ -406,6 +410,8 @@ module Answer =
         {
             Id: int
             Diagnostics: Fable.Standalone.Error[]
+            /// Empty unless the request has Classify
+            Classification: Fable.Standalone.SemanticClassification[]
         }
 
     type CodeCompiled =
@@ -415,6 +421,8 @@ module Answer =
             Language: string
             Diagnostics: Fable.Standalone.Error[]
             Stats: CompileStats
+            /// Empty unless the request has Classify
+            Classification: Fable.Standalone.SemanticClassification[]
         }
 
     type FilesCompiled =

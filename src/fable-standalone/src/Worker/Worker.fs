@@ -386,6 +386,12 @@ let private codeFile (file: string option) =
     | Some file when file <> "" -> file
     | _ -> FILE_NAME
 
+let private classification (fable: FableState) (classify: bool) res =
+    if classify then
+        fable.Manager.GetSemanticClassification res
+    else
+        [||]
+
 let private parsedFile (state: State) (id: int) (file: string option) : Result<IParseAndCheckResults, WorkerAnswer> =
     let file =
         match file with
@@ -462,6 +468,7 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                     {
                         Id = request.Id
                         Diagnostics = res.Errors
+                        Classification = classification fable request.Classify res
                     }
 
         | Some fable, ParseFile request ->
@@ -477,6 +484,7 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                     {
                         Id = request.Id
                         Diagnostics = res.Errors
+                        Classification = [||]
                     }
 
         | Some fable, CompileCode request ->
@@ -497,6 +505,7 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                         Language = fable.Language
                         Diagnostics = errors
                         Stats = stats
+                        Classification = classification fable request.Classify res
                     }
 
         | Some fable, CompileFiles request ->

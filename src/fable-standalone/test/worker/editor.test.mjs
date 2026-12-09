@@ -251,6 +251,29 @@ describe("editor: the File of ParseCode and CompileCode", () => {
     })
 })
 
+describe("editor: Classify", () => {
+    const source = ["module Single", "let single (n: int) = n + 1", "let two = single 1"].join("\n")
+    const worker = useWorker({ load: {} })
+    const classified = async () => (await worker.ask("GetSemanticClassification", {}, "FoundSemanticClassification")).Items
+
+    for (const [request, expected] of [["ParseCode", "ParsedCode"], ["CompileCode", "CodeCompiled"]]) {
+        test(`${request}: the classification is empty unless Classify is true`, async () => {
+            const answers = {}
+            for (const [label, classify] of [["true", { Classify: true }], ["false", { Classify: false }], ["absent", {}], ["null", { Classify: null }]]) {
+                answers[label] = (await worker.ask(request, { Code: source, ...classify }, expected)).Classification.length > 0
+            }
+            const { Classification } = await worker.ask(request, { Code: source, Classify: true }, expected)
+            assert.deepEqual({ answers, hasFunction: Classification.some((c) => c.Type === "function"), sameAsRequest: Classification },
+                { answers: { true: true, false: false, absent: false, null: false }, hasFunction: true, sameAsRequest: await classified() })
+        })
+    }
+
+    test("ParseFile: the classification is empty", async () => {
+        const { Classification } = await worker.ask("ParseFile", { File: "Single.fs", Files: [{ Name: "Single.fs", Content: source }] }, "ParsedCode")
+        assert.deepEqual(Classification, [])
+    })
+})
+
 describe("editor: after a compile", () => {
     const singleLine = "let single (n: int) = n + 1"
     const useLine = "let two = single 1"

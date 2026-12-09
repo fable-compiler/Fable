@@ -41,6 +41,7 @@ describe("protocol", () => {
             ["a JSON number", 9, null, "a string or array"],
             ["a large value", ["CompileCode", { Id: 10, Code: [huge] }], 10, "Code"],
             ["a completion index", ["GetCompletionDescription", { Id: 13, Index: 0 }], 13, "Name"],
+            ["a Classify that is a string", ["ParseCode", { Id: 15, Code: "module Test", Classify: "yes" }], 15, "Classify"],
         ]
         const rawCases = [
             ["a text that is not JSON", "CompileCode", "invalid JSON"],

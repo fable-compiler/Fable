@@ -129,9 +129,9 @@ All the requests have the required field `Id`.
 | --- | --- | --- | --- |
 | `CreateChecker` | `RefsDirUrl`, `Language`, `OtherFSharpOptions` | `ExtraRefs`, `RefsExtraSuffix`, `PrecompiledInfo`, `FableLibraryUrl`, `TypedArrays` | `Loaded` or `LoadFailed` |
 | `ChangeOptions` | `Language`, `OtherFSharpOptions` | `TypedArrays` | `OptionsChanged` |
-| `ParseCode` | `Code` | `File` | `ParsedCode` |
+| `ParseCode` | `Code` | `File`, `Classify` | `ParsedCode` |
 | `ParseFile` | `File`, `Files` | | `ParsedCode` |
-| `CompileCode` | `Code` | `File` | `CodeCompiled` |
+| `CompileCode` | `Code` | `File`, `Classify` | `CodeCompiled` |
 | `CompileFiles` | `Files` | `FilesToEmit` | `FilesCompiled` |
 | `Tokenize` | `Source` | `Defines` | `Tokenized` |
 | `GetSemanticClassification` | | `File` | `FoundSemanticClassification` or `FileNotParsed` |
@@ -165,6 +165,7 @@ The worker also writes an error to the console for a request that it cannot deco
 | `File` of `ParseFile` | string | The `Name` of the file to check. |
 | `File` of `ParseCode` and `CompileCode` | string | The name of the file of `Code`. It must end with `.fs` or `.fsx`, and use `/` as the separator. The diagnostics, the ranges and the results use this name. Default: `test.fs`. An empty string also means `test.fs`. |
 | `File` of the other requests | string | The `File` of a `ParseFile`, `ParseCode` or `CompileCode` request. Default: the file of the last `ParseCode` or `CompileCode` request, or `test.fs`. An empty string also means the default. |
+| `Classify` | boolean | `true`: the answer has the `Classification` of the file. Default: `false`. |
 | `FilesToEmit` | string[] | The `Name` of each file to compile. The worker checks all the files. Default: all the files. An empty array also means all the files. |
 | `Source` | string | The F# source to tokenize. |
 | `Defines` | string[] | The symbols that are defined for `#if`. Default: none. |
@@ -180,8 +181,8 @@ All the answers have the field `Id`.
 | `LoadFailed` | `Message` |
 | `OptionsChanged` | |
 | `InvalidRequest` | `Message` |
-| `ParsedCode` | `Diagnostics` |
-| `CodeCompiled` | `Code`, `Language`, `Diagnostics`, `Stats` |
+| `ParsedCode` | `Diagnostics`, `Classification` |
+| `CodeCompiled` | `Code`, `Language`, `Diagnostics`, `Stats`, `Classification` |
 | `FilesCompiled` | `Code`, `Language`, `Diagnostics`, `Stats` |
 | `CompilerCrashed` | `Message` |
 | `Tokenized` | `Lines` |
@@ -207,6 +208,7 @@ The types of `Fable.Standalone` that the answers use are in `src/Messages.fs`. A
 | `Stats` | object | The durations in milliseconds: `FCS_checker`, `FCS_parsing`, `Fable_transform`. `FCS_checker` is the time to make the checker and import the assemblies. |
 | `Lines` | `Fable.Standalone.Token[][]` | The tokens of each line of `Source`. |
 | `File` | string | The name of the file that is not parsed. If the request has no `File` or an empty `File`, it is the file of the last `ParseCode` or `CompileCode` request, or `test.fs`. |
+| `Classification` | `Fable.Standalone.SemanticClassification[]` | The same as the `Items` of `FoundSemanticClassification` for the file, if the request has `Classify` set to `true`. Otherwise, an empty array. It is always empty for `ParseFile`. |
 | `Items` of `FoundSemanticClassification` | `Fable.Standalone.SemanticClassification[]` | The classified ranges of the file. |
 | `Items` of `FoundCompletions` | `Fable.Standalone.Completion[]` | The completions. |
 | `Tooltips` | `Fable.Standalone.ToolTip[]` | The tooltips. |

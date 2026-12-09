@@ -15,7 +15,18 @@ module StrictDecode =
             | :? string -> Error(path, BadPrimitive("an int", value))
             | _ -> Decode.int path value
 
-    let extra = Extra.empty |> Extra.withCustom Encode.int int
+    // The auto decoders give undefined to the decoder of a missing record field
+    let bool: Decoder<bool> =
+        fun path value ->
+            if isNull value then
+                Ok false
+            else
+                Decode.bool path value
+
+    let extra =
+        Extra.empty
+        |> Extra.withCustom Encode.int int
+        |> Extra.withCustom Encode.bool bool
 
 [<AutoOpen>]
 module Decoders =
