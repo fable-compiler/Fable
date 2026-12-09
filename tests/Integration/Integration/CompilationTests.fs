@@ -1079,6 +1079,8 @@ let tests =
                 let normalize content =
                     Regex.Replace(content, @"(/fable-library-(?:js|ts))[^/]+", "$1")
                     |> fun c -> Regex.Replace(c, @"[^""]*/precompiled/", "precompiled/")
+                    // On Windows, .NET and Fable give a `CallerFilePath` with `\` separators
+                    |> fun c -> if System.OperatingSystem.IsWindows() then c.Replace(@"\\", "/") else c
                     |> _.ReplaceLineEndings()
                     |> _.Trim()
 
