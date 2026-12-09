@@ -161,7 +161,7 @@ start_child(Computation, Timeout) ->
                     {async_child, ResultRef, _} -> ok
                 after 0 -> ok
                 end,
-                OnError(#{message => <<"The operation has timed out."/utf8>>})
+                OnError(#{exn_type => timeout_exception, message => <<"The operation has timed out."/utf8>>})
             end
         end,
         (maps:get(on_success, Ctx))(Inner)
