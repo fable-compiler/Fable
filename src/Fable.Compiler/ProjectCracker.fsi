@@ -72,6 +72,7 @@ type CrackerResponse =
         CanReuseCompiledFiles: bool
         TreatWarningsAsErrors: bool
         Packages: PrecompiledPackageJson array
+        DllReferences: string array
     }
 
 type ProjectOptionsResponse =

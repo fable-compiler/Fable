@@ -207,6 +207,7 @@ type CrackerResponse =
         CanReuseCompiledFiles: bool
         TreatWarningsAsErrors: bool
         Packages: PrecompiledPackageJson array
+        DllReferences: string array
     }
 
 type ProjectOptionsResponse =
@@ -960,6 +961,24 @@ let private getCompiledPackages (packages: CachedPackage array) (sourcePaths: st
         }
     )
 
+let private getDllReferences (fsharpOptions: string array) =
+    let skippedRefs = HashSet Metadata.coreAssemblies
+    skippedRefs.Add("Fable.AST") |> ignore
+
+    fsharpOptions
+    |> Array.choose (fun option ->
+        if option.StartsWith("-r:", StringComparison.Ordinal) then
+            let dllPath = option[3..]
+            let name = getDllName dllPath
+
+            if skippedRefs.Contains(name) || Metadata.isSystemPackage name then
+                None
+            else
+                Some dllPath
+        else
+            None
+    )
+
 /// Transitive `<Import Project="..."/>` targets plus the implicit Directory.Build.props/targets
 /// and Directory.Packages.props found upwards. These can change the `<Compile Include>` list
 /// without touching any .fsproj timestamp, so the cache must invalidate on them too.
@@ -1149,6 +1168,7 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
             CanReuseCompiledFiles = canReuseCompiledFiles
             TreatWarningsAsErrors = cacheInfo.TreatWarningsAsErrors
             Packages = getCompiledPackages cacheInfo.Packages sourcePaths
+            DllReferences = getDllReferences cacheInfo.FSharpOptions
         }
 
     | None ->
@@ -1285,4 +1305,5 @@ let getFullProjectOpts (resolver: ProjectCrackerResolver) (opts: CrackerOptions)
             CanReuseCompiledFiles = false
             TreatWarningsAsErrors = mainProj.TreatWarningsAsErrors
             Packages = getCompiledPackages cacheInfo.Packages sourcePaths
+            DllReferences = getDllReferences cacheInfo.FSharpOptions
         }

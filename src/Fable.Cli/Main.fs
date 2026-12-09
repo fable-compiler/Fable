@@ -380,6 +380,7 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
     member _.PrecompiledInfo = crackerResponse.PrecompiledInfo
     member _.CanReuseCompiledFiles = crackerResponse.CanReuseCompiledFiles
     member _.Packages = crackerResponse.Packages
+    member _.DllReferences = crackerResponse.DllReferences
     member _.SourceFiles = sourceFiles
 
     member _.SourceFilePaths = sourceFiles |> Array.map (fun f -> f.NormalizedFullPath)
@@ -1824,7 +1825,8 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                                             compilerOptions = cliArgs.CompilerOptions,
                                             fableModulesDir = projCracked.FableModulesDir,
                                             fableLibDir = fableLibDir,
-                                            packages = projCracked.Packages
+                                            packages = projCracked.Packages,
+                                            references = projCracked.DllReferences
                                         )
 
                                 Log.always ($"Precompiled info saved in {ms}ms")
