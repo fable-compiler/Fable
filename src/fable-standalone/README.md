@@ -333,7 +333,7 @@ const Files = Object.entries(info.Files).map(([Path, { RootModule, OutPath }]) =
 const InlineExprChunkUrls = info.InlineExprHeaders.map((_, index) => `https://example.com/my-library/fable_modules/inline_exprs/inline_exprs_${index}.browser.json`)
 ```
 
-`OutPath` is the path that the output uses to import the file. `test/worker/run.mjs` has an example.
+`OutPath` is the path that the output uses to import the file. The [worker tests](test/worker/README.md) have an example in `test/worker/helpers.mjs`.
 
 ### F# client
 

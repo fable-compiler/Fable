@@ -83,9 +83,7 @@ let handle (args: string list) =
 
     Command.Run(
         "node",
-        CmdLine.empty
-        |> CmdLine.appendRaw "test/worker/run.mjs"
-        |> CmdLine.appendPrefix "--precompiled" precompiledDir
-        |> CmdLine.toString,
-        workingDirectory = Workspace.ProjectDir.fable_standalone
+        "--test --test-reporter spec --test-timeout 600000 test/worker/*.test.mjs",
+        workingDirectory = Workspace.ProjectDir.fable_standalone,
+        configureEnvironment = (fun env -> env["FABLE_WORKER_PRECOMPILED"] <- precompiledDir)
     )

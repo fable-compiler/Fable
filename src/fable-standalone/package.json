@@ -21,6 +21,9 @@
         "url": "https://github.com/fable-compiler/Fable/issues"
     },
     "homepage": "https://github.com/fable-compiler/Fable#readme",
+    "scripts": {
+        "test": "node --test test/worker/*.test.mjs"
+    },
     "devDependencies": {
         "esbuild": "^0.28.1",
         "rollup": "^4.60.0"
