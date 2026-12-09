@@ -109,4 +109,30 @@ let tests =
             target "/repo/ui/shared/Render.fs" |> equal "/out/shared/Render.fs"
             target "/repo/Root.fs" |> equal "/out/repo/Root.fs"
             target "/repo/src/Library.fs" |> equal "/out/src/Library.fs"
+
+        testCase "getRelativePath keeps the absolute path to another drive" <| fun _ ->
+            let getRelativePath = Fable.Compiler.Util.Imports.getRelativePath
+
+            getRelativePath "C:/a/out" "C:/a/lib/Library.js" |> equal "../lib/Library.js"
+            getRelativePath "D:/b/src" "C:/a/lib/Library.js" |> equal "C:/a/lib/Library.js"
+            getRelativePath "D:/b/src" @"C:\a\lib\Library.js" |> equal "C:/a/lib/Library.js"
+
+        testCase "getImportPath resolves a precompiled file on another drive" <| fun _ ->
+            let pathResolver =
+                { new Fable.Compiler.Util.PathResolver with
+                    member _.TryPrecompiledOutPath(_sourceDir, _relativePath) = None
+                    member _.GetOrAddDeduplicateTargetDir(importDir, _addTargetDir) = importDir
+                }
+
+            let importPath =
+                Fable.Compiler.Util.Imports.getRelativePath "D:/b/src" "C:/a/moved/lib/Library.js"
+
+            Fable.Compiler.Util.Imports.getImportPath
+                pathResolver
+                "D:/b/src/App.fs"
+                "C:/a/out/App.js"
+                "D:/b/src"
+                (Some "C:/a/out")
+                importPath
+            |> equal "../moved/lib/Library.js"
     ]

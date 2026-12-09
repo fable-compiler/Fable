@@ -598,13 +598,22 @@ module Imports =
     let isAbsolutePath (path: string) =
         path.StartsWith('/') || path.IndexOf(':') = 1
 
-    let getRelativePath (path: string) (pathTo: string) =
-        let relPath = IO.Path.GetRelativePath(path, pathTo).Replace('\\', '/')
-
-        if isRelativePath relPath then
-            relPath
+    let private tryGetDriveLetter (path: string) =
+        if path.Length >= 2 && path[1] = ':' && Char.IsAsciiLetter path[0] then
+            Some(Char.ToUpperInvariant path[0])
         else
-            "./" + relPath
+            None
+
+    let getRelativePath (path: string) (pathTo: string) =
+        match tryGetDriveLetter path, tryGetDriveLetter pathTo with
+        | Some drive, Some driveTo when drive <> driveTo -> pathTo.Replace('\\', '/')
+        | _ ->
+            let relPath = IO.Path.GetRelativePath(path, pathTo).Replace('\\', '/')
+
+            if isRelativePath relPath || isAbsolutePath relPath then
+                relPath
+            else
+                "./" + relPath
 
     let getTargetAbsolutePath (pathResolver: PathResolver) importPath projDir outDir =
         let importPath = Path.normalizePath importPath
