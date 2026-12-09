@@ -44,6 +44,7 @@ describe("protocol", () => {
             ["a large value", ["CompileCode", { Id: 10, Code: [huge] }], 10, "Code"],
             ["a completion index", ["GetCompletionDescription", { Id: 13, Index: 0 }], 13, "Name"],
             ["a Classify that is a string", ["ParseCode", { Id: 15, Code: "module Test", Classify: "yes" }], 15, "Classify"],
+            ["a DropOlder that is a string", ["CompileCode", { Id: 16, Code: "module Test", DropOlder: "yes" }], 16, "DropOlder"],
         ]
         const rawCases = [
             ["a text that is not JSON", "CompileCode", "invalid JSON"],
@@ -81,7 +82,7 @@ describe("protocol", () => {
     })
 
     test("a burst of correct, failing and incorrect requests gets the answers in order", async () => {
-        const id = nextId(21)
+        const id = nextId(23)
         const good = "module Test\nlet a = 1"
         const requests = [
             [["CompileCode", { Id: id, Code: good }], `CodeCompiled#${id}`],
@@ -90,6 +91,8 @@ describe("protocol", () => {
             [["ParseFile", { Id: id + 3, File: "Missing.fs", Files: [{ Name: "Test.fs", Content: good }] }], `CompilerCrashed#${id + 3}`],
             [["Tokenize", { Id: id + 4, Source: good }], `Tokenized#${id + 4}`],
             [[], "InvalidRequest#null"],
+            [["ParseCode", { Id: id + 21, Code: good }], `Cancelled#${id + 21}`],
+            [["ParseCode", { Id: id + 22, Code: good, DropOlder: true }], `ParsedCode#${id + 22}`],
             [["ParseCode", { Id: id + 5, Code: good }], `ParsedCode#${id + 5}`],
             [["GetTooltipForFile", { Id: id + 6 }], `InvalidRequest#${id + 6}`],
             [["ChangeOptions", { Id: id + 7, Language: "python", OtherFSharpOptions: [] }], `OptionsChanged#${id + 7}`],
@@ -137,5 +140,65 @@ describe("protocol: the F# types of the client", () => {
         const { Diagnostics } = await worker.ask("ParseFile", { File: "Client.fs", Files: [messages, client] }, "ParsedCode")
         const incompleteMatches = Diagnostics.filter((e) => e.Code === "FS0025").map((e) => e.Message)
         assert.deepEqual({ errors: errorMessages(Diagnostics), incompleteMatches }, { errors: [], incompleteMatches: [] })
+    })
+})
+
+describe("protocol: DropOlder", () => {
+    const worker = useWorker({ load: {} })
+    const code = (value) => `module Test\nlet a = ${value}`
+
+    test("a request with DropOlder drops the older queued requests of the same kind for the same checker", async () => {
+        const id = nextId(12)
+        const requests = [
+            [["ParseCode", { Id: id, Code: code(1) }], `Cancelled#${id}`],
+            [["CompileCode", { Id: id + 1, Code: code(2) }], `Cancelled#${id + 1}`],
+            [["ParseCode", { Id: id + 2, Code: code(3), DropOlder: true }], `Cancelled#${id + 2}`],
+            [["Tokenize", { Id: id + 3, Source: code(4) }], `Tokenized#${id + 3}`],
+            [["ParseCode", { Id: id + 4, Code: code(5), DropOlder: true }], `ParsedCode#${id + 4}`],
+            [["ParseCode", { Id: id + 5, Code: code(6) }], `ParsedCode#${id + 5}`],
+            [["CompileCode", { Id: id + 6, Code: code(7), DropOlder: true }], `CodeCompiled#${id + 6}`],
+            [["CompileCode", { Id: id + 7, Code: code(8) }], `CodeCompiled#${id + 7}`],
+            [["ChangeOptions", { Id: id + 8, Language: "javascript", OtherFSharpOptions: [] }], `OptionsChanged#${id + 8}`],
+            [["ParseCode", { Id: id + 9, Code: code(9), DropOlder: true }], `ParsedCode#${id + 9}`],
+            [["CompileCode", { Id: id + 10, Code: code(10) }], `Cancelled#${id + 10}`],
+            [["CompileCode", { Id: id + 11, Code: code(11), DropOlder: true }], `CodeCompiled#${id + 11}`],
+        ]
+        const received = await worker.burst(() => { for (const [request] of requests) worker.post(request) }, requests.length)
+        assert.deepEqual(received, requests.map(([, expected]) => expected))
+    })
+
+    test("a request with DropOlder drops only the older queued requests for the same File", async () => {
+        const id = nextId(6)
+        const requests = [
+            [["ParseCode", { Id: id, Code: code(1), File: "A.fs" }], `ParsedCode#${id}`],
+            [["ParseCode", { Id: id + 1, Code: code(2) }], `Cancelled#${id + 1}`],
+            [["ParseCode", { Id: id + 2, Code: code(3), File: "" }], `Cancelled#${id + 2}`],
+            [["CompileCode", { Id: id + 3, Code: code(4), File: "A.fs" }], `CodeCompiled#${id + 3}`],
+            [["ParseCode", { Id: id + 4, Code: code(5), File: "B.fs", DropOlder: true }], `ParsedCode#${id + 4}`],
+            [["ParseCode", { Id: id + 5, Code: code(6), File: "test.fs", DropOlder: true }], `ParsedCode#${id + 5}`],
+        ]
+        const received = await worker.burst(() => { for (const [request] of requests) worker.post(request) }, requests.length)
+        assert.deepEqual(received, requests.map(([, expected]) => expected))
+    })
+
+    test("a request with DropOlder false, null or absent does not drop the older queued requests", async () => {
+        const id = nextId(4)
+        const requests = [
+            [["ParseCode", { Id: id, Code: code(1) }], `ParsedCode#${id}`],
+            [["ParseCode", { Id: id + 1, Code: code(2) }], `ParsedCode#${id + 1}`],
+            [["ParseCode", { Id: id + 2, Code: code(3), DropOlder: false }], `ParsedCode#${id + 2}`],
+            [["ParseCode", { Id: id + 3, Code: code(4), DropOlder: null }], `ParsedCode#${id + 3}`],
+        ]
+        const received = await worker.burst(() => { for (const [request] of requests) worker.post(request) }, requests.length)
+        assert.deepEqual(received, requests.map(([, expected]) => expected))
+    })
+
+    test("a request in a later message event drops a request that the worker took but did not start", async () => {
+        const id = nextId(2)
+        const received = await worker.burst(() => {
+            setTimeout(() => worker.post(["ParseCode", { Id: id, Code: code(1) }]), 0)
+            setTimeout(() => worker.post(["ParseCode", { Id: id + 1, Code: code(2), DropOlder: true }]), 0)
+        }, 2)
+        assert.deepEqual(received, [`Cancelled#${id}`, `ParsedCode#${id + 1}`])
     })
 })

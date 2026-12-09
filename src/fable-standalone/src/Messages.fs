@@ -293,6 +293,8 @@ module Request =
             File: string option
             /// true adds the semantic classification of the file to the answer; absent in the JSON means false
             Classify: bool
+            /// true drops the older queued requests of the same kind and file, which get Cancelled; absent in the JSON means false
+            DropOlder: bool
         }
 
     type ParseFile =
@@ -311,6 +313,8 @@ module Request =
             File: string option
             /// true adds the semantic classification of the file to the answer; absent in the JSON means false
             Classify: bool
+            /// true drops the older queued requests of the same kind and file, which get Cancelled; absent in the JSON means false
+            DropOlder: bool
         }
 
     type CompileFiles =
@@ -489,6 +493,8 @@ module Answer =
             Uses: Fable.Standalone.SymbolUse[]
         }
 
+    type Cancelled = { Id: int }
+
 type WorkerRequest =
     | CreateChecker of Request.CreateChecker
     /// Sets the language and the options of the next messages
@@ -541,6 +547,8 @@ type WorkerAnswer =
     | FoundCompletionDescription of Answer.FoundCompletionDescription
     | FoundDeclarationLocation of Answer.FoundDeclarationLocation
     | FoundSymbolUses of Answer.FoundSymbolUses
+    /// The answer to a queued ParseCode or CompileCode that a newer request with DropOlder dropped
+    | Cancelled of Answer.Cancelled
 
     /// None only for an InvalidRequest to a request that has no readable Id
     member this.Id: int option =
@@ -561,3 +569,4 @@ type WorkerAnswer =
         | FoundCompletionDescription answer -> Some answer.Id
         | FoundDeclarationLocation answer -> Some answer.Id
         | FoundSymbolUses answer -> Some answer.Id
+        | Cancelled answer -> Some answer.Id

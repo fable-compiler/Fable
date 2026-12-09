@@ -129,9 +129,9 @@ All the requests have the required field `Id`.
 | --- | --- | --- | --- |
 | `CreateChecker` | `RefsDirUrl`, `Language`, `OtherFSharpOptions` | `ExtraRefs`, `RefsExtraSuffix`, `PrecompiledInfo`, `FableLibraryUrl`, `TypedArrays` | `Loaded` or `LoadFailed` |
 | `ChangeOptions` | `Language`, `OtherFSharpOptions` | `TypedArrays` | `OptionsChanged` |
-| `ParseCode` | `Code` | `File`, `Classify` | `ParsedCode` |
+| `ParseCode` | `Code` | `File`, `Classify`, `DropOlder` | `ParsedCode` or `Cancelled` |
 | `ParseFile` | `File`, `Files` | | `ParsedCode` |
-| `CompileCode` | `Code` | `File`, `Classify` | `CodeCompiled` |
+| `CompileCode` | `Code` | `File`, `Classify`, `DropOlder` | `CodeCompiled` or `Cancelled` |
 | `CompileFiles` | `Files` | `FilesToEmit` | `FilesCompiled` |
 | `Tokenize` | `Source` | `Defines` | `Tokenized` |
 | `GetSemanticClassification` | | `File` | `FoundSemanticClassification` or `FileNotParsed` |
@@ -166,6 +166,7 @@ The worker also writes an error to the console for a request that it cannot deco
 | `File` of `ParseCode` and `CompileCode` | string | The name of the file of `Code`. It must end with `.fs` or `.fsx`, and use `/` as the separator. The diagnostics, the ranges and the results use this name. Default: `test.fs`. An empty string also means `test.fs`. |
 | `File` of the other requests | string | The `File` of a `ParseFile`, `ParseCode` or `CompileCode` request. Default: the file of the last `ParseCode` or `CompileCode` request, or `test.fs`. An empty string also means the default. |
 | `Classify` | boolean | `true`: the answer has the `Classification` of the file. Default: `false`. |
+| `DropOlder` | boolean | `true`: the worker drops the older requests of the same kind and for the same `File` that are in its queue. Refer to [`DropOlder`](#dropolder). Default: `false`. |
 | `FilesToEmit` | string[] | The `Name` of each file to compile. The worker checks all the files. Default: all the files. An empty array also means all the files. |
 | `Source` | string | The F# source to tokenize. |
 | `Defines` | string[] | The symbols that are defined for `#if`. Default: none. |
@@ -193,6 +194,7 @@ All the answers have the field `Id`.
 | `FoundCompletionDescription` | `Tooltips` |
 | `FoundDeclarationLocation` | `Location` |
 | `FoundSymbolUses` | `Uses` |
+| `Cancelled` | |
 
 The types of `Fable.Standalone` that the answers use are in `src/Messages.fs`. A type that has `[<StringEnum>]` is a string in the JSON: the name of the case with a lowercase first letter, for example `"error"` or `"inactiveCode"`. A field with the value `None` is absent.
 
@@ -258,6 +260,27 @@ The worker answers `LoadFailed` in these conditions:
 - The language is not supported.
 
 After a `LoadFailed` answer to the first `CreateChecker`, the compiler is not loaded. Send `CreateChecker` again.
+
+### `DropOlder`
+
+A `ParseCode` request with `DropOlder` set to `true` drops the older `ParseCode` requests for the same `File` that are in the queue of the worker. A `CompileCode` request with `DropOlder` set to `true` drops the older `CompileCode` requests for the same `File` in the same way. A request without `File` or with an empty `File` is for `test.fs`. The worker answers `Cancelled` to each dropped request, in the order of the requests.
+
+```js
+worker.postMessage(JSON.stringify(["ParseCode", { Id: 5, Code: "module Test\nlet a = 1" }]))
+worker.postMessage(JSON.stringify(["ParseCode", { Id: 6, Code: "module Test\nlet a = 12", DropOlder: true }]))
+```
+
+If the worker did not start request 5, the answers are:
+
+```text
+["Cancelled", { "Id": 5 }]
+["ParsedCode", { "Id": 6, "Diagnostics": [] }]
+```
+
+- The worker does not drop a request that it started.
+- A `CreateChecker` or `ChangeOptions` request stops the drop: a request after it does not drop the requests before it.
+- A request without `DropOlder` does not drop other requests. A newer request with `DropOlder` can drop it.
+- The `Get` requests between the dropped request and the new request use the results of the last check that the worker did.
 
 ### `ExtraRefs`
 
