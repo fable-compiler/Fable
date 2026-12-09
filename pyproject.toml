@@ -23,7 +23,7 @@ dev = [
     "pydantic>=2.14.4",
     "attrs>=26.1.0",
     "pyright>=1.1.414",
-    "ty>=0.0.107",
+    "ty>=1.2.0",
 ]
 
 [tool.hatch.build.targets.sdist]
