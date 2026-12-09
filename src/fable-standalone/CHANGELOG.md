@@ -1,5 +1,5 @@
 ---
-last_commit_released: 9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a
+last_commit_released: 6c9f84159b4c3865779ca1ac34fdd3a61ab52707
 pre_release: beta
 include:
   - ../Fable.Transforms/
@@ -20,6 +20,38 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 4.0.0-beta.9 - 2026-12-09
+
+### 🏗️ Breaking changes
+
+* *(standalone)* Give the cause in `LoadFailed` (#5414) ([ee1a3314](https://github.com/fable-compiler/Fable/commit/ee1a331437270a3bd4970870987f0685de27d3d9))
+* *(standalone)* Add the standard Fable defines (#5416) ([2482795b](https://github.com/fable-compiler/Fable/commit/2482795b2b524b9d7d2bbebb8e0f5869065dd83e))
+* *(standalone)* Use records for the worker messages (#5420) ([ab842980](https://github.com/fable-compiler/Fable/commit/ab8429808ad4ea9c79c81bc741697200db07c160))
+* *(standalone)* Add the worker features that the REPL needs (#5421) ([7259f2e8](https://github.com/fable-compiler/Fable/commit/7259f2e85b803a2d07201aaf01c0fd704e26dd1a))
+
+### 🚀 Features
+
+* *(js/ts/python)* Support Environment.ProcessorCount (#5365) ([c58e593b](https://github.com/fable-compiler/Fable/commit/c58e593b3c35dcc36f747253623c86d9b4000352))
+
+### 🐞 Bug Fixes
+
+* *(all)* Resolve inlined `LibraryImport` to the consumer fable-library (#5407) ([34d1b18b](https://github.com/fable-compiler/Fable/commit/34d1b18b86ba1428b7411255cb15fa4823d3a1df))
+* *(all)* Give no `OutPath` to precompiled files with no output ([3f2b483c](https://github.com/fable-compiler/Fable/commit/3f2b483c78eb920d6800919e6de2890eb349460c))
+* *(all)* Store relative paths in `precompiled_info.json` ([8fe65c3f](https://github.com/fable-compiler/Fable/commit/8fe65c3f2424c8bf637dd9f8c6895cdff77c9674))
+* *(all)* Normalize the file of a warning range for `fable-disable` (#5432) ([5ac58d1b](https://github.com/fable-compiler/Fable/commit/5ac58d1b1106f5dbaa9225a8f0a07f8dc4f437b7))
+* *(beam)* Align Stopwatch ticks and complete API (#5105) ([821495f8](https://github.com/fable-compiler/Fable/commit/821495f81f5e0ae618329f0a897606f3c6af8a57))
+* *(dart)* Fix printfn and ** operator (#5405) ([35345a73](https://github.com/fable-compiler/Fable/commit/35345a734d33ee1cb03c114a22e7b1ddb89ea51a))
+* *(standalone)* Name the assembly when `readAllBytes` returns nothing ([8b737a8c](https://github.com/fable-compiler/Fable/commit/8b737a8c06fc204760f958c2e86a42366f01a259))
+* *(standalone)* Write valid imports for `python` and `py` (#5417) ([943f0737](https://github.com/fable-compiler/Fable/commit/943f07378f69570dd8dbb7f00ff171ad036a5074))
+* *(standalone)* Resolve precompiled imports before `MakeImportPath` (#5415) ([7db6cd42](https://github.com/fable-compiler/Fable/commit/7db6cd4239413283b95648d81fe5e7d1b7bda95c))
+
+### ⚡ Performance Improvements
+
+* *(standalone)* Keep the decoded inline expressions of a library (#5428) ([9dd47317](https://github.com/fable-compiler/Fable/commit/9dd4731781f55c16243c7d2d4550e59a8b99cab6))
+* *(standalone)* Reuse the last check of an unchanged file (#5434) ([684e4dd0](https://github.com/fable-compiler/Fable/commit/684e4dd0472b6c8d237916e7917fddad29a9d279))
+
+<strong><small>[View changes on Github](https://github.com/fable-compiler/Fable/compare/9170a73a6c7b1893e3c2415ab7d6b1e5f5c1fe8a..6c9f84159b4c3865779ca1ac34fdd3a61ab52707)</small></strong>
 
 ## 4.0.0-beta.8 - 2026-12-04
 
