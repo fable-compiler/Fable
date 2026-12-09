@@ -7,12 +7,18 @@
     sleep/1,
     await_event/1, await_event/2,
     parallel/1,
+    choice/1,
     sequential/1,
     catch_async/1,
     try_cancelled/2,
     ignore/1,
     from_continuations/1,
-    start_as_task/1,
+    start_as_task/1, start_as_task/2, start_as_task/3,
+    start_immediate_as_task/1, start_immediate_as_task/2,
+    async_as_task/1,
+    task_delay/1, task_delay/2,
+    task_delay_timespan/1, task_delay_timespan/2,
+    on_cancel/1,
     await_task/1,
     cancellation_token/0,
     create_cancellation_token/0, create_cancellation_token/1,
@@ -42,12 +48,23 @@
     term().
 -spec sleep(non_neg_integer()) -> async(ok).
 -spec parallel(list() | reference()) -> async(reference()).
+-spec choice(list() | reference()) -> async(term()).
 -spec sequential(list()) -> async(list()).
 -spec catch_async(async(term())) -> async(term()).
 -spec try_cancelled(async(term()), fun((term()) -> term())) -> async(term()).
 -spec ignore(async(term())) -> async(ok).
 -spec from_continuations(fun()) -> async(term()).
--spec start_as_task(async(term())) -> term().
+-spec start_as_task(async(term())) -> async(term()).
+-spec start_as_task(async(term()), term()) -> async(term()).
+-spec start_as_task(async(term()), term(), reference() | undefined) -> async(term()).
+-spec start_immediate_as_task(async(term())) -> async(term()).
+-spec start_immediate_as_task(async(term()), reference() | undefined) -> async(term()).
+-spec task_delay(integer()) -> async(ok).
+-spec task_delay(integer(), reference() | undefined) -> async(ok).
+-spec task_delay_timespan(integer()) -> async(ok).
+-spec task_delay_timespan(integer(), reference() | undefined) -> async(ok).
+-spec async_as_task(async(term())) -> async(term()).
+-spec on_cancel(fun((ok) -> term())) -> async(map()).
 -spec await_task(async(term())) -> async(term()).
 -spec cancellation_token() -> async(reference() | undefined).
 -spec create_cancellation_token() -> reference().
@@ -69,6 +86,10 @@
 %% plausible but wrong stacktrace, which is the very failure this mechanism exists to remove.
 -define(STACKTRACE_KEY, '$fable_async_stacktrace').
 -define(RUN_KEY, '$fable_async_run').
+-define(MAX_TIMER_MS, 4294967294).
+-define(DELAY_PENDING, 0).
+-define(DELAY_ELAPSED, 1).
+-define(DELAY_CANCELLED, 2).
 
 %% @private Park the stacktrace of an error being handed to an `on_error` continuation.
 record_stacktrace(Err, Stacktrace) ->
@@ -112,68 +133,132 @@ start_immediate(Computation, CancelToken) ->
 
 %% StartChild: run the computation concurrently and return an inner async that
 %% waits for (and yields) its result. Mirrors .NET Async.StartChild: the child
-%% starts immediately, and awaiting the returned inner async blocks until it
-%% finishes. The optional timeout raises a timeout error if the child does not
-%% finish in time.
-%%
-%% The child runs the computation to completion in its own process, then becomes
-%% a small "result holder" that replies to on-demand requests. Because each
-%% awaiter sends its own pid and the holder replies to that pid, the inner async
-%% can be awaited from any process (not only the one that called start_child)
-%% and any number of times — both matching .NET semantics. A unique ResultRef
-%% tags every reply so several children never cross-talk. The holder lives until
-%% it is killed (e.g. on timeout) or the VM stops, so a child whose result is
-%% never awaited leaves an idle process behind.
-%%
-%% StartChild does not currently propagate its parent context's token. Tokens are
-%% process-portable, but changing combinator propagation is a separate semantic
-%% change from making an explicitly supplied or captured token safe to share.
+%% starts immediately with the parent's cancellation token, and awaiting the
+%% returned inner async blocks until it finishes. The optional timeout only runs
+%% while the result is awaited; when it expires, the child's linked token is
+%% cancelled (except for a timeout of 0) and the awaiter gets a TimeoutException.
+%% A timeout below -1 raises ArgumentOutOfRangeException when an unfinished child is awaited.
 start_child(Computation) -> start_child(Computation, undefined).
 start_child(Computation, Timeout) ->
     fun(Ctx) ->
-        ResultRef = make_ref(),
-        Pid = spawn(fun() ->
-            Result =
-                try
-                    {ok, fable_async:run_synchronously(Computation)}
-                catch
-                    _:Err -> {error, Err}
-                end,
-            child_result_holder(ResultRef, Result)
-        end),
-        TimeoutMs =
-            case Timeout of
-                undefined -> infinity;
-                _ -> Timeout
+        ParentToken = maps:get(cancel_token, Ctx),
+        TimeoutMs = child_timeout(Timeout),
+        {Token, Registration} =
+            case TimeoutMs of
+                infinity -> {ParentToken, undefined};
+                {invalid, _} -> {ParentToken, undefined};
+                _ -> linked_token(ParentToken)
             end,
+        Child = spawn_child(Computation, Token, Registration),
         Inner = fun(InnerCtx) ->
-            OnSuccess = maps:get(on_success, InnerCtx),
-            OnError = maps:get(on_error, InnerCtx),
-            Pid ! {get_child_result, ResultRef, self()},
-            receive
-                {async_child, ResultRef, {ok, Value}} -> OnSuccess(Value);
-                {async_child, ResultRef, {error, Err}} -> OnError(wrap_error(Err))
-            after TimeoutMs ->
-                exit(Pid, kill),
-                %% Drop a reply that may have raced in just before the kill so
-                %% it does not linger in our mailbox.
-                receive
-                    {async_child, ResultRef, _} -> ok
-                after 0 -> ok
-                end,
-                OnError(#{exn_type => timeout_exception, message => <<"The operation has timed out."/utf8>>})
+            case await_child(Child, wait_timeout(TimeoutMs)) of
+                {ok, Value} -> (maps:get(on_success, InnerCtx))(Value);
+                {error, Err} -> (maps:get(on_error, InnerCtx))(wrap_error(Err));
+                {cancelled, Err} ->
+                    case fable_cancellation:is_cancellation_requested(maps:get(cancel_token, InnerCtx)) of
+                        true -> (maps:get(on_cancel, InnerCtx))(Err);
+                        false -> (maps:get(on_error, InnerCtx))(Err)
+                    end;
+                timeout ->
+                    case TimeoutMs of
+                        {invalid, Invalid} ->
+                            (maps:get(on_error, InnerCtx))(invalid_child_timeout(Invalid));
+                        0 ->
+                            (maps:get(on_error, InnerCtx))(child_timeout_exception());
+                        _ ->
+                            fable_cancellation:cancel(Token),
+                            (maps:get(on_error, InnerCtx))(child_timeout_exception())
+                    end
             end
         end,
         (maps:get(on_success, Ctx))(Inner)
     end.
 
-%% Serve a computed child result to any awaiter, any number of times.
-child_result_holder(ResultRef, Result) ->
+child_timeout(undefined) -> infinity;
+child_timeout(-1) -> infinity;
+child_timeout(Timeout) when Timeout < -1 -> {invalid, Timeout};
+child_timeout(Timeout) -> Timeout.
+
+wait_timeout({invalid, _}) -> 0;
+wait_timeout(Timeout) -> Timeout.
+
+child_timeout_exception() ->
+    #{exn_type => timeout_exception, message => <<"The operation has timed out."/utf8>>}.
+
+invalid_child_timeout(Timeout) ->
+    Value = integer_to_binary(Timeout),
+    #{
+        exn_type => argument_out_of_range_exception,
+        message => <<"millisecondsTimeOutInterval ('", Value/binary,
+                     "') must be greater than or equal to '-1'. (Parameter 'millisecondsTimeOutInterval')\nActual value was ",
+                     Value/binary, ".">>,
+        param_name => <<"millisecondsTimeOutInterval">>,
+        actual_value => Timeout
+    }.
+
+linked_token(ParentToken) ->
+    Token = fable_cancellation:create(),
+    Registration = fable_cancellation:register(ParentToken, fun(_) -> fable_cancellation:cancel(Token) end),
+    {Token, Registration}.
+
+%% The child runs the computation to completion in its own process, then becomes
+%% a small result holder that serves the outcome to any awaiter, from any process
+%% and any number of times. Like a .NET task, the result stays available after the
+%% process that started the child exits, so the holder lives until the VM stops.
+spawn_child(Computation, Token, Registration) ->
+    spawn_holder(fun() ->
+        Outcome = run_outcome(Computation, Token),
+        fable_utils:safe_dispose(Registration),
+        Outcome
+    end).
+
+spawn_holder(Run) ->
+    Done = atomics:new(1, []),
+    Pid = spawn(fun() ->
+        Outcome = Run(),
+        atomics:put(Done, 1, 1),
+        hold_outcome(Outcome)
+    end),
+    {Pid, Done}.
+
+hold_outcome(Outcome) ->
     receive
-        {get_child_result, ResultRef, Requester} ->
-            Requester ! {async_child, ResultRef, Result},
-            child_result_holder(ResultRef, Result)
+        {get_child_outcome, ReplyTo} ->
+            ReplyTo ! {ReplyTo, Outcome},
+            hold_outcome(Outcome)
     end.
+
+%% invariant: replies go to a monitor alias, so a reply that arrives after a timeout is dropped
+%% instead of staying in the awaiter's mailbox.
+await_child({Pid, Done}, Timeout) ->
+    Monitor = erlang:monitor(process, Pid, [{alias, demonitor}]),
+    Pid ! {get_child_outcome, Monitor},
+    receive
+        {Monitor, Outcome} -> child_reply(Monitor, Outcome);
+        {'DOWN', Monitor, process, Pid, _} -> child_gone()
+    after Timeout ->
+        case atomics:get(Done, 1) of
+            1 ->
+                receive
+                    {Monitor, Outcome} -> child_reply(Monitor, Outcome);
+                    {'DOWN', Monitor, process, Pid, _} -> child_gone()
+                end;
+            _ ->
+                erlang:demonitor(Monitor, [flush]),
+                receive
+                    {Monitor, Outcome} -> Outcome
+                after 0 -> timeout
+                end
+        end
+    end.
+
+child_reply(Monitor, Outcome) ->
+    erlang:demonitor(Monitor, [flush]),
+    Outcome.
+
+child_gone() ->
+    {error, #{exn_type => invalid_operation_exception,
+              message => <<"The result is no longer available because the process holding it has exited."/utf8>>}}.
 
 %% RunSynchronously: unlimited waits run inline; finite deadlines use a worker.
 run_synchronously(Computation) -> run_synchronously(Computation, undefined, undefined).
@@ -194,8 +279,7 @@ run_synchronously(_Computation, _Timeout, _CancelToken) ->
 %% invariant: timeout requests cooperative cancellation rather than killing work and skipping finalizers.
 %% tradeoff: timed work runs in another process and cannot share process-dictionary-backed mutable values.
 run_with_timeout(Computation, Timeout, CancelToken) ->
-    Token = fable_cancellation:create(),
-    Registration = fable_cancellation:register(CancelToken, fun(_) -> fable_cancellation:cancel(Token) end),
+    {Token, Registration} = linked_token(CancelToken),
     {Pid, Monitor} = spawn_monitor(fun() ->
         Result = try run_inline(Computation, CancelToken, Token) of
             Value -> {ok, Value}
@@ -222,6 +306,24 @@ run_inline(Computation, CancelToken) ->
     run_inline(Computation, CancelToken, CancelToken).
 
 run_inline(Computation, UserToken, CancelToken) ->
+    {Ref, Parked, Result} = run_capture(Computation, UserToken, CancelToken),
+    case Result of
+        {ok, Value} -> Value;
+        {error, Error} -> reraise(Ref, Parked, Error);
+        {cancelled, Error} -> erlang:error(cancellation_exception(Error));
+        undefined -> erlang:error(async_no_result)
+    end.
+
+%% Run in the current process and report how the computation ended, keeping a cancellation
+%% apart from an OperationCanceledException raised as an ordinary error.
+run_outcome(Computation, Token) ->
+    case run_capture(Computation, Token, Token) of
+        {_Ref, _Parked, {cancelled, Error}} -> {cancelled, cancellation_exception(Error)};
+        {_Ref, _Parked, undefined} -> {error, async_no_result};
+        {_Ref, _Parked, Outcome} -> Outcome
+    end.
+
+run_capture(Computation, UserToken, CancelToken) ->
     %% Use a unique ref as key to store result in process dict
     Ref = make_ref(),
     %% Take over stacktrace parking for the duration of this run, handing it back afterwards so a
@@ -255,18 +357,15 @@ run_inline(Computation, UserToken, CancelToken) ->
         undefined -> ok;
         _ -> put(?STACKTRACE_KEY, PrevParked)
     end,
-    case Result of
-        {ok, Value} -> Value;
-        {error, Error} -> reraise(Ref, Parked, Error);
-        {cancelled, Error} ->
-            %% invariant: RunSynchronously rethrows the cancellation exception supplied by the
-            %% continuation; legacy native callbacks that pass unit still receive a typed exception.
-            Exception = wrap_error(Error),
-            case fable_utils:is_exception_type(Exception, operation_canceled_exception) of
-                true -> erlang:error(Exception);
-                false -> erlang:error(fable_cancellation:exception())
-            end;
-        undefined -> erlang:error(async_no_result)
+    {Ref, Parked, Result}.
+
+%% invariant: RunSynchronously rethrows the cancellation exception supplied by the
+%% continuation; legacy native callbacks that pass unit still receive a typed exception.
+cancellation_exception(Error) ->
+    Exception = wrap_error(Error),
+    case fable_utils:is_exception_type(Exception, operation_canceled_exception) of
+        true -> Exception;
+        false -> fable_cancellation:exception()
     end.
 
 %% StartWithContinuations
@@ -292,35 +391,33 @@ start_with_continuations(Comp, OnSuccess, OnError, OnCancel, Token) ->
 sleep(Milliseconds) ->
     fun(Ctx) ->
         Token = maps:get(cancel_token, Ctx),
-        case Token of
-            undefined ->
-                timer:sleep(Milliseconds),
-                (maps:get(on_success, Ctx))(ok);
-            _ ->
-                %% Check if already cancelled before sleeping
-                case fable_cancellation:is_cancellation_requested(Token) of
-                    true ->
-                        (maps:get(on_cancel, Ctx))(fable_cancellation:exception());
-                    false ->
-                        %% Set up a timer to send us a wake-up message
-                        Self = self(),
-                        TimerRef = make_ref(),
-                        SleepTimer = erlang:send_after(Milliseconds, Self, {sleep_done, TimerRef}),
-                        %% Register a cancellation listener to wake us up early
-                        RegId = fable_cancellation:register(Token, fun(_) ->
-                            Self ! {sleep_cancelled, TimerRef}
-                        end),
-                        %% Wait for either sleep completion or cancellation
-                        receive
-                            {sleep_done, TimerRef} ->
-                                (maps:get(on_success, Ctx))(ok);
-                            {sleep_cancelled, TimerRef} ->
-                                (maps:get(on_cancel, Ctx))(fable_cancellation:exception())
-                        end,
-                        erlang:cancel_timer(SleepTimer),
-                        fable_utils:safe_dispose(RegId)
-                end
+        case wait(Milliseconds, Token) of
+            ok -> (maps:get(on_success, Ctx))(ok);
+            cancelled -> (maps:get(on_cancel, Ctx))(fable_cancellation:exception())
         end
+    end.
+
+%% Block the current process until the timeout expires or the token is cancelled.
+wait(Timeout, Token) ->
+    case fable_cancellation:is_cancellation_requested(Token) of
+        true ->
+            cancelled;
+        false ->
+            Self = self(),
+            WaitRef = make_ref(),
+            Registration = fable_cancellation:register(Token, fun(_) -> Self ! {WaitRef, cancelled} end),
+            Result =
+                receive
+                    {WaitRef, cancelled} -> cancelled
+                after Timeout -> ok
+                end,
+            %% invariant: Dispose waits for a running callback, so no wake-up can arrive after this drain.
+            fable_utils:safe_dispose(Registration),
+            receive
+                {WaitRef, cancelled} -> ok
+            after 0 -> ok
+            end,
+            Result
     end.
 
 %% AwaitEvent: subscribe once; complete async when event fires.
@@ -506,9 +603,184 @@ from_continuations(F) ->
         (F({maps:get(on_success, Ctx), maps:get(on_error, Ctx), maps:get(on_cancel, Ctx)}))
     end.
 
-%% StartAsTask: simplified — just run synchronously for now
-start_as_task(Computation) ->
-    run_synchronously(Computation).
+%% StartAsTask and StartImmediateAsTask run the computation to completion in the caller's process,
+%% so it shares the caller's process dictionary. The task holds the outcome.
+start_as_task(Computation) -> start_as_task(Computation, undefined, undefined).
+start_as_task(Computation, _TaskCreationOptions) -> start_as_task(Computation, undefined, undefined).
+start_as_task(Computation, _TaskCreationOptions, Token) ->
+    completed_task(run_outcome(Computation, Token)).
+
+start_immediate_as_task(Computation) -> start_immediate_as_task(Computation, undefined).
+start_immediate_as_task(Computation, Token) ->
+    completed_task(run_outcome(Computation, Token)).
+
+completed_task(Outcome) ->
+    fun(Ctx) -> complete_task(Outcome, Ctx) end.
+
+%% Awaiting a cancelled task raises TaskCanceledException as an error, like .NET.
+complete_task({ok, Value}, Ctx) -> (maps:get(on_success, Ctx))(Value);
+complete_task({error, Err}, Ctx) -> (maps:get(on_error, Ctx))(wrap_error(Err));
+complete_task({cancelled, _}, Ctx) -> (maps:get(on_error, Ctx))(task_canceled_exception()).
+
+task_canceled_exception() ->
+    #{exn_type => operation_canceled_exception, message => <<"A task was canceled."/utf8>>}.
+
+%% An Async bound in a task { } runs like a task: its cancellation becomes a TaskCanceledException.
+async_as_task(Computation) ->
+    fun(Ctx) ->
+        OnError = maps:get(on_error, Ctx),
+        Computation(Ctx#{on_cancel => fun(_) -> OnError(task_canceled_exception()) end})
+    end.
+
+%% Task.Delay: the delay starts when the task is created, so awaiting it waits only for the rest.
+%% A cancellation after the delay has elapsed does not cancel the task.
+task_delay(Milliseconds) -> task_delay(Milliseconds, undefined).
+task_delay(Milliseconds, Token) when is_integer(Milliseconds), Milliseconds >= -1 ->
+    delay_task(Milliseconds, Token);
+task_delay(_Milliseconds, _Token) ->
+    erlang:error(#{
+        exn_type => argument_out_of_range_exception,
+        message => fable_utils:argument_exception_message(
+            <<"The value needs to be either -1 (signifying an infinite timeout), 0 or a positive integer."/utf8>>,
+            <<"millisecondsDelay">>),
+        param_name => <<"millisecondsDelay">>
+    }).
+
+%% Task.Delay(TimeSpan): the TimeSpan is in ticks and is truncated to whole milliseconds.
+task_delay_timespan(Ticks) -> task_delay_timespan(Ticks, undefined).
+task_delay_timespan(Ticks, Token) ->
+    case Ticks div 10000 of
+        Milliseconds when Milliseconds >= -1, Milliseconds =< ?MAX_TIMER_MS ->
+            delay_task(Milliseconds, Token);
+        _ ->
+            erlang:error(#{
+                exn_type => argument_out_of_range_exception,
+                message => fable_utils:argument_exception_message(
+                    <<"The value needs to translate in milliseconds to -1 (signifying an infinite timeout), 0, "
+                      "or a positive integer less than or equal to the maximum allowed timer duration."/utf8>>,
+                    <<"delay">>),
+                param_name => <<"delay">>
+            })
+    end.
+
+delay_task(-1, Token) ->
+    delay_task_until(infinity, Token);
+delay_task(Milliseconds, Token) ->
+    delay_task_until(erlang:monotonic_time(millisecond) + Milliseconds, Token).
+
+delay_task_until(Deadline, undefined) ->
+    fun(Ctx) ->
+        case remaining(Deadline) of
+            0 -> ok;
+            Remaining -> wait(Remaining, undefined)
+        end,
+        (maps:get(on_success, Ctx))(ok)
+    end;
+delay_task_until(Deadline, Token) ->
+    State = atomics:new(1, []),
+    Watcher =
+        case {fable_cancellation:is_cancellation_requested(Token), remaining(Deadline)} of
+            {true, _} ->
+                atomics:put(State, 1, ?DELAY_CANCELLED),
+                undefined;
+            {false, 0} ->
+                atomics:put(State, 1, ?DELAY_ELAPSED),
+                undefined;
+            {false, _} ->
+                spawn(fun() -> atomics:put(State, 1, watch_delay(Deadline, Token)) end)
+        end,
+    fun(Ctx) ->
+        case atomics:get(State, 1) of
+            ?DELAY_PENDING ->
+                Monitor = erlang:monitor(process, Watcher),
+                receive
+                    {'DOWN', Monitor, process, Watcher, _} -> ok
+                end;
+            _ ->
+                ok
+        end,
+        case atomics:get(State, 1) of
+            ?DELAY_CANCELLED -> (maps:get(on_error, Ctx))(task_canceled_exception());
+            _ -> (maps:get(on_success, Ctx))(ok)
+        end
+    end.
+
+watch_delay(Deadline, Token) ->
+    case remaining(Deadline) of
+        0 ->
+            ?DELAY_ELAPSED;
+        Remaining ->
+            case wait(Remaining, Token) of
+                ok -> ?DELAY_ELAPSED;
+                cancelled -> ?DELAY_CANCELLED
+            end
+    end.
+
+remaining(infinity) -> infinity;
+remaining(Deadline) -> max(0, Deadline - erlang:monotonic_time(millisecond)).
+
+%% OnCancel: the interruption runs in the cancelling process, or in the async's process when
+%% use! disposes the registration during cancellation; the atomic claim makes it run at most once.
+on_cancel(Interruption) ->
+    fun(Ctx) ->
+        Token = maps:get(cancel_token, Ctx),
+        Claim = atomics:new(1, []),
+        Interrupt = fun() ->
+            case atomics:compare_exchange(Claim, 1, 0, 1) of
+                ok -> try Interruption(ok) catch _:_ -> ok end;
+                _ -> ok
+            end
+        end,
+        Registration = fable_cancellation:register(Token, fun(_) -> Interrupt() end),
+        Dispose = fun(_) ->
+            fable_utils:safe_dispose(Registration),
+            case fable_cancellation:is_cancellation_requested(Token) of
+                true -> Interrupt();
+                false -> atomics:put(Claim, 1, 1)
+            end
+        end,
+        (maps:get(on_success, Ctx))(#{dispose => Dispose})
+    end.
+
+%% Choice: run every computation in its own process with a linked token; the first Some, error,
+%% or cancellation wins and cancels the others, which are not awaited.
+choice(Computations) ->
+    fun(Ctx) ->
+        List = fable_utils:to_list(Computations),
+        {Token, Registration} = linked_token(maps:get(cancel_token, Ctx)),
+        Workers = maps:from_keys([spawn_worker(Computation, Token) || Computation <- List], true),
+        Outcome = collect_choice(Workers),
+        fable_cancellation:cancel(Token),
+        fable_utils:safe_dispose(Registration),
+        case Outcome of
+            {ok, Value} -> (maps:get(on_success, Ctx))(Value);
+            {error, Err} -> (maps:get(on_error, Ctx))(Err);
+            {cancelled, Err} -> (maps:get(on_cancel, Ctx))(Err)
+        end
+    end.
+
+collect_choice(Workers) when map_size(Workers) =:= 0 ->
+    {ok, undefined};
+collect_choice(Workers) ->
+    receive
+        {'DOWN', Monitor, process, _, Reason} when is_map_key(Monitor, Workers) ->
+            Rest = maps:remove(Monitor, Workers),
+            case worker_outcome(Reason) of
+                {ok, undefined} ->
+                    collect_choice(Rest);
+                Outcome ->
+                    [erlang:demonitor(Pending, [flush]) || Pending <- maps:keys(Rest)],
+                    Outcome
+            end
+    end.
+
+%% A worker hands its outcome back through its exit reason, so a killed worker is still reported.
+spawn_worker(Computation, Token) ->
+    {_Pid, Monitor} = spawn_monitor(fun() -> exit({fable_async_outcome, run_outcome(Computation, Token)}) end),
+    Monitor.
+
+worker_outcome({fable_async_outcome, Outcome}) -> Outcome;
+worker_outcome(Reason) -> {error, Reason}.
 
 %% AwaitTask: identity. On the Beam a Task and an Async share one representation
 %% (the `task` CE is compiled onto the async builder), so there is nothing to
