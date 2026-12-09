@@ -13,6 +13,10 @@ let tests =
             Environment.CurrentDirectory.Length > 0
             |> equal true
 
+        testCase "Environment.ProcessorCount is at least 1" <| fun () ->
+            Environment.ProcessorCount >= 1
+            |> equal true
+
         #if FABLE_COMPILER
         // These tests can sometimes get Expecto stuck
         // This happens if both Expecto and the test are trying to write the console at the same time

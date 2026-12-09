@@ -4707,6 +4707,7 @@ let systemEnv (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr option)
     | "GetEnvironmentVariable" ->
         Helper.LibCall(com, "Environment", "getEnvironmentVariable", t, args, i.SignatureArgTypes, ?loc = r)
         |> Some
+    | "get_ProcessorCount" -> Helper.LibCall(com, "Environment", "processorCount", t, [], ?loc = r) |> Some
     | "get_CurrentDirectory" -> Helper.GlobalCall("process", t, [], memb = "cwd", ?loc = r) |> Some
     | "set_CurrentDirectory" -> Helper.GlobalCall("process", t, args, memb = "chdir", ?loc = r) |> Some
     | _ -> None

@@ -1,5 +1,5 @@
 {
-  "pythonVersion": "3.12",
+  "pythonVersion": "3.13",
   "typeCheckingMode": "standard",
   "reportUnusedImport": false, // Generated code may have unused imports due to optimizations, will be removed by Ruff formatter
   "reportPrivateUsage": false, // Getters/setters reference private members from outside the class
