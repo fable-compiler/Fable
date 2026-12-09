@@ -1078,7 +1078,8 @@ module Helpers =
                     line = r.EndLine
                     column = r.EndColumn
                 },
-            file = r.FileName
+            // FCS file names can contain backslashes, Fable keys source files by normalized path
+            file = Path.normalizePath r.FileName
         )
 
     let makeRangeFrom (fsExpr: FSharpExpr) = Some(makeRange fsExpr.Range)
