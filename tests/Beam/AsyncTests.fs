@@ -535,6 +535,19 @@ let ``test Async.StartChild applies timeout`` () =
     Async.RunSynchronously comp |> equal "The operation has timed out."
 
 [<Fact>]
+let ``test Async.StartChild timeout is a TimeoutException`` () =
+    let comp = async {
+        try
+            let! child = Async.StartChild(Async.Sleep 1000, 50)
+            do! child
+            return "no timeout"
+        with
+        | :? System.TimeoutException -> return "TimeoutException"
+        | _ -> return "other exception"
+    }
+    Async.RunSynchronously comp |> equal "TimeoutException"
+
+[<Fact>]
 let ``test Async.StartChild with timeout completes when computation finishes before timeout`` () =
     let fast = async {
         do! Async.Sleep 10
