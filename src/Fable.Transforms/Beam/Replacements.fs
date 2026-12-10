@@ -3422,12 +3422,30 @@ let taskBuilder (com: ICompiler) (_ctx: Context) r t (i: CallInfo) (_thisArg: Ex
         Helper.LibCall(com, "fable_async_builder", Naming.lowerFirst meth, t, args, i.SignatureArgTypes, ?loc = r)
         |> Some
 
+// .NET implements these overloads with Async.StartImmediateAsTask
+let taskBuilderAsync (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
+    let asTask (computation: Expr) =
+        Helper.LibCall(com, "fable_async", "async_as_task", computation.Type, [ computation ], ?loc = r)
+
+    match i.CompiledName, args with
+    | "TaskBuilderBase.Bind", [ computation; f ] -> taskBuilder com ctx r t i thisArg [ asTask computation; f ]
+    | "TaskBuilderBase.ReturnFrom", [ computation ] -> taskBuilder com ctx r t i thisArg [ asTask computation ]
+    | _ -> None
+
 let tasks (com: ICompiler) (_ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match thisArg, i.CompiledName with
-    | Some x, ("GetAwaiter" | "GetResult" | "get_Result" | "Result") ->
+    | Some x, "GetAwaiter" -> Some x
+    | Some x, ("GetResult" | "get_Result" | "Result") ->
         // Task.Result / GetAwaiter().GetResult() → run_synchronously
         Helper.LibCall(com, "fable_async", "run_synchronously", t, [ x ], i.SignatureArgTypes, ?loc = r)
         |> Some
+    | None, "Delay" ->
+        let meth =
+            match args with
+            | ExprType(Builtin BclTimeSpan) :: _ -> "task_delay_timespan"
+            | _ -> "task_delay"
+
+        Helper.LibCall(com, "fable_async", meth, t, args, ?loc = r) |> Some
     | None, "FromResult" ->
         Helper.LibCall(com, "fable_async_builder", "return", t, args, i.SignatureArgTypes, ?loc = r)
         |> Some
@@ -6144,10 +6162,12 @@ let tryCall
     | "Microsoft.FSharp.Control.TaskBuilderModule"
     | "Microsoft.FSharp.Control.TaskBuilderExtensions.HighPriority"
     | "Microsoft.FSharp.Control.TaskBuilderExtensions.LowPriority" -> taskBuilder com ctx r t info thisArg args
+    | "Microsoft.FSharp.Control.TaskBuilderExtensions.MediumPriority" -> taskBuilderAsync com ctx r t info thisArg args
     | "Microsoft.FSharp.Control.TaskBuilder" -> taskBuilder com ctx r t info thisArg args
     | "System.Threading.Tasks.Task"
     | "System.Threading.Tasks.Task`1"
     | "System.Threading.Tasks.TaskCompletionSource`1"
+    | "System.Runtime.CompilerServices.TaskAwaiter"
     | "System.Runtime.CompilerServices.TaskAwaiter`1" -> tasks com ctx r t info thisArg args
     | "System.Threading.Tasks.Parallel" ->
         match info.CompiledName, args with

@@ -20,6 +20,34 @@ let private runOffThreadPool action =
     failure |> Option.iter raise
 #endif
 
+// Spawned BEAM workers do not share the caller's mutable values, so they count through atomics
+#if FABLE_COMPILER
+let private newCounters () : obj = Fable.Core.BeamInterop.emitErlExpr () "atomics:new(3, [])"
+let private addGet (counters: obj) (slot: int) (delta: int) : int =
+    Fable.Core.BeamInterop.emitErlExpr (counters, slot, delta) "atomics:add_get($0, $1, $2)"
+#else
+let private newCounters () : obj = box (Array.zeroCreate<int> 4)
+let private addGet (counters: obj) (slot: int) (delta: int) = Interlocked.Add(&(unbox<int[]> counters).[slot], delta)
+#endif
+let private bump counters slot = addGet counters slot 1 |> ignore<int>
+let private count counters slot = addGet counters slot 0
+
+let private runCancelledAfter (milliseconds: int) (computation: Async<unit>) =
+    use cts = new CancellationTokenSource()
+    cts.CancelAfter milliseconds
+    try Async.RunSynchronously(computation, cancellationToken = cts.Token)
+    with :? OperationCanceledException -> ()
+
+#if FABLE_COMPILER
+let private processCount () : int = Fable.Core.BeamInterop.emitErlExpr () "erlang:system_info(process_count)"
+#else
+let private processCount () = 0
+#endif
+
+type private SumMessage =
+    | Add of int
+    | GetSum of AsyncReplyChannel<int>
+
 let private observeTryCancelled token (work: Async<int>) =
     let calls = ResizeArray<string>()
     Async.StartWithContinuations(
@@ -438,6 +466,303 @@ let ``test async parallel works`` () =
     Array.sum results |> equal 6
 
 [<Fact>]
+let ``test Async.Parallel respects maxDegreeOfParallelism`` () =
+    let counters = newCounters ()
+    let work i = async {
+        let running = addGet counters 1 1
+        if running = 3 then bump counters 2
+        if running > 3 then bump counters 3
+        do! Async.Sleep 50
+        addGet counters 1 -1 |> ignore<int>
+        return i
+    }
+    let results = Async.RunSynchronously(Async.Parallel([ for i in 1..10 -> work i ], maxDegreeOfParallelism = 3))
+    equal [| 1..10 |] results
+    equal true (count counters 2 > 0)
+    equal 0 (count counters 3)
+
+[<Fact>]
+let ``test Async.Parallel cancels the other computations when one fails`` () =
+    let counters = newCounters ()
+    let work i = async {
+        if i = 2 then
+            do! Async.Sleep 20
+            failwith "boom"
+        do! Async.Sleep 300
+        bump counters 1
+    }
+    let error =
+        match Async.RunSynchronously(Async.Catch(Async.Parallel [ for i in 0..4 -> work i ])) with
+        | Choice2Of2 error -> error.Message
+        | Choice1Of2 _ -> ""
+    Async.RunSynchronously(Async.Sleep 400)
+    equal "boom" error
+    equal 0 (count counters 1)
+
+[<Fact>]
+let ``test Async.Parallel waits for the started computations after a failure`` () =
+    let counters = newCounters ()
+    let work i = async {
+        bump counters 2
+        try
+            if i = 0 then failwith "boom"
+            do! Async.Sleep 100
+        finally
+            bump counters 1
+    }
+    Async.RunSynchronously(Async.Catch(Async.Parallel [ for i in 0..3 -> work i ])) |> ignore
+    equal (count counters 2) (count counters 1)
+
+[<Fact>]
+let ``test Async.Parallel children are cancelled when the parent's token is cancelled`` () =
+    let counters = newCounters ()
+    let child () = async {
+        do! Async.Sleep 500
+        bump counters 1
+    }
+    runCancelledAfter 200 (Async.Parallel [ child (); child (); child () ] |> Async.Ignore)
+    Async.RunSynchronously(Async.Sleep 600)
+    equal 0 (count counters 1)
+
+[<Fact>]
+let ``test Async.Parallel with an empty sequence returns an empty array`` () =
+    Async.RunSynchronously(Async.Parallel(([]: Async<int> list), maxDegreeOfParallelism = 2))
+    |> equal [||]
+
+[<Fact>]
+let ``test Async.Parallel rejects a maxDegreeOfParallelism below 1`` () =
+    let mutable raised = false
+    try
+        Async.Parallel([ async { return 1 } ], maxDegreeOfParallelism = 0) |> ignore
+    with :? ArgumentException -> raised <- true
+    equal true raised
+
+[<Fact>]
+let ``test Async.Parallel reads the sequence each time it runs`` () =
+    let mutable reads = 0
+    let computations = seq {
+        reads <- reads + 1
+        yield async { return 1 }
+    }
+    let parallelWork = Async.Parallel(computations, maxDegreeOfParallelism = 2)
+    equal 0 reads
+    Async.RunSynchronously parallelWork |> ignore
+    Async.RunSynchronously parallelWork |> ignore
+    equal 2 reads
+    let failing: seq<Async<int>> = seq { failwith "boom" }
+    match Async.RunSynchronously(Async.Catch(Async.Parallel failing)) with
+    | Choice2Of2 error -> equal "boom" error.Message
+    | Choice1Of2 _ -> failwith "Expected the sequence to fail"
+    let mutable raised = false
+    try
+        Async.Parallel(failing, maxDegreeOfParallelism = 0) |> ignore
+    with :? ArgumentException -> raised <- true
+    equal true raised
+
+[<Fact>]
+let ``test Async.Choice returns the first Some and cancels the others`` () =
+    let counters = newCounters ()
+    let fast = async {
+        do! Async.Sleep 20
+        return Some 1
+    }
+    let slow = async {
+        do! Async.Sleep 300
+        bump counters 1
+        return Some 2
+    }
+    let none = async { return None }
+    let result = Async.RunSynchronously(Async.Choice [ slow; none; fast ])
+    Async.RunSynchronously(Async.Sleep 400)
+    equal (Some 1) result
+    equal 0 (count counters 1)
+
+[<Fact>]
+let ``test Async.Choice returns None when every computation does`` () =
+    let none = async {
+        do! Async.Sleep 10
+        return (None: int option)
+    }
+    Async.RunSynchronously(Async.Choice [ none; none ]) |> equal None
+    Async.RunSynchronously(Async.Choice([]: Async<int option> list)) |> equal None
+
+[<Fact>]
+let ``test Async.Choice raises when a computation fails`` () =
+    let fails = async {
+        do! Async.Sleep 10
+        return failwith "boom"
+    }
+    let slow = async {
+        do! Async.Sleep 300
+        return Some 1
+    }
+    match Async.RunSynchronously(Async.Catch(Async.Choice [ slow; fails ])) with
+    | Choice2Of2 error -> equal "boom" error.Message
+    | Choice1Of2 _ -> failwith "Expected Async.Choice to fail"
+
+[<Fact>]
+let ``test Async.Choice reads the sequence each time it runs`` () =
+    let mutable reads = 0
+    let computations = seq {
+        reads <- reads + 1
+        yield async { return Some 1 }
+    }
+    let choice = Async.Choice computations
+    equal 0 reads
+    Async.RunSynchronously choice |> ignore
+    Async.RunSynchronously choice |> ignore
+    equal 2 reads
+    let failing: seq<Async<int option>> = seq { failwith "boom" }
+    match Async.RunSynchronously(Async.Catch(Async.Choice failing)) with
+    | Choice2Of2 error -> equal "boom" error.Message
+    | Choice1Of2 _ -> failwith "Expected the sequence to fail"
+
+[<Fact>]
+let ``test Async.OnCancel runs the interruption when cancelled`` () =
+    let counters = newCounters ()
+    runCancelledAfter 50 (async {
+        use! _ = Async.OnCancel(fun () -> bump counters 1)
+        do! Async.Sleep 300
+    })
+    Async.RunSynchronously(Async.Sleep 50)
+    equal 1 (count counters 1)
+
+[<Fact>]
+let ``test Async.OnCancel doesn't run the interruption once disposed`` () =
+    let counters = newCounters ()
+    runCancelledAfter 50 (async {
+        let! registration = Async.OnCancel(fun () -> bump counters 1)
+        registration.Dispose()
+        do! Async.Sleep 300
+    })
+    Async.RunSynchronously(Async.Sleep 50)
+    equal 0 (count counters 1)
+
+[<Fact>]
+let ``test Async.OnCancel doesn't run the interruption when disposed before the cancellation and again by use!`` () =
+    let counters = newCounters ()
+    runCancelledAfter 50 (async {
+        use! registration = Async.OnCancel(fun () -> bump counters 1)
+        registration.Dispose()
+        do! Async.Sleep 300
+    })
+    Async.RunSynchronously(Async.Sleep 50)
+    equal 0 (count counters 1)
+
+[<Fact>]
+let ``test Async.StartAsTask starts immediately and can be awaited twice`` () =
+    let counters = newCounters ()
+    let t = Async.StartAsTask(async {
+        bump counters 1
+        do! Async.Sleep 10
+        return 21
+    })
+    Async.RunSynchronously(Async.Sleep 50)
+    equal 1 (count counters 1)
+    let result = Async.RunSynchronously(async {
+        let! first = Async.AwaitTask t
+        let! second = Async.AwaitTask t
+        return first + second
+    })
+    equal 42 result
+    equal 1 (count counters 1)
+
+[<Fact>]
+let ``test Async.StartAsTask passes the cancellation token`` () =
+    let counters = newCounters ()
+    let cts = new CancellationTokenSource()
+    cts.Cancel()
+    let t = Async.StartAsTask(async {
+        do! Async.Sleep 200
+        bump counters 1
+    }, cancellationToken = cts.Token)
+    let outcome =
+        match Async.RunSynchronously(Async.Catch(Async.AwaitTask t)) with
+        | Choice2Of2 (:? OperationCanceledException as error) -> error.Message
+        | Choice2Of2 _ -> "other error"
+        | Choice1Of2 () -> "completed"
+    equal "A task was canceled." outcome
+    equal 0 (count counters 1)
+
+[<Fact>]
+let ``test Async.StartImmediateAsTask works`` () =
+    let mutable started = false
+    let t = Async.StartImmediateAsTask(async {
+        started <- true
+        return 42
+    })
+    equal true started
+    Async.RunSynchronously(Async.AwaitTask t) |> equal 42
+
+// The BEAM runs the whole computation before StartImmediateAsTask returns, so the order differs from .NET
+[<Fact>]
+let ``test Async.StartImmediateAsTask runs the computation after its first wait`` () =
+    let counters = newCounters ()
+    let t = Async.StartImmediateAsTask(async {
+        bump counters 1
+        do! Async.Sleep 50
+        bump counters 2
+        return 1
+    })
+    bump counters 3
+    let result = t.GetAwaiter().GetResult()
+    equal (1, 1, 1, 1) (count counters 1, count counters 2, count counters 3, result)
+
+[<Fact>]
+let ``test Async.StartImmediateAsTask writes after the first wait are visible to the caller`` () =
+    let value = ref 0
+    let t = Async.StartImmediateAsTask(async {
+        value.Value <- 1
+        do! Async.Sleep 10
+        value.Value <- value.Value + 1
+        return value.Value
+    })
+    let result = t.Result
+    equal (2, 2) (result, value.Value)
+
+[<Fact>]
+let ``test Async.StartAsTask and StartImmediateAsTask can return an array after a wait`` () =
+    let numbers () = async {
+        do! Async.Sleep 10
+        return Array.init 4 id
+    }
+    let started = Async.StartAsTask(numbers ()).Result |> Array.sum
+    let immediate = Async.StartImmediateAsTask(numbers ()).Result |> Array.sum
+    equal (6, 6) (started, immediate)
+
+[<Fact>]
+let ``test Async.StartImmediateAsTask can post to a MailboxProcessor after its first wait`` () =
+    let agent = MailboxProcessor<SumMessage>.Start(fun inbox ->
+        let rec loop sum = async {
+            match! inbox.Receive() with
+            | Add n -> return! loop (sum + n)
+            | GetSum reply ->
+                reply.Reply sum
+                return! loop sum
+        }
+        loop 0)
+    let t = Async.StartImmediateAsTask(async {
+        agent.Post(Add 1)
+        do! Async.Sleep 10
+        agent.Post(Add 2)
+    })
+    t.Result
+    Async.RunSynchronously(agent.PostAndAsyncReply GetSum) |> equal 3
+
+[<Fact>]
+let ``test Async.StartAsTask leaves no process behind`` () =
+    let before = processCount ()
+    for i in 1..1000 do
+        Async.StartAsTask(async { return i }).Result |> ignore<int>
+    let after = processCount ()
+    equal true (after - before < 100)
+
+[<Fact>]
+let ``test Async.StartAsTask result can be read after the process that started it exits`` () =
+    let t = Async.RunSynchronously(async { return Async.StartAsTask(async { return 5 }) }, 1000)
+    t.Result |> equal 5
+
+[<Fact>]
 let ``test async sequential composition works`` () =
     let mutable count = 0
     let comp = async {
@@ -588,6 +913,153 @@ let ``test Async.StartChild result can be awaited from another process`` () =
         return Array.sum results
     }
     Async.RunSynchronously comp |> equal 7
+
+[<Fact>]
+let ``test Async.StartChild cancels the child when the parent's token is cancelled`` () =
+    let counters = newCounters ()
+    let cts = new CancellationTokenSource()
+    let child = async {
+        try
+            do! Async.Sleep 500
+            bump counters 1
+        finally
+            bump counters 2
+    }
+    runCancelledAfter 200 (async {
+        let! childResult = Async.StartChild child
+        do! childResult
+    })
+    Async.RunSynchronously(Async.Sleep 600)
+    equal 0 (count counters 1)
+    equal 1 (count counters 2)
+
+[<Fact>]
+let ``test Async.StartChild with timeout cancels the child when the timeout expires`` () =
+    let counters = newCounters ()
+    let child = async {
+        try
+            do! Async.Sleep 300
+            bump counters 1
+        finally
+            bump counters 2
+    }
+    let timedOut = Async.RunSynchronously(async {
+        let! childResult = Async.StartChild(child, 100)
+        let! result = Async.Catch childResult
+        let! token = Async.CancellationToken
+        do! Async.Sleep 400
+        return
+            match result with
+            | Choice2Of2 (:? TimeoutException) -> not token.IsCancellationRequested
+            | _ -> false
+    })
+    equal true timedOut
+    equal 0 (count counters 1)
+    equal 1 (count counters 2)
+
+[<Fact>]
+let ``test Async.StartChild with a timeout of -1 never times out`` () =
+    let child = async {
+        do! Async.Sleep 50
+        return 42
+    }
+    Async.RunSynchronously(async {
+        let! childResult = Async.StartChild(child, -1)
+        return! childResult
+    })
+    |> equal 42
+
+[<Fact>]
+let ``test Async.StartChild with a timeout of 0 returns an available result`` () =
+    let child = async {
+        do! Async.Sleep 50
+        return 42
+    }
+    Async.RunSynchronously(async {
+        let! childResult = Async.StartChild(child, 0)
+        do! Async.Sleep 200
+        return! childResult
+    })
+    |> equal 42
+
+[<Fact>]
+let ``test Async.StartChild with a timeout of 0 raises when the result isn't available and leaves the child running`` () =
+    let counters = newCounters ()
+    let child = async {
+        do! Async.Sleep 300
+        bump counters 1
+    }
+    let timedOut = Async.RunSynchronously(async {
+        let! childResult = Async.StartChild(child, 0)
+        let! result = Async.Catch childResult
+        do! Async.Sleep 400
+        return
+            match result with
+            | Choice2Of2 (:? TimeoutException) -> true
+            | _ -> false
+    })
+    equal true timedOut
+    equal 1 (count counters 1)
+
+[<Fact>]
+let ``test Async.StartChild result can be awaited after the process that started it exits`` () =
+    let children = Async.RunSynchronously(Async.Parallel [ async {
+        let! child = Async.StartChild(async { return 7 })
+        return child
+    } ])
+    Async.RunSynchronously children.[0] |> equal 7
+    let child = Async.RunSynchronously(async {
+        let! child = Async.StartChild(async { return 11 })
+        return child
+    }, 1000)
+    Async.RunSynchronously child |> equal 11
+
+[<Fact>]
+let ``test Async.StartChild with a timeout below -1 raises when an unfinished child is awaited`` () =
+    let child = async {
+        do! Async.Sleep 100
+        return 1
+    }
+    let describe (result: Choice<int, exn>) =
+        match result with
+        | Choice2Of2 (:? ArgumentOutOfRangeException as error) -> error.Message
+        | Choice2Of2 error -> "other " + error.Message
+        | Choice1Of2 value -> string value
+    let unfinished = Async.RunSynchronously(async {
+        let! childResult = Async.StartChild(child, -2)
+        let! result = Async.Catch childResult
+        return describe result
+    })
+    let finished = Async.RunSynchronously(async {
+        let! childResult = Async.StartChild(child, -2)
+        do! Async.Sleep 300
+        let! result = Async.Catch childResult
+        return describe result
+    })
+    equal
+        "millisecondsTimeOutInterval ('-2') must be greater than or equal to '-1'. (Parameter 'millisecondsTimeOutInterval')\nActual value was -2."
+        unfinished
+    equal "1" finished
+
+[<Fact>]
+let ``test Async.StartChild raises OperationCanceledException when awaited again after a timeout`` () =
+    let child = async {
+        do! Async.Sleep 500
+        return 1
+    }
+    let describe (result: Choice<int, exn>) =
+        match result with
+        | Choice2Of2 (:? TimeoutException) -> "timeout"
+        | Choice2Of2 (:? OperationCanceledException as error) -> "canceled " + error.Message
+        | Choice2Of2 error -> "other " + error.Message
+        | Choice1Of2 value -> string value
+    Async.RunSynchronously(async {
+        let! childResult = Async.StartChild(child, 50)
+        let! first = Async.Catch childResult
+        let! second = Async.Catch childResult
+        return describe first, describe second
+    })
+    |> equal ("timeout", "canceled The operation was canceled.")
 
 let asyncMap f a = async {
     let! a = a

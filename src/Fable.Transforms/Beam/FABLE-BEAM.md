@@ -247,6 +247,8 @@ The checklists record current capabilities, not development phases.
 - [x] `Async` computation expressions
 - [x] `Task` computation expressions mapped to the Async runtime
 - [x] `Async.StartChild`, `AwaitTask`, `Parallel`, `Sequential`, and continuations
+- [x] `Async.Choice`, `Async.OnCancel`, `Async.StartAsTask`, `Async.StartImmediateAsTask`,
+  and `Task.Delay`
 - [x] Cancellation tokens and cancellation-aware sleep
 - [x] `MailboxProcessor`
 - [x] Observables and events
@@ -383,24 +385,52 @@ Async<T> = fun(Context) -> ok end
 Context  = #{on_success, on_error, on_cancel, cancel_token}
 ```
 
-`RunSynchronously`, `StartImmediate`, `StartWithContinuations`, and sequential
-composition execute in the caller's process so process-local mutable state remains
-visible. `Async.Parallel`, `Async.StartChild`, and parallel array operations spawn
-workers; those workers do not share the caller's process dictionary.
+`RunSynchronously`, `StartImmediate`, `StartWithContinuations`, `StartAsTask`,
+`StartImmediateAsTask`, and sequential composition execute in the caller's process so
+process-local mutable state remains visible. `Async.Parallel`, `Async.Choice`,
+`Async.StartChild`, and parallel array operations spawn workers; those workers do not
+share the caller's process dictionary.
+
+`Async.StartAsTask` and `Async.StartImmediateAsTask` run the computation to completion
+before they return. The work is not concurrent with the caller. With
+`Async.StartImmediateAsTask`, code that the caller runs after the call runs after the
+whole computation, where .NET runs it at the first wait.
 
 Cancellation tokens use shared `atomics` state and can cross process boundaries.
 Registration, cancellation, and `CancelAfter` are serialized by one runtime broker.
 `Cancel()` invokes callbacks in the cancelling process; `CancelAfter` uses a
-short-lived worker. A cross-process callback must therefore use process-safe state
-such as PIDs and messages rather than captured process-dictionary-backed mutables.
+short-lived worker. `Async.OnCancel` interruptions run the same way. A cross-process
+callback must therefore use process-safe state such as PIDs and messages rather than
+captured process-dictionary-backed mutables.
 Dispose a registration when its source may never cancel, because the broker retains
 active callbacks until cancellation or disposal.
 
-`Async.StartChild` and `Async.Parallel` do not implicitly propagate their parent
-cancellation token. Pass or capture a token explicitly when a spawned computation
-must observe it.
+`Async.StartChild` runs the child with the parent cancellation token. With a timeout,
+the child gets a linked token. When the timeout expires, the awaiter gets
+`TimeoutException`, and the child is cancelled unless the timeout is 0. The parent is
+not cancelled. A timeout below -1 raises `ArgumentOutOfRangeException` when an
+unfinished child is awaited. Awaiting a cancelled child raises
+`OperationCanceledException` as an error, unless the awaiting computation is cancelled
+too. `Async.Choice`
+links its workers to the parent token and cancels the remaining workers when one
+returns `Some`, fails, or is cancelled. `Async.Parallel` links its workers to the
+parent token and starts at most `maxDegreeOfParallelism` of them at a time. The first
+failure or cancellation cancels the other workers and starts no new ones. It is
+reported after every started worker has finished.
 
-`Task` uses the same runtime and is not a separate hot-task abstraction.
+A child started by `Async.StartChild` keeps its result in a holder process until the VM
+stops. The result can be awaited from any process, also after the process that started
+the child has exited. Each child leaves an idle holder process, also after its result
+is awaited.
+
+A `task { }` is a cold `Async`: it runs when it is awaited or when `Result` is read.
+`Async.StartAsTask`, `Async.StartImmediateAsTask`, and `Task.Delay` start when they
+are called and can be awaited more than once. A `Task.Delay` whose delay has elapsed
+stays completed when its token is cancelled later. Awaiting a cancelled task raises
+`OperationCanceledException` with the message "A task was canceled.". An `Async`
+bound with `let!` or `return!` in a `task { }` raises the same exception when it is
+cancelled.
+
 `MailboxProcessor` also uses in-process CPS and a process-local queue. Real OTP
 processes, `gen_server`, supervisors, ETS, and distribution come from external
 bindings.
