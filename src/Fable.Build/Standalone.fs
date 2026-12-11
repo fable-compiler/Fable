@@ -13,47 +13,6 @@ let private buildDir = Path.Combine(projectDir, "temp")
 
 let private distDir = Path.Combine(projectDir, "dist")
 
-let private buildWorker (minify: bool) =
-
-    let fableArgs =
-        CmdLine.empty
-        |> CmdLine.appendRaw "src/Worker"
-        |> CmdLine.appendPrefix "--outDir" (buildDir </> "worker")
-        |> CmdLine.appendPrefix "--lang" "javascript"
-
-    Command.Fable(fableArgs, workingDirectory = projectDir)
-
-    Command.Run(
-        "npx",
-        CmdLine.empty
-        |> CmdLine.appendRaw "rollup"
-        |> CmdLine.appendRaw (buildDir </> "worker" </> "Worker.js")
-        |> CmdLine.appendPrefix "-o" (buildDir </> "worker" </> "bundle.js")
-        |> CmdLine.appendPrefix "--format" "iife"
-        |> CmdLine.toString,
-        workingDirectory = projectDir
-    )
-
-    Command.Run(
-        "npx",
-        CmdLine.empty
-        |> CmdLine.appendRaw "esbuild"
-        |> CmdLine.appendRaw (buildDir </> "worker" </> "bundle.js")
-        |> CmdLine.appendRaw $"""--outfile={(distDir </> "worker.min.js")}"""
-        |> CmdLine.appendRaw "--format=iife"
-        |> CmdLine.appendIf minify "--minify"
-        |> CmdLine.toString,
-        workingDirectory = projectDir
-    )
-
-    let fableLibraryDist = (distDir </> "fable-library-js")
-
-    Directory.ensure fableLibraryDist
-
-    // Copy Fable library to dist folder
-    Shell.copyRecursive (Path.Resolve("temp", "fable-library-js")) fableLibraryDist true
-    |> ignore
-
 let compile () =
 
     let fableArgs =
@@ -81,21 +40,29 @@ let compile () =
 let bundle (minify: bool) =
     Directory.clean distDir
 
-    // Compile project as a library using Vite
+    let entry = buildDir </> "bundle-entry.js"
+
+    // The worker reads this global after importScripts, fable-compiler-js after import
+    File.WriteAllText(
+        entry,
+        """import * as standalone from "./Main.js";
+globalThis.__FABLE_STANDALONE__ = { ...standalone };
+"""
+    )
+
     Command.Run(
         "npx",
         CmdLine.empty
-        |> CmdLine.appendRaw "rollup"
-        |> CmdLine.appendRaw (buildDir </> "Main.js")
-        |> CmdLine.appendPrefix "-o" (buildDir </> "bundle.js")
-        // We need to use umd format so it can be used inside of web workers
-        // Web workers don't support ES modules (yet)
-        |> CmdLine.appendPrefix "--format" "umd"
-        |> CmdLine.appendPrefix "--name" "__FABLE_STANDALONE__"
+        |> CmdLine.appendRaw "esbuild"
+        |> CmdLine.appendRaw entry
+        |> CmdLine.appendRaw "--bundle"
+        |> CmdLine.appendRaw $"""--outfile={(buildDir </> "bundle.js")}"""
+        |> CmdLine.appendRaw "--format=iife"
         |> CmdLine.toString,
         workingDirectory = projectDir
     )
 
+    // While it bundles, esbuild does not minify `c ? f(x) : f(x)` to `f(x)` when `f` is imported
     Command.Run(
         "npx",
         CmdLine.empty
