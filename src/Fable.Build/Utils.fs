@@ -20,6 +20,14 @@ type Path =
         // Use GetFullPath to clean the path
         Path.GetFullPath(Path.Combine(paths))
 
+type FableCli =
+
+    static member DotnetArgs: string list =
+        match Environment.GetEnvironmentVariable("FABLE_CLI_DLL") with
+        | null
+        | "" -> [ "run"; "-c"; "Release"; "--project"; Path.Resolve("src", "Fable.Cli"); "--" ]
+        | dll -> [ Path.Resolve(dll) ]
+
 type Cmd =
 
     /// <summary>Build a command line to invoke the local Fable build</summary>
@@ -52,10 +60,7 @@ type Cmd =
         else
             CmdLine.empty
             |> CmdLine.appendRaw "dotnet"
-            |> CmdLine.appendRaw "run"
-            |> CmdLine.appendPrefix "-c" "Release"
-            |> CmdLine.appendPrefix "--project" localFableDir
-            |> CmdLine.appendRaw "--"
+            |> CmdLine.appendSeq FableCli.DotnetArgs
             |> argsBuilder
 
     static member node(?argsBuilder: CmdLine -> CmdLine) : CmdLine =

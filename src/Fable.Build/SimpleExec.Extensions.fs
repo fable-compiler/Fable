@@ -7,49 +7,27 @@ open Build.Utils
 type Command with
 
     static member Fable(args: CmdLine, ?workingDirectory: string, ?noEcho, ?echoPrefix) =
-        let localFableDir = __SOURCE_DIRECTORY__ </> ".." </> "Fable.Cli"
-
         let args =
-            CmdLine.concat
-                [
-                    CmdLine.empty
-                    |> CmdLine.appendRaw "run"
-                    |> CmdLine.appendPrefix "-c" "Release"
-                    |> CmdLine.appendPrefix "--project" localFableDir
-                    |> CmdLine.appendRaw "--"
-
-                    args
-
-                ]
+            CmdLine.concat [ CmdLine.empty |> CmdLine.appendSeq FableCli.DotnetArgs; args ]
             |> CmdLine.toString
 
         Command.Run("dotnet", args, ?workingDirectory = workingDirectory, ?noEcho = noEcho, ?echoPrefix = echoPrefix)
 
     static member Fable(?argsBuilder: CmdLine -> CmdLine, ?workingDirectory: string, ?noEcho, ?echoPrefix) =
-        let localFableDir = __SOURCE_DIRECTORY__ </> ".." </> "Fable.Cli"
-
         let argsBuilder = defaultArg argsBuilder id
 
         let args =
             CmdLine.empty
-            |> CmdLine.appendRaw "run"
-            |> CmdLine.appendPrefix "-c" "Release"
-            |> CmdLine.appendPrefix "--project" localFableDir
-            |> CmdLine.appendRaw "--"
+            |> CmdLine.appendSeq FableCli.DotnetArgs
             |> argsBuilder
             |> CmdLine.toString
 
         Command.Run("dotnet", args, ?workingDirectory = workingDirectory, ?noEcho = noEcho, ?echoPrefix = echoPrefix)
 
     static member FableAsync(argsBuilder: CmdLine -> CmdLine, ?workingDirectory, ?noEcho, ?echoPrefix) =
-        let localFableDir = __SOURCE_DIRECTORY__ </> ".." </> "Fable.Cli"
-
         let argsBuilder =
             CmdLine.empty
-            |> CmdLine.appendRaw "run"
-            |> CmdLine.appendPrefix "-c" "Release"
-            |> CmdLine.appendPrefix "--project" localFableDir
-            |> CmdLine.appendRaw "--"
+            |> CmdLine.appendSeq FableCli.DotnetArgs
             |> argsBuilder
             |> CmdLine.toString
 
