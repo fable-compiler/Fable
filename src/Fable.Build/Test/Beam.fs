@@ -73,9 +73,7 @@ let private runFable (workingDir: string) (args: string list) =
             StandardErrorEncoding = System.Text.Encoding.UTF8
         )
 
-    let localFableDir = Path.Resolve("src", "Fable.Cli")
-
-    for arg in [ "run"; "-c"; "Release"; "--project"; localFableDir; "--" ] @ args do
+    for arg in FableCli.DotnetArgs @ args do
         startInfo.ArgumentList.Add(arg)
 
     use proc = System.Diagnostics.Process.Start(startInfo)
