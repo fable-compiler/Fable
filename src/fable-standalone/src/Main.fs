@@ -695,7 +695,7 @@ let getCompletionsAtLocation (results: ParseAndCheckResults) (line: int) (col: i
     match results.CheckFileResultsOpt with
     | Some checkFile ->
         let ln, residue = findLongIdentsAndResidue (col, lineText)
-        let longName = QuickParse.GetPartialLongNameEx(lineText, col)
+        let longName = QuickParse.GetPartialLongNameEx(lineText, col - 1)
 
         let longName =
             { longName with

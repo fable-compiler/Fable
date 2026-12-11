@@ -181,6 +181,17 @@ describe("editor: the optional File field", () => {
         const description = await signature("GetCompletionDescription", { Name: "two words" }, "FoundCompletionDescription")
         assert.equal(description.slice(0, "val ``two words``".length), "val ``two words``")
     })
+
+    test("completions after a value from open type and a partial member name", async () => {
+        const stringLine = "let a = Empty.Len"
+        const localLine = "let b = Name.Len"
+        const code = ["module OpenType", "type Exports =", "    static member Name = \"name\"", "open type System.String", "open type Exports", stringLine, localLine]
+        await worker.ask("ParseCode", { Code: code.join("\n") }, "ParsedCode")
+        for (const [line, lineText] of [[6, stringLine], [7, localLine]]) {
+            const { Items } = await worker.ask("GetCompletions", { Line: line, Column: lineText.length, LineText: lineText }, "FoundCompletions")
+            assertIncludes(Items.map((c) => c.NameInList), "Length")
+        }
+    })
 })
 
 describe("editor: after a compile", () => {
