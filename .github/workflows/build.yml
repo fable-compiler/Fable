@@ -273,11 +273,11 @@ jobs:
 
       - name: Fable Tests - Python (linux)
         if: matrix.platform == 'ubuntu-latest'
-        run: ./build.sh test python
+        run: ./build.sh test python ${{ matrix.python-version != '3.13' && '--skip-dotnet-tests' || '' }}
 
       - name: Fable Tests - Python (Windows)
         if: matrix.platform == 'windows-latest'
-        run: .\build.bat test python
+        run: .\build.bat test python ${{ matrix.python-version != '3.13' && '--skip-dotnet-tests' || '' }}
 
   # Native/Rust-extension unit tests for the published fable-library package.
   # These live in src/fable-library-py/tests and exercise hand-written sources
@@ -363,7 +363,7 @@ jobs:
         run: ./build.sh fable-library --rust
 
       - name: Fable Tests - Rust
-        run: ./build.sh test rust --features "${{ matrix.features }}"
+        run: ./build.sh test rust --features "${{ matrix.features }}" ${{ matrix.features != ',' && '--skip-dotnet-tests' || '' }}
 
   # Separate build job for Dart
   build-dart:
