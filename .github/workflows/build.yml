@@ -157,6 +157,8 @@ jobs:
   # Separate build job for Python since we use a test matrix (will run in parallell)
   build-python:
     timeout-minutes: 75
+    permissions:
+      contents: read
     strategy:
       matrix:
         platform: [ubuntu-latest, windows-latest]
@@ -183,6 +185,13 @@ jobs:
         uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
+
+      # temp/fable-library-py does not exist yet when the cache is restored, so rust-cache cannot hash its Cargo.lock
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: temp/fable-library-py -> ../../.build-cache/fable-library-core
+          key: python-${{ matrix.python-version }}-${{ hashFiles('src/fable-library-py/Cargo.toml', 'src/fable-library-py/Cargo.lock') }}
 
       - name: Fable Library - Python (linux)
         if: matrix.platform == 'ubuntu-latest'
