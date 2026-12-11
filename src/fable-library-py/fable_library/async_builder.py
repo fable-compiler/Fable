@@ -16,8 +16,18 @@ from .util import IDisposable
 
 
 class OperationCanceledError(Exception):
+    inner_exception: Exception | None = None
+
     def __init__(self, msg: str | None = None) -> None:
         super().__init__(msg or "The operation was canceled")
+
+
+class OperationCanceledException(OperationCanceledError):
+    """An OperationCanceledError with the message rules of .NET OperationCanceledException."""
+
+    def __init__(self, msg: str | None = None, inner_exception: Exception | None = None) -> None:
+        Exception.__init__(self, "The operation was canceled." if msg is None else msg)
+        self.inner_exception = inner_exception
 
 
 class TaskCanceledError(OperationCanceledError):
@@ -467,6 +477,7 @@ __all__ = [
     "Continuations",
     "IAsyncContext",
     "OperationCanceledError",
+    "OperationCanceledException",
     "ScheduledItem",
     "TaskCanceledError",
     "Trampoline",

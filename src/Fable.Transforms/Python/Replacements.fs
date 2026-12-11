@@ -803,6 +803,7 @@ let tryEntityIdent (com: Compiler) entFullName =
     // | BuiltinDefinition FSharpMap _ -> fail "Map" // TODO:
     | Types.matchFail -> makeImportLib com Any "MatchFailureException" "Types" |> Some
     | Types.exception_ -> makeIdentExpr "Exception" |> Some
+    | "System.OperationCanceledException" -> makeImportLib com Any "OperationCanceledError" "async_builder" |> Some
     | "System.Threading.Tasks.TaskCanceledException" ->
         makeImportLib com Any "TaskCanceledError" "async_builder" |> Some
     | "System.Diagnostics.Stopwatch" -> makeImportLib com Any "StopWatch" "diagnostics" |> Some
@@ -2967,9 +2968,39 @@ let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr 
     match i.CompiledName, thisArg with
     | ".ctor", _ ->
         match i.DeclaringEntityFullName with
-        | "System.Threading.Tasks.TaskCanceledException" ->
-            Helper.LibCall(com, "async_builder", "TaskCanceledError", t, args, isConstructor = true, ?loc = r)
-            |> Some
+        // The library classes have no CancellationToken or Task property
+        | "System.OperationCanceledException"
+        | "System.Threading.Tasks.TaskCanceledException" as entName ->
+            let className =
+                match entName with
+                | "System.OperationCanceledException" -> "OperationCanceledException"
+                | _ -> "TaskCanceledError"
+
+            let construct args =
+                Helper.LibCall(com, "async_builder", className, t, args, isConstructor = true, ?loc = r)
+
+            match List.tryLast i.SignatureArgTypes with
+            | Some(DeclaredTypeFullName(Types.cancellationToken | Types.task)) ->
+                let args, dropped = List.splitAt (List.length args - 1) args
+
+                if List.exists (canHaveSideEffects com) dropped then
+                    let bindings, args =
+                        args
+                        |> List.map (fun arg ->
+                            if canHaveSideEffects com arg then
+                                let ident = makeUniqueIdent com ctx arg.Type "arg"
+                                Some(ident, arg), IdentExpr ident
+                            else
+                                None, arg
+                        )
+                        |> List.unzip
+
+                    (List.choose id bindings, Sequential(dropped @ [ construct args ]))
+                    ||> List.foldBack (fun (ident, value) body -> Let(ident, value, body))
+                    |> Some
+                else
+                    construct args |> Some
+            | _ -> construct args |> Some
         | "System.Collections.Generic.KeyNotFoundException" ->
             Helper.LibCall(com, "exception_bases", "KeyNotFoundException", t, args, isConstructor = true, ?loc = r)
             |> Some
