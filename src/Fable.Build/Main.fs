@@ -53,6 +53,7 @@ Available commands:
             --watch                 Watch for changes and re-run the tests
             --force-fable-library   Force building fable-library
             --no-dotnet             When in watch mode, do not run the .NET tests
+            --skip-dotnet-tests     Do not run the .NET tests
 
         Options for JavaScript:
             --react-only             Run only the tests for React (can be run in watch mode)

@@ -14,7 +14,8 @@ let private testsFsprojFolder = Path.Resolve("tests", "Dart", "src")
 let handle (args: string list) =
     let forceFableLibrary = args |> List.contains "--force-fable-library"
     let isWatch = args |> List.contains "--watch"
-    let noDotnet = args |> List.contains "--no-dotnet"
+    let skipDotnetTests = args |> List.contains "--skip-dotnet-tests"
+    let noDotnet = skipDotnetTests || args |> List.contains "--no-dotnet"
 
     BuildFableLibraryDart().Run(forceFableLibrary)
 
@@ -61,6 +62,9 @@ let handle (args: string list) =
         |> Async.RunSynchronously
         |> ignore
     else
-        Command.Run("dotnet", "run -c Release", workingDirectory = testsFsprojFolder)
+        if skipDotnetTests then
+            printfn "Skipping .NET test execution (--skip-dotnet-tests specified)"
+        else
+            Command.Run("dotnet", "run -c Release", workingDirectory = testsFsprojFolder)
 
         Command.Fable(fableArgs, workingDirectory = buildDir)
