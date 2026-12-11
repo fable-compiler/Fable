@@ -31,19 +31,9 @@ let handle (args: string list) =
     Command.Run(
         "npx",
         CmdLine.empty
-        |> CmdLine.appendRaw "rollup"
-        |> CmdLine.appendRaw (buildDir </> "worker" </> "Worker.js")
-        |> CmdLine.appendPrefix "-o" (buildDir </> "worker" </> "bundle.js")
-        |> CmdLine.appendPrefix "--format" "iife"
-        |> CmdLine.toString,
-        workingDirectory = projectDir
-    )
-
-    Command.Run(
-        "npx",
-        CmdLine.empty
         |> CmdLine.appendRaw "esbuild"
-        |> CmdLine.appendRaw (buildDir </> "worker" </> "bundle.js")
+        |> CmdLine.appendRaw (buildDir </> "worker" </> "Worker.js")
+        |> CmdLine.appendRaw "--bundle"
         |> CmdLine.appendRaw $"""--outfile={(distDir </> "worker.min.js")}"""
         |> CmdLine.appendRaw "--format=iife"
         |> CmdLine.appendIf minify "--minify"

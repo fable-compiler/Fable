@@ -25,7 +25,6 @@
         "test": "node --test test/worker/*.test.mjs"
     },
     "devDependencies": {
-        "esbuild": "^0.28.1",
-        "rollup": "^4.60.0"
+        "esbuild": "^0.28.1"
     }
 }
