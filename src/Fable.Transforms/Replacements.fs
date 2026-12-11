@@ -367,6 +367,19 @@ let wrapLong com (ctx: Context) r t (arg: Expr) : Expr =
         addWarning com ctx.InlinePath r "Unexpected conversion to long"
         TypeCast(arg, t)
 
+let private longFitsIn (fromKind: NumberKind) (toKind: NumberKind) =
+    match fromKind, toKind with
+    | _, BigInt -> true
+    | (UInt8 | UInt16 | UInt32), BigIntegers _ -> true
+    | (Int8 | Int16 | Int32), BigIntegers _ -> snd (getBigIntegerParams toKind)
+    | BigIntegers _, BigIntegers _ when fromKind <> BigInt ->
+        let fromBits, fromSigned = getBigIntegerParams fromKind
+        let toBits, toSigned = getBigIntegerParams toKind
+
+        (fromSigned = toSigned && toBits >= fromBits)
+        || (not fromSigned && toSigned && toBits > fromBits)
+    | _ -> false
+
 let toLong com (ctx: Context) r targetType (args: Expr list) : Expr =
     let sourceType = args.Head.Type
 
@@ -386,8 +399,11 @@ let toLong com (ctx: Context) r targetType (args: Expr list) : Expr =
         | _ ->
             let fromMeth = "from" + fromKind.ToString()
 
-            Helper.LibCall(com, "BigInt", fromMeth, BigInt.Number, args, ?loc = r)
-            |> wrapLong com ctx r targetType
+            if longFitsIn fromKind toKind then
+                Helper.LibCall(com, "BigInt", fromMeth, targetType, args, ?loc = r)
+            else
+                Helper.LibCall(com, "BigInt", fromMeth, BigInt.Number, args, ?loc = r)
+                |> wrapLong com ctx r targetType
     | _ ->
         addWarning com ctx.InlinePath r "Cannot make conversion because source type is unknown"
         TypeCast(args.Head, targetType)
@@ -814,12 +830,28 @@ let applyOp (com: ICompiler) (ctx: Context) r t opName (args: Expr list) =
                 | _ -> args
             | _ -> args
 
-        let op = Helper.LibCall(com, "BigInt", opName, t, args, argTypes, ?loc = r)
+        let cannotOverflow =
+            match opName with
+            | Operators.bitwiseAnd
+            | Operators.bitwiseOr
+            | Operators.exclusiveOr
+            | Operators.rightShift
+            | Operators.unaryPlus -> true
+            | Operators.logicalNot -> kind = BigInt || snd (getBigIntegerParams kind)
+            | _ -> kind = BigInt
 
-        if kind = BigInt then
-            op
-        else
-            wrapLong com ctx r t op
+        match opName, args with
+        | (Operators.leftShift | Operators.rightShift), [ left; Value(NumberConstant(NumberValue.Int32 0, _), _) ] when
+            kind <> BigInt
+            ->
+            left
+        | _ ->
+            let op = Helper.LibCall(com, "BigInt", opName, t, args, argTypes, ?loc = r)
+
+            if cannotOverflow then
+                op
+            else
+                wrapLong com ctx r t op
     | Builtin BclDateTime :: _ when com.Options.JsTemporal ->
         Helper.LibCall(com, "DateTimeTemporal", temporalSubtractionName opName argTypes, t, args, argTypes, ?loc = r)
     | Builtin BclDateTimeOffset :: _ when com.Options.JsTemporal ->

@@ -801,6 +801,57 @@ let tests =
         n <- -1
         -8L >>> n |> equal -1L
 
+    testCase "Int64 and UInt64 arithmetic wraps to 64 bits" <| fun () ->
+        let mutable i = Int64.MaxValue
+        let mutable minI = Int64.MinValue
+        let mutable u = UInt64.MaxValue
+        let mutable one = 1L
+        let mutable oneU = 1UL
+        i + one |> equal Int64.MinValue
+        minI - one |> equal Int64.MaxValue
+        i * 2L |> equal -2L
+        u + oneU |> equal 0UL
+        0UL - oneU |> equal UInt64.MaxValue
+        u * u |> equal 1UL
+        -minI |> equal Int64.MinValue
+        ~~~one |> equal -2L
+        ~~~minI |> equal Int64.MaxValue
+        ~~~oneU |> equal 18446744073709551614UL
+        ~~~u |> equal 0UL
+
+    testCase "Int64 and UInt64 shifts wrap to 64 bits" <| fun () ->
+        let mutable i = Int64.MaxValue
+        let mutable minI = Int64.MinValue
+        let mutable u = UInt64.MaxValue
+        let mutable n = 1
+        i <<< 1 |> equal -2L
+        i <<< n |> equal -2L
+        u <<< 63 |> equal 9223372036854775808UL
+        u <<< n |> equal 18446744073709551614UL
+        i <<< 0 |> equal i
+        i <<< 64 |> equal i
+        u >>> 64 |> equal u
+        n <- 64
+        i <<< n |> equal i
+        u >>> n |> equal u
+        n <- 63
+        minI >>> n |> equal -1L
+        u >>> n |> equal 1UL
+        n <- -63
+        u >>> n |> equal 9223372036854775807UL
+        minI >>> n |> equal -4611686018427387904L
+
+    testCase "Int64 and UInt64 bitwise operations keep the range of the type" <| fun () ->
+        let mutable i = -1L
+        let mutable m = 0x00FF00FF00FF00FFL
+        let mutable u = UInt64.MaxValue
+        i &&& m |> equal m
+        i ||| m |> equal -1L
+        i ^^^ m |> equal -71777214294589696L
+        u &&& 0x8000000000000000UL |> equal 9223372036854775808UL
+        u ^^^ 1UL |> equal 18446744073709551614UL
+        u ||| 0UL |> equal u
+
     testCase "Int64 abs works" <| fun () ->
         abs -4L |> equal 4L
 
