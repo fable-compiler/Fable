@@ -279,7 +279,8 @@ let private testEntryPointPrograms () =
 
 let handle (args: string list) =
     let isWatch = args |> List.contains "--watch"
-    let noDotnet = args |> List.contains "--no-dotnet"
+    let skipDotnetTests = args |> List.contains "--skip-dotnet-tests"
+    let noDotnet = skipDotnetTests || args |> List.contains "--no-dotnet"
     let forceFableLibrary = args |> List.contains "--force-fable-library"
 
     BuildFableLibraryBeam().Run(forceFableLibrary)
@@ -314,7 +315,10 @@ let handle (args: string list) =
         |> ignore
     else
         // Test against .NET
-        Command.Run("dotnet", "test -c Release", workingDirectory = sourceDir)
+        if skipDotnetTests then
+            printfn "Skipping .NET test execution (--skip-dotnet-tests specified)"
+        else
+            Command.Run("dotnet", "test -c Release", workingDirectory = sourceDir)
 
         // Compile tests to Erlang.
         // Fable automatically generates the rebar3 scaffold (rebar.config, .app.src,

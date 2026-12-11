@@ -154,12 +154,15 @@ let private runMainTests (representation: DateTimeRepresentation) (isWatch: bool
     else
         Command.Fable(fableArgs, workingDirectory = destinationDir)
 
-let private handleMainTests (isWatch: bool) (noDotnet: bool) =
+let private handleMainTests (isWatch: bool) (noDotnet: bool) (skipDotnetTests: bool) =
     if isWatch then
         // In watch mode, we only test the Main tests to not pollute the logs too much
         runMainTests JsDate isWatch noDotnet
     else
-        Command.Run("dotnet", "run -c Release", workingDirectory = Path.Combine("tests", "Js", "Main"))
+        if skipDotnetTests then
+            printfn "Skipping .NET test execution (--skip-dotnet-tests specified)"
+        else
+            Command.Run("dotnet", "run -c Release", workingDirectory = Path.Combine("tests", "Js", "Main"))
 
         // Test the Main tests against JavaScript
         runMainTests JsDate false noDotnet
@@ -183,7 +186,8 @@ let handle (args: string list) =
     let isTemporalOnly = args |> List.contains "--temporal-only"
     let forceFableLibrary = args |> List.contains "--force-fable-library"
     let isWatch = args |> List.contains "--watch"
-    let noDotnet = args |> List.contains "--no-dotnet"
+    let skipDotnetTests = args |> List.contains "--skip-dotnet-tests"
+    let noDotnet = skipDotnetTests || args |> List.contains "--no-dotnet"
 
     let exclusiveArgs =
         [
@@ -209,4 +213,4 @@ let handle (args: string list) =
     else if isTemporalOnly then
         runMainTests Temporal isWatch noDotnet
     else
-        handleMainTests isWatch noDotnet
+        handleMainTests isWatch noDotnet skipDotnetTests

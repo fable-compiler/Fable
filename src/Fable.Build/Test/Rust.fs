@@ -27,7 +27,8 @@ let handle (args: string list) =
     let forceFableLibrary = args |> List.contains "--force-fable-library"
     let isWatch = args |> List.contains "--watch"
     let astOnly = args |> List.contains "--ast-only"
-    let noDotnet = args |> List.contains "--no-dotnet"
+    let skipDotnetTests = args |> List.contains "--skip-dotnet-tests"
+    let noDotnet = skipDotnetTests || args |> List.contains "--no-dotnet"
 
     let requestedFeatures =
         match args |> List.tryFindIndex ((=) "--features") with
@@ -130,7 +131,10 @@ let handle (args: string list) =
             |> Async.RunSynchronously
             |> ignore
         else
-            Command.Run("dotnet", "test -c Release", workingDirectory = mainTestsProjectDir)
+            if skipDotnetTests then
+                printfn "Skipping .NET test execution (--skip-dotnet-tests specified)"
+            else
+                Command.Run("dotnet", "test -c Release", workingDirectory = mainTestsProjectDir)
 
             Command.Fable(fableArgs, workingDirectory = mainTestsDestinationDir)
 

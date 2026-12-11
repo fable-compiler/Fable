@@ -13,7 +13,8 @@ let handle (args: string list) =
     let forceFableLibrary = args |> List.contains "--force-fable-library"
     let skipFableLibraryCore = args |> List.contains "--skip-fable-library-core"
     let isWatch = args |> List.contains "--watch"
-    let noDotnet = args |> List.contains "--no-dotnet"
+    let skipDotnetTests = args |> List.contains "--skip-dotnet-tests"
+    let noDotnet = skipDotnetTests || args |> List.contains "--no-dotnet"
     let compileOnly = args |> List.contains "--compile-only"
     let runTyping = args |> List.contains "--type-check"
     let runFormat = args |> List.contains "--format"
@@ -71,6 +72,8 @@ let handle (args: string list) =
         // Test against .NET
         if compileOnly then
             printfn "Skipping .NET test execution (--compile-only specified)"
+        elif skipDotnetTests then
+            printfn "Skipping .NET test execution (--skip-dotnet-tests specified)"
         else
             Command.Run("dotnet", "test -c Release", workingDirectory = sourceDir)
 
