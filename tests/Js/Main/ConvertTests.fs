@@ -2467,6 +2467,32 @@ let tests =
         int64 System.UInt64.MaxValue |> equal -1L
         uint64 -1L |> equal System.UInt64.MaxValue
 
+    testCase "Conversions between integers and Int64 or UInt64 wrap" <| fun () ->
+        let mutable i32 = -1
+        let mutable u32 = UInt32.MaxValue
+        let mutable i8 = -128y
+        let mutable u16 = 65535us
+        let mutable i64 = -1L
+        let mutable u64 = UInt64.MaxValue
+        let mutable c = 'A'
+        int64 i32 |> equal -1L
+        uint64 i32 |> equal UInt64.MaxValue
+        int64 u32 |> equal 4294967295L
+        uint64 u32 |> equal 4294967295UL
+        int64 i8 |> equal -128L
+        uint64 i8 |> equal 18446744073709551488UL
+        int64 u16 |> equal 65535L
+        uint64 u16 |> equal 65535UL
+        uint64 i64 |> equal UInt64.MaxValue
+        int64 u64 |> equal -1L
+        int64 c |> equal 65L
+        uint64 c |> equal 65UL
+        int32 u64 |> equal -1
+        uint32 i64 |> equal UInt32.MaxValue
+        int16 (int64 u32) |> equal -1s
+        byte i64 |> equal 255uy
+        sbyte (u64 - 127UL) |> equal -128y
+
     testCase "int64 can parse signed longs" <| fun () -> // See #1586
         let a = int64 "5"
         let b = int64 "-5"

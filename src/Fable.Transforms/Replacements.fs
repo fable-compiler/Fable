@@ -357,15 +357,40 @@ let parseInt com (ctx: Context) r targetType (str: Expr) : Expr =
 
     Helper.LibCall(com, numberModule, "convertString", targetType, parseArgs, ?loc = r)
 
+let private bigIntAsIntN (bits: int) (signed: bool) t (arg: Expr) =
+    let meth =
+        if signed then
+            "asIntN"
+        else
+            "asUintN"
+
+    Helper.GlobalCall("BigInt", t, [ makeIntConst bits; arg ], memb = meth)
+
 let wrapLong com (ctx: Context) r t (arg: Expr) : Expr =
     match t with
     | Number(BigInt, _) -> arg
+    | Number(BigIntegers kind, _) ->
+        let bits, signed = getBigIntegerParams kind
+        bigIntAsIntN bits signed t arg
     | Number(kind, _) ->
         let toMeth = "to" + kind.ToString() + "_unchecked"
         Helper.LibCall(com, "BigInt", toMeth, t, [ arg ])
     | _ ->
         addWarning com ctx.InlinePath r "Unexpected conversion to long"
         TypeCast(arg, t)
+
+let private longFitsIn (fromKind: NumberKind) (toKind: NumberKind) =
+    match fromKind, toKind with
+    | _, BigInt -> true
+    | (UInt8 | UInt16 | UInt32), BigIntegers _ -> true
+    | (Int8 | Int16 | Int32), BigIntegers _ -> snd (getBigIntegerParams toKind)
+    | BigIntegers _, BigIntegers _ when fromKind <> BigInt ->
+        let fromBits, fromSigned = getBigIntegerParams fromKind
+        let toBits, toSigned = getBigIntegerParams toKind
+
+        (fromSigned = toSigned && toBits >= fromBits)
+        || (not fromSigned && toSigned && toBits > fromBits)
+    | _ -> false
 
 let toLong com (ctx: Context) r targetType (args: Expr list) : Expr =
     let sourceType = args.Head.Type
@@ -383,6 +408,22 @@ let toLong com (ctx: Context) r targetType (args: Expr list) : Expr =
         | Decimal ->
             let toMeth = "to" + toKind.ToString()
             Helper.LibCall(com, "Decimal", toMeth, targetType, args)
+        | Int8
+        | Int16
+        | Int32
+        | UInt8
+        | UInt16
+        | UInt32
+        | BigIntegers _ ->
+            let value =
+                match fromKind with
+                | BigIntegers _ -> args.Head
+                | _ -> Helper.GlobalCall("BigInt", BigInt.Number, args, ?loc = r)
+
+            if longFitsIn fromKind toKind then
+                TypeCast(value, targetType)
+            else
+                wrapLong com ctx r targetType value
         | _ ->
             let fromMeth = "from" + fromKind.ToString()
 
@@ -419,8 +460,16 @@ let toInt com (ctx: Context) r targetType (args: Expr list) =
                 let toMeth = "to" + toKind.ToString()
                 Helper.LibCall(com, "BigInt", toMeth, targetType, args)
             | BigIntegers _ ->
-                let toMeth = "to" + toKind.ToString() + "_unchecked"
-                Helper.LibCall(com, "BigInt", toMeth, targetType, args)
+                let bits, signed =
+                    match toKind with
+                    | Int8 -> 8, true
+                    | UInt8 -> 8, false
+                    | Int16 -> 16, true
+                    | UInt16 -> 16, false
+                    | Int32 -> 32, true
+                    | _ -> 32, false
+
+                Helper.GlobalCall("Number", targetType, [ bigIntAsIntN bits signed BigInt.Number args.Head ])
             | Decimal ->
                 let toMeth = "to" + toKind.ToString()
                 Helper.LibCall(com, "Decimal", toMeth, targetType, args)
@@ -814,12 +863,51 @@ let applyOp (com: ICompiler) (ctx: Context) r t opName (args: Expr list) =
                 | _ -> args
             | _ -> args
 
-        let op = Helper.LibCall(com, "BigInt", opName, t, args, argTypes, ?loc = r)
+        let cannotOverflow =
+            match opName with
+            | Operators.bitwiseAnd
+            | Operators.bitwiseOr
+            | Operators.exclusiveOr
+            | Operators.rightShift
+            | Operators.unaryPlus -> true
+            | Operators.logicalNot -> kind = BigInt || snd (getBigIntegerParams kind)
+            | _ -> kind = BigInt
 
-        if kind = BigInt then
-            op
-        else
-            wrapLong com ctx r t op
+        match opName, args with
+        | (Operators.leftShift | Operators.rightShift), [ left; Value(NumberConstant(NumberValue.Int32 0, _), _) ] when
+            kind <> BigInt
+            ->
+            left
+        | _ ->
+            let shiftCount count =
+                match count with
+                | Value(NumberConstant(NumberValue.Int32 n, _), _) ->
+                    Value(NumberConstant(NumberValue.Int64(int64 n), NumberInfo.Empty), None)
+                | _ -> Helper.GlobalCall("BigInt", t, [ count ])
+
+            let op =
+                match kind, opName, args with
+                | BigInt, _, _ -> Helper.LibCall(com, "BigInt", opName, t, args, argTypes, ?loc = r)
+                | _, Operators.addition, [ left; right ] -> binOp BinaryPlus left right
+                | _, Operators.subtraction, [ left; right ] -> binOp BinaryMinus left right
+                | _, Operators.multiply, [ left; right ] -> binOp BinaryMultiply left right
+                | _, Operators.division, [ left; right ] -> binOp BinaryDivide left right
+                | _, Operators.modulus, [ left; right ] -> binOp BinaryModulus left right
+                | _, Operators.leftShift, [ left; count ] -> binOp BinaryShiftLeft left (shiftCount count)
+                | _, Operators.rightShift, [ left; count ] ->
+                    binOp BinaryShiftRightSignPropagating left (shiftCount count)
+                | _, Operators.bitwiseAnd, [ left; right ] -> binOp BinaryAndBitwise left right
+                | _, Operators.bitwiseOr, [ left; right ] -> binOp BinaryOrBitwise left right
+                | _, Operators.exclusiveOr, [ left; right ] -> binOp BinaryXorBitwise left right
+                | _, Operators.logicalNot, [ operand ] -> unOp UnaryNotBitwise operand
+                | _, Operators.unaryNegation, [ operand ] -> unOp UnaryMinus operand
+                | _, Operators.unaryPlus, [ operand ] -> operand
+                | _ -> Helper.LibCall(com, "BigInt", opName, t, args, argTypes, ?loc = r)
+
+            if cannotOverflow then
+                op
+            else
+                wrapLong com ctx r t op
     | Builtin BclDateTime :: _ when com.Options.JsTemporal ->
         Helper.LibCall(com, "DateTimeTemporal", temporalSubtractionName opName argTypes, t, args, argTypes, ?loc = r)
     | Builtin BclDateTimeOffset :: _ when com.Options.JsTemporal ->
