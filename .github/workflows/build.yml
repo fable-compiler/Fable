@@ -73,9 +73,18 @@ jobs:
       matrix:
         platform: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.platform }}
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Setup Dev Drive
+        if: matrix.platform == 'windows-latest'
+        uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        with:
+          drive-size: 10GB
+          workspace-copy: true
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
@@ -89,6 +98,7 @@ jobs:
 
       - name: Fable Tests - JavaScript (Windows)
         if: matrix.platform == 'windows-latest'
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: .\build.bat test javascript
 
   # Separate build job for TypeScript
@@ -119,9 +129,18 @@ jobs:
       matrix:
         platform: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.platform }}
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Setup Dev Drive
+        if: matrix.platform == 'windows-latest'
+        uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        with:
+          drive-size: 10GB
+          workspace-copy: true
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
@@ -135,6 +154,7 @@ jobs:
 
       - name: Fable Tests (Windows)
         if: matrix.platform == 'windows-latest'
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: .\build.bat test integration
 
   # Separate build job for Standalone
@@ -162,6 +182,8 @@ jobs:
         platform: [ubuntu-latest, windows-latest]
         python-version: ["3.13", "3.14", "3.15"]
     runs-on: ${{ matrix.platform }}
+    permissions:
+      contents: read
     env:
       UV_LINK_MODE: copy
       # Faster build than the Cargo.toml release profile (fat LTO); published packages stay optimized
@@ -170,6 +192,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Setup Dev Drive
+        if: matrix.platform == 'windows-latest'
+        uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        with:
+          drive-size: 10GB
+          workspace-copy: true
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
@@ -199,6 +228,7 @@ jobs:
 
       - name: Fable Library - Python (Windows)
         if: matrix.platform == 'windows-latest'
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: .\build.bat fable-library --python
 
       - name: Fable Tests - Python (linux)
@@ -207,6 +237,7 @@ jobs:
 
       - name: Fable Tests - Python (Windows)
         if: matrix.platform == 'windows-latest'
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: .\build.bat test python
 
   # Native/Rust-extension unit tests for the published fable-library package.
