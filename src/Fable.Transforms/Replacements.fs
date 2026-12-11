@@ -357,9 +357,21 @@ let parseInt com (ctx: Context) r targetType (str: Expr) : Expr =
 
     Helper.LibCall(com, numberModule, "convertString", targetType, parseArgs, ?loc = r)
 
+let private bigIntAsIntN (bits: int) (signed: bool) t (arg: Expr) =
+    let meth =
+        if signed then
+            "asIntN"
+        else
+            "asUintN"
+
+    Helper.GlobalCall("BigInt", t, [ makeIntConst bits; arg ], memb = meth)
+
 let wrapLong com (ctx: Context) r t (arg: Expr) : Expr =
     match t with
     | Number(BigInt, _) -> arg
+    | Number(BigIntegers kind, _) ->
+        let bits, signed = getBigIntegerParams kind
+        bigIntAsIntN bits signed t arg
     | Number(kind, _) ->
         let toMeth = "to" + kind.ToString() + "_unchecked"
         Helper.LibCall(com, "BigInt", toMeth, t, [ arg ])
@@ -396,14 +408,27 @@ let toLong com (ctx: Context) r targetType (args: Expr list) : Expr =
         | Decimal ->
             let toMeth = "to" + toKind.ToString()
             Helper.LibCall(com, "Decimal", toMeth, targetType, args)
+        | Int8
+        | Int16
+        | Int32
+        | UInt8
+        | UInt16
+        | UInt32
+        | BigIntegers _ ->
+            let value =
+                match fromKind with
+                | BigIntegers _ -> args.Head
+                | _ -> Helper.GlobalCall("BigInt", BigInt.Number, args, ?loc = r)
+
+            if longFitsIn fromKind toKind then
+                TypeCast(value, targetType)
+            else
+                wrapLong com ctx r targetType value
         | _ ->
             let fromMeth = "from" + fromKind.ToString()
 
-            if longFitsIn fromKind toKind then
-                Helper.LibCall(com, "BigInt", fromMeth, targetType, args, ?loc = r)
-            else
-                Helper.LibCall(com, "BigInt", fromMeth, BigInt.Number, args, ?loc = r)
-                |> wrapLong com ctx r targetType
+            Helper.LibCall(com, "BigInt", fromMeth, BigInt.Number, args, ?loc = r)
+            |> wrapLong com ctx r targetType
     | _ ->
         addWarning com ctx.InlinePath r "Cannot make conversion because source type is unknown"
         TypeCast(args.Head, targetType)
@@ -435,8 +460,16 @@ let toInt com (ctx: Context) r targetType (args: Expr list) =
                 let toMeth = "to" + toKind.ToString()
                 Helper.LibCall(com, "BigInt", toMeth, targetType, args)
             | BigIntegers _ ->
-                let toMeth = "to" + toKind.ToString() + "_unchecked"
-                Helper.LibCall(com, "BigInt", toMeth, targetType, args)
+                let bits, signed =
+                    match toKind with
+                    | Int8 -> 8, true
+                    | UInt8 -> 8, false
+                    | Int16 -> 16, true
+                    | UInt16 -> 16, false
+                    | Int32 -> 32, true
+                    | _ -> 32, false
+
+                Helper.GlobalCall("Number", targetType, [ bigIntAsIntN bits signed BigInt.Number args.Head ])
             | Decimal ->
                 let toMeth = "to" + toKind.ToString()
                 Helper.LibCall(com, "Decimal", toMeth, targetType, args)
@@ -846,7 +879,30 @@ let applyOp (com: ICompiler) (ctx: Context) r t opName (args: Expr list) =
             ->
             left
         | _ ->
-            let op = Helper.LibCall(com, "BigInt", opName, t, args, argTypes, ?loc = r)
+            let shiftCount count =
+                match count with
+                | Value(NumberConstant(NumberValue.Int32 n, _), _) ->
+                    Value(NumberConstant(NumberValue.Int64(int64 n), NumberInfo.Empty), None)
+                | _ -> Helper.GlobalCall("BigInt", t, [ count ])
+
+            let op =
+                match kind, opName, args with
+                | BigInt, _, _ -> Helper.LibCall(com, "BigInt", opName, t, args, argTypes, ?loc = r)
+                | _, Operators.addition, [ left; right ] -> binOp BinaryPlus left right
+                | _, Operators.subtraction, [ left; right ] -> binOp BinaryMinus left right
+                | _, Operators.multiply, [ left; right ] -> binOp BinaryMultiply left right
+                | _, Operators.division, [ left; right ] -> binOp BinaryDivide left right
+                | _, Operators.modulus, [ left; right ] -> binOp BinaryModulus left right
+                | _, Operators.leftShift, [ left; count ] -> binOp BinaryShiftLeft left (shiftCount count)
+                | _, Operators.rightShift, [ left; count ] ->
+                    binOp BinaryShiftRightSignPropagating left (shiftCount count)
+                | _, Operators.bitwiseAnd, [ left; right ] -> binOp BinaryAndBitwise left right
+                | _, Operators.bitwiseOr, [ left; right ] -> binOp BinaryOrBitwise left right
+                | _, Operators.exclusiveOr, [ left; right ] -> binOp BinaryXorBitwise left right
+                | _, Operators.logicalNot, [ operand ] -> unOp UnaryNotBitwise operand
+                | _, Operators.unaryNegation, [ operand ] -> unOp UnaryMinus operand
+                | _, Operators.unaryPlus, [ operand ] -> operand
+                | _ -> Helper.LibCall(com, "BigInt", opName, t, args, argTypes, ?loc = r)
 
             if cannotOverflow then
                 op
