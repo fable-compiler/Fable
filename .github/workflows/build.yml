@@ -63,8 +63,32 @@ jobs:
         working-directory: ./src/fable-library-py
         run: cargo fmt --check
 
+  build-fable-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet
+
+      - name: Build Fable.Cli
+        run: dotnet build -c Release src/Fable.Cli
+
+      - name: Upload Fable.Cli
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fable-cli
+          path: src/Fable.Cli/bin/Release/net10.0/
+          if-no-files-found: error
+          retention-days: 1
+
   # Separate build job for JavaScript
   build-javascript:
+    needs: build-fable-cli
     # Expecto has been hanging randomly (started a few days ago, cause unknown) - keep this
     # tight so a hang fails fast instead of burning the full hour. See:
     # https://github.com/fable-compiler/Fable/actions/runs/28803363016/job/85412364876
@@ -74,8 +98,17 @@ jobs:
         platform: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.platform }}
 
+    env:
+      FABLE_CLI_DLL: src/Fable.Cli/bin/Release/net10.0/fable.dll
+
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Download Fable.Cli
+        uses: actions/download-artifact@v8
+        with:
+          name: fable-cli
+          path: src/Fable.Cli/bin/Release/net10.0
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
@@ -93,11 +126,21 @@ jobs:
 
   # Separate build job for TypeScript
   build-typescript:
+    needs: build-fable-cli
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
+    env:
+      FABLE_CLI_DLL: src/Fable.Cli/bin/Release/net10.0/fable.dll
+
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Download Fable.Cli
+        uses: actions/download-artifact@v8
+        with:
+          name: fable-cli
+          path: src/Fable.Cli/bin/Release/net10.0
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
@@ -139,11 +182,21 @@ jobs:
 
   # Separate build job for Standalone
   build-standalone:
+    needs: build-fable-cli
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    env:
+      FABLE_CLI_DLL: src/Fable.Cli/bin/Release/net10.0/fable.dll
+
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Download Fable.Cli
+        uses: actions/download-artifact@v8
+        with:
+          name: fable-cli
+          path: src/Fable.Cli/bin/Release/net10.0
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
@@ -156,6 +209,7 @@ jobs:
 
   # Separate build job for Python since we use a test matrix (will run in parallell)
   build-python:
+    needs: build-fable-cli
     timeout-minutes: 75
     permissions:
       contents: read
@@ -165,6 +219,7 @@ jobs:
         python-version: ["3.13", "3.14", "3.15"]
     runs-on: ${{ matrix.platform }}
     env:
+      FABLE_CLI_DLL: src/Fable.Cli/bin/Release/net10.0/fable.dll
       UV_LINK_MODE: copy
       # Faster build than the Cargo.toml release profile (fat LTO); published packages stay optimized
       CARGO_PROFILE_RELEASE_LTO: "off"
@@ -172,6 +227,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Download Fable.Cli
+        uses: actions/download-artifact@v8
+        with:
+          name: fable-cli
+          path: src/Fable.Cli/bin/Release/net10.0
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
@@ -268,14 +329,24 @@ jobs:
 
   # Separate build job for Rust (will run in parallel)
   build-rust:
+    needs: build-fable-cli
     timeout-minutes: 75
     runs-on: ubuntu-latest
     strategy:
       matrix:
         features: [",", "lrc_ptr", "no_std", "reflection", "threaded"]
 
+    env:
+      FABLE_CLI_DLL: src/Fable.Cli/bin/Release/net10.0/fable.dll
+
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Download Fable.Cli
+        uses: actions/download-artifact@v8
+        with:
+          name: fable-cli
+          path: src/Fable.Cli/bin/Release/net10.0
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
@@ -296,6 +367,7 @@ jobs:
 
   # Separate build job for Dart
   build-dart:
+    needs: build-fable-cli
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Without id-token, setup-dart skips the pub.dev token, so packages are
@@ -303,8 +375,17 @@ jobs:
     permissions:
       contents: read
 
+    env:
+      FABLE_CLI_DLL: src/Fable.Cli/bin/Release/net10.0/fable.dll
+
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Download Fable.Cli
+        uses: actions/download-artifact@v8
+        with:
+          name: fable-cli
+          path: src/Fable.Cli/bin/Release/net10.0
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
@@ -317,11 +398,21 @@ jobs:
 
   # Separate build job for Beam (Erlang)
   build-beam:
+    needs: build-fable-cli
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
+    env:
+      FABLE_CLI_DLL: src/Fable.Cli/bin/Release/net10.0/fable.dll
+
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Download Fable.Cli
+        uses: actions/download-artifact@v8
+        with:
+          name: fable-cli
+          path: src/Fable.Cli/bin/Release/net10.0
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet
