@@ -194,6 +194,86 @@ describe("editor: the optional File field", () => {
     })
 })
 
+describe("editor: the File of ParseCode and CompileCode", () => {
+    const singleLine = "let single (n: int) = n + 1"
+    const useLine = "let two = single 1"
+    const source = ["module Single", singleLine, useLine, "let bad = undefinedThing"].join("\n")
+    const at = { Line: 3, Column: 13, LineText: useLine }
+    const worker = useWorker({ load: {} })
+    const fileNames = (diagnostics) => [...new Set(diagnostics.map((e) => e.FileName))]
+    const answersFor = async (file) => {
+        const { location, uses, completions } = await editorAnswers(worker, at, { ...at, Column: 16 }, file)
+        return {
+            declaration: [location[0], location[1]?.FileName],
+            uses: [...new Set(uses.map((u) => u.Range.FileName))],
+            completion: completions.some((c) => c.NameInList === "single"),
+        }
+    }
+    const expectedAnswers = (fileName) => ({ declaration: ["Found", fileName], uses: [fileName], completion: true })
+
+    for (const [request, expected] of [["ParseCode", "ParsedCode"], ["CompileCode", "CodeCompiled"]]) {
+        test(`${request}: the diagnostics and the editor answers use the File`, async () => {
+            const fileName = `${request}.fs`
+            const { Diagnostics } = await worker.ask(request, { Code: source, File: fileName }, expected)
+            assert.deepEqual({
+                diagnostics: fileNames(Diagnostics),
+                withFile: await answersFor({ File: fileName }),
+                withoutFile: await answersFor({}),
+                emptyFile: await answersFor({ File: "" }),
+                testFs: (await worker.ask("GetTooltip", { ...at, File: "test.fs" }, "FileNotParsed")).File,
+            }, {
+                diagnostics: [fileName],
+                withFile: expectedAnswers(fileName),
+                withoutFile: expectedAnswers(fileName),
+                emptyFile: expectedAnswers(fileName),
+                testFs: "test.fs",
+            })
+        })
+    }
+
+    test("ParseCode without File uses test.fs and keeps the results of the other files", async () => {
+        const { Diagnostics } = await worker.ask("ParseCode", { Code: source }, "ParsedCode")
+        assert.deepEqual({
+            diagnostics: fileNames(Diagnostics),
+            withoutFile: await answersFor({}),
+            otherFile: await answersFor({ File: "ParseCode.fs" }),
+        }, {
+            diagnostics: ["test.fs"],
+            withoutFile: expectedAnswers("test.fs"),
+            otherFile: expectedAnswers("ParseCode.fs"),
+        })
+    })
+
+    test("Loaded resets the default File to test.fs", async () => {
+        await worker.ask("ParseCode", { Code: source, File: "Reset.fs" }, "ParsedCode")
+        await worker.load({})
+        assert.equal((await worker.ask("GetTooltip", at, "FileNotParsed")).File, "test.fs")
+    })
+})
+
+describe("editor: Classify", () => {
+    const source = ["module Single", "let single (n: int) = n + 1", "let two = single 1"].join("\n")
+    const worker = useWorker({ load: {} })
+    const classified = async () => (await worker.ask("GetSemanticClassification", {}, "FoundSemanticClassification")).Items
+
+    for (const [request, expected] of [["ParseCode", "ParsedCode"], ["CompileCode", "CodeCompiled"]]) {
+        test(`${request}: the classification is empty unless Classify is true`, async () => {
+            const answers = {}
+            for (const [label, classify] of [["true", { Classify: true }], ["false", { Classify: false }], ["absent", {}], ["null", { Classify: null }]]) {
+                answers[label] = (await worker.ask(request, { Code: source, ...classify }, expected)).Classification.length > 0
+            }
+            const { Classification } = await worker.ask(request, { Code: source, Classify: true }, expected)
+            assert.deepEqual({ answers, hasFunction: Classification.some((c) => c.Type === "function"), sameAsRequest: Classification },
+                { answers: { true: true, false: false, absent: false, null: false }, hasFunction: true, sameAsRequest: await classified() })
+        })
+    }
+
+    test("ParseFile: the classification is empty", async () => {
+        const { Classification } = await worker.ask("ParseFile", { File: "Single.fs", Files: [{ Name: "Single.fs", Content: source }] }, "ParsedCode")
+        assert.deepEqual(Classification, [])
+    })
+})
+
 describe("editor: after a compile", () => {
     const singleLine = "let single (n: int) = n + 1"
     const useLine = "let two = single 1"

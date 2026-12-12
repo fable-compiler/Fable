@@ -66,6 +66,7 @@ type State =
         Fable: FableState option
         CurrentResults: Map<string, IParseAndCheckResults>
         CurrentCompletions: CompletionItem[]
+        LastCodeFile: string
     }
 
 // A Map.empty made in the request handler has a comparer closure that keeps the previous state alive
@@ -74,6 +75,7 @@ let private emptyState =
         Fable = None
         CurrentResults = Map.empty
         CurrentCompletions = [||]
+        LastCodeFile = FILE_NAME
     }
 
 /// Map a REPL language string to its fable-library directory name (used as the
@@ -379,8 +381,22 @@ let private truncate (s: string) =
     else
         s
 
+let private codeFile (file: string option) =
+    match file with
+    | Some file when file <> "" -> file
+    | _ -> FILE_NAME
+
+let private classification (fable: FableState) (classify: bool) res =
+    if classify then
+        fable.Manager.GetSemanticClassification res
+    else
+        [||]
+
 let private parsedFile (state: State) (id: int) (file: string option) : Result<IParseAndCheckResults, WorkerAnswer> =
-    let file = defaultArg file FILE_NAME
+    let file =
+        match file with
+        | Some file when file <> "" -> file
+        | _ -> state.LastCodeFile
 
     match state.CurrentResults.TryFind file with
     | Some res -> Ok res
@@ -432,21 +448,27 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
             return { state with Fable = Some(changeOptions fable request) }, OptionsChanged { Id = request.Id }
 
         | Some fable, ParseCode request ->
+            let file = codeFile request.File
+
             let res =
                 fable.Manager.ParseAndCheckFileInProject(
                     fable.Checker,
-                    FILE_NAME,
+                    file,
                     PROJECT_NAME,
-                    [| FILE_NAME |],
+                    [| file |],
                     [| request.Code |]
                 )
 
             return
-                { state with CurrentResults = state.CurrentResults.Add(FILE_NAME, res) },
+                { state with
+                    CurrentResults = state.CurrentResults.Add(file, res)
+                    LastCodeFile = file
+                },
                 ParsedCode
                     {
                         Id = request.Id
                         Diagnostics = res.Errors
+                        Classification = classification fable request.Classify res
                     }
 
         | Some fable, ParseFile request ->
@@ -462,14 +484,20 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                     {
                         Id = request.Id
                         Diagnostics = res.Errors
+                        Classification = [||]
                     }
 
         | Some fable, CompileCode request ->
+            let file = codeFile request.File
+
             let! (res, compiledCode, errors, stats) =
-                compileCode fable FILE_NAME [| FILE_NAME |] [| request.Code |]
+                compileCode fable file [| file |] [| request.Code |]
 
             return
-                { state with CurrentResults = state.CurrentResults.Add(FILE_NAME, res) },
+                { state with
+                    CurrentResults = state.CurrentResults.Add(file, res)
+                    LastCodeFile = file
+                },
                 CodeCompiled
                     {
                         Id = request.Id
@@ -477,6 +505,7 @@ let private handle (state: State) (request: WorkerRequest) : Async<State * Worke
                         Language = fable.Language
                         Diagnostics = errors
                         Stats = stats
+                        Classification = classification fable request.Classify res
                     }
 
         | Some fable, CompileFiles request ->

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
 import { before, describe, test } from "node:test"
-import { answerKinds, assertIncludes, extraRefs, loadFields, nextId, useWorker } from "./helpers.mjs"
+import { answerKinds, assertIncludes, errorMessages, extraRefs, loadFields, nextId, useWorker } from "./helpers.mjs"
 
 describe("protocol", () => {
     const worker = useWorker()
@@ -41,6 +43,7 @@ describe("protocol", () => {
             ["a JSON number", 9, null, "a string or array"],
             ["a large value", ["CompileCode", { Id: 10, Code: [huge] }], 10, "Code"],
             ["a completion index", ["GetCompletionDescription", { Id: 13, Index: 0 }], 13, "Name"],
+            ["a Classify that is a string", ["ParseCode", { Id: 15, Code: "module Test", Classify: "yes" }], 15, "Classify"],
         ]
         const rawCases = [
             ["a text that is not JSON", "CompileCode", "invalid JSON"],
@@ -114,5 +117,25 @@ describe("protocol", () => {
 
     test("each kind of answer had its Id checked", () => {
         assert.deepEqual(answerKinds.filter((kind) => !checkedKinds.has(kind)), [])
+    })
+})
+
+describe("protocol: the F# types of the client", () => {
+    const worker = useWorker({ load: {} })
+    const messages = { Name: "Messages.fs", Content: fs.readFileSync(path.join(import.meta.dirname, "../../src/Messages.fs"), "utf8") }
+    const client = {
+        Name: "Client.fs",
+        Content: [
+            "module Client",
+            "open Fable.WebWorker",
+            "let ids: int option list =",
+            "    [ Loaded { Id = 1; Version = \"\" }; InvalidRequest { Id = None; Message = \"\" } ] |> List.map _.Id",
+        ].join("\n"),
+    }
+
+    test("WorkerAnswer.Id gives the Id of an answer", async () => {
+        const { Diagnostics } = await worker.ask("ParseFile", { File: "Client.fs", Files: [messages, client] }, "ParsedCode")
+        const incompleteMatches = Diagnostics.filter((e) => e.Code === "FS0025").map((e) => e.Message)
+        assert.deepEqual({ errors: errorMessages(Diagnostics), incompleteMatches }, { errors: [], incompleteMatches: [] })
     })
 })

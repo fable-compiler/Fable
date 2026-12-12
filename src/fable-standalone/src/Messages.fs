@@ -289,6 +289,10 @@ module Request =
         {
             Id: int
             Code: string
+            /// None means test.fs
+            File: string option
+            /// true adds the semantic classification of the file to the answer; absent in the JSON means false
+            Classify: bool
         }
 
     type ParseFile =
@@ -303,6 +307,10 @@ module Request =
         {
             Id: int
             Code: string
+            /// None means test.fs
+            File: string option
+            /// true adds the semantic classification of the file to the answer; absent in the JSON means false
+            Classify: bool
         }
 
     type CompileFiles =
@@ -323,14 +331,14 @@ module Request =
     type GetSemanticClassification =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
         }
 
     type GetTooltip =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
             Line: int
             Column: int
@@ -340,7 +348,7 @@ module Request =
     type GetCompletions =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
             Line: int
             Column: int
@@ -357,7 +365,7 @@ module Request =
     type GetDeclarationLocation =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
             Line: int
             Column: int
@@ -367,7 +375,7 @@ module Request =
     type GetSymbolUses =
         {
             Id: int
-            /// A file of ParseFile; None means the file of ParseCode and CompileCode
+            /// A file of ParseFile, ParseCode or CompileCode; None means the file of the last ParseCode or CompileCode
             File: string option
             Line: int
             Column: int
@@ -402,6 +410,8 @@ module Answer =
         {
             Id: int
             Diagnostics: Fable.Standalone.Error[]
+            /// Empty unless the request has Classify
+            Classification: Fable.Standalone.SemanticClassification[]
         }
 
     type CodeCompiled =
@@ -411,6 +421,8 @@ module Answer =
             Language: string
             Diagnostics: Fable.Standalone.Error[]
             Stats: CompileStats
+            /// Empty unless the request has Classify
+            Classification: Fable.Standalone.SemanticClassification[]
         }
 
     type FilesCompiled =
@@ -529,3 +541,23 @@ type WorkerAnswer =
     | FoundCompletionDescription of Answer.FoundCompletionDescription
     | FoundDeclarationLocation of Answer.FoundDeclarationLocation
     | FoundSymbolUses of Answer.FoundSymbolUses
+
+    /// None only for an InvalidRequest to a request that has no readable Id
+    member this.Id: int option =
+        match this with
+        | Loaded answer -> Some answer.Id
+        | LoadFailed answer -> Some answer.Id
+        | OptionsChanged answer -> Some answer.Id
+        | InvalidRequest answer -> answer.Id
+        | ParsedCode answer -> Some answer.Id
+        | CodeCompiled answer -> Some answer.Id
+        | FilesCompiled answer -> Some answer.Id
+        | CompilerCrashed answer -> Some answer.Id
+        | Tokenized answer -> Some answer.Id
+        | FileNotParsed answer -> Some answer.Id
+        | FoundSemanticClassification answer -> Some answer.Id
+        | FoundTooltip answer -> Some answer.Id
+        | FoundCompletions answer -> Some answer.Id
+        | FoundCompletionDescription answer -> Some answer.Id
+        | FoundDeclarationLocation answer -> Some answer.Id
+        | FoundSymbolUses answer -> Some answer.Id
