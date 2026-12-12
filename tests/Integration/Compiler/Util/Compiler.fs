@@ -163,6 +163,39 @@ module Compiler =
 
     let watchedOutput fileName = watchedProject.ReadOutput fileName
 
+    let private lockedSourceProject = CachedProject("TestProjectLockedSource", isWatch = true, watchDelay = 100, recompileAllFiles = false)
+
+    let lockedSourceFile = IO.Path.Join(lockedSourceProject.ProjDir, "Program.fs")
+
+    let startWatchingLockedSource (source: string) =
+        lockedSourceProject.StartWatching [ "Program.fs", source ]
+
+    let lockedSourceOutput () = lockedSourceProject.ReadOutput "Program.fs"
+
+    let private lockedDirectivesProject = CachedProject("TestProjectLockedDirectives", isWatch = true, watchDelay = 100, recompileAllFiles = false)
+
+    let lockedDirectivesFile (fileName: string) = IO.Path.Join(lockedDirectivesProject.ProjDir, fileName)
+
+    let startWatchingLockedDirectives () = lockedDirectivesProject.StartWatching []
+
+    let lockedDirectivesOutput () = lockedDirectivesProject.ReadOutput "Program.fs"
+
+    let private lockedDependentProject = CachedProject("TestProjectLockedDependent", isWatch = true, watchDelay = 100, recompileAllFiles = false)
+
+    let lockedDependentFile (fileName: string) = IO.Path.Join(lockedDependentProject.ProjDir, fileName)
+
+    let startWatchingLockedDependent () = lockedDependentProject.StartWatching []
+
+    let lockedDependentOutput () = lockedDependentProject.ReadOutput "Program.fs"
+
+    let private lockedPendingProject = CachedProject("TestProjectLockedPending", isWatch = true, watchDelay = 100, recompileAllFiles = false)
+
+    let lockedPendingFile (fileName: string) = IO.Path.Join(lockedPendingProject.ProjDir, fileName)
+
+    let startWatchingLockedPending () = lockedPendingProject.StartWatching []
+
+    let lockedPendingOutput (fileName: string) = lockedPendingProject.ReadOutput fileName
+
   module Assert =
     open Util.Testing
 
