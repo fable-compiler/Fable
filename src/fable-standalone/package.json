@@ -2,8 +2,8 @@
     "type": "module",
     "name": "@fable-org/fable-standalone",
     "private": false,
-    "version": "4.0.0-beta.9",
-    "fableVersion": "6.0.0-beta.2",
+    "version": "4.0.0-beta.10",
+    "fableVersion": "6.0.0-beta.3",
     "main": "./dist/bundle.min.js",
     "description": "Fable compiler",
     "keywords": [
