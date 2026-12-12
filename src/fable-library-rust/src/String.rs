@@ -170,6 +170,20 @@ pub mod String_ {
     pub use HeapString::*;
 
     // -----------------------------------------------------------
+    // IPrintfFormat
+    // -----------------------------------------------------------
+
+    #[derive(Clone, Debug)]
+    pub struct IPrintfFormat {
+        pub input: string,
+        pub text: string,
+    }
+
+    pub fn interpolatedPrintf(input: string, text: string) -> IPrintfFormat {
+        IPrintfFormat { input, text }
+    }
+
+    // -----------------------------------------------------------
     // macros
     // -----------------------------------------------------------
 
@@ -247,13 +261,13 @@ pub mod String_ {
 
     impl core::fmt::Debug for string {
         fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-            write!(f, "\"{}\"", self.as_str())
+            f.pad(if self.is_null() { "" } else { self.as_str() })
         }
     }
 
     impl core::fmt::Display for string {
         fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-            write!(f, "{}", self.as_str())
+            f.pad(if self.is_null() { "" } else { self.as_str() })
         }
     }
 

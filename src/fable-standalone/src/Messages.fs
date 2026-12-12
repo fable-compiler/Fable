@@ -117,6 +117,7 @@ type TextTag =
     | Punctuation
     | UnknownType
     | UnknownEntity
+    | UnresolvedName
 
 type TaggedText =
     {

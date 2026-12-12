@@ -271,12 +271,36 @@ let ``Print.sprintf works`` () = // See #1216
 let ``sprintf without arguments works`` () =
     sprintf "hello" |> equal "hello"
 
-// [<Fact>]
-// let ``input of print format can be retrieved`` () =
-//     let pathScan (pf: PrintfFormat<_,_,_,_,'t>) =
-//         let formatStr = pf.Value
-//         formatStr
-//     equal "/hello/%s" (pathScan "/hello/%s")
+[<Fact>]
+let ``sprintf \"%s\" prints null as empty`` () = // See #5162
+    let n: string = null
+    sprintf "%s" n |> equal ""
+    sprintf "a%sb" n |> equal "ab"
+    sprintf "[%5s]" n |> equal "[     ]"
+    sprintf "[%-5s]" n |> equal "[     ]"
+#if !NO_STD_NO_EXCEPTIONS
+    (try failwithf "x%sy" n with e -> e.Message) |> equal "xy"
+#endif
+
+[<Fact>]
+let ``input of print format can be retrieved`` () =
+    let pathScan (pf: PrintfFormat<_,_,_,_,'t>) =
+        let formatStr = pf.Value
+        formatStr
+    equal "/hello/%s" (pathScan "/hello/%s")
+
+[<Fact>]
+let ``input of interpolated print format can be retrieved`` () = // See #3969
+    let f (fmt: Printf.StringFormat<string>) = fmt.Value, sprintf fmt
+    let x, s = 42, "z"
+    f $"wow %d{x}" |> equal ("wow %d%P()", "wow 42")
+    f $"a %d{x} b %s{s} c {x + 1}" |> equal ("a %d%P() b %s%P() c %P()", "a 42 b z c 43")
+
+[<Fact>]
+let ``ksprintf and kprintf work with interpolated strings`` () = // See #3969
+    let x = 3
+    Printf.ksprintf (fun s -> s + "!") $"ks %d{x} {x + 1}" |> equal "ks 3 4!"
+    Printf.kprintf (fun s -> s + "?") $"kp {x}" |> equal "kp 3?"
 
 [<Fact>]
 let ``sprintf with escaped percent symbols works`` () = // See #195
