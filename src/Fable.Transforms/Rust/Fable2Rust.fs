@@ -653,6 +653,11 @@ module TypeInfo =
         | Fable.Char
         | Fable.Number _ -> None
 
+        | Fable.DeclaredType(entRef, _) when
+            entRef.FullName.StartsWith(Types.printfFormat, System.StringComparison.Ordinal)
+            ->
+            None
+
         // should be Rc-wrapped
         // MetaType (System.Type) is erased to Any and carries a boxed reflection
         // object at runtime, so it must be Lrc-wrapped like Any (a bare `dyn Any`
@@ -1263,6 +1268,11 @@ module TypeInfo =
 
             // built-in types
             | Replacements.Util.Builtin kind -> transformBuiltinType com ctx typ kind
+
+            | Fable.DeclaredType(entRef, _) when
+                entRef.FullName.StartsWith(Types.printfFormat, System.StringComparison.Ordinal)
+                ->
+                transformImportType com ctx [] "String" "IPrintfFormat"
 
             // Typed quotation Expr<'T>: erase the type argument so it shares the untyped
             // FSharpExpr runtime representation. This lets a typed quotation (e.g. <@ 42 @>)
@@ -3130,6 +3140,12 @@ module Util =
         mkMethodCallExpr membName None callee args
 
     let transformGet (com: IRustCompiler) ctx range typ (fableExpr: Fable.Expr) kind =
+        // Normal printf format literals are erased to strings; interpolated formats keep an input field.
+        let isPlainPrintfFormatString =
+            match fableExpr with
+            | MaybeCasted(Fable.Value(Fable.StringConstant _, _)) -> true
+            | _ -> false
+
         match kind with
         | Fable.ExprGet idx ->
             let expr = transformCallee com ctx fableExpr
@@ -3142,6 +3158,8 @@ module Util =
                 // let prop = prop |> mkCastExpr (primitiveType "usize")
                 getExpr range expr prop |> makeClone
             | _ -> getExpr range expr prop
+
+        | Fable.FieldGet info when info.Name = "input" && isPlainPrintfFormatString -> transformExpr com ctx fableExpr
 
         | Fable.FieldGet info ->
             match fableExpr.Type with

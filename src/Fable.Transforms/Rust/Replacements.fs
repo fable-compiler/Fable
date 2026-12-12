@@ -1204,15 +1204,32 @@ let makeRustFormatExpr com r t (fmt: string) args macro =
 
 let fsFormat (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName, thisArg, args with
-    // | "get_Value", Some c, _ ->
-    //     c |> Some // TODO:
+    | "get_Value", Some callee, _ ->
+        match callee.Type with
+        | Fable.DeclaredType(entRef, _) when
+            entRef.FullName.StartsWith(Types.printfFormat, System.StringComparison.Ordinal)
+            ->
+            getFieldWith r t callee "input" |> Some
+        | _ -> callee |> Some
     | ("PrintFormatToString" | "PrintFormatToStringThen"), None, [ StringConst fmt ] ->
         "sprintf!" |> makeRustFormatExpr com r t fmt [] |> Some
-    | ("PrintFormatToString" | "PrintFormatToStringThen"), None, [ MaybeCasted(template) ] -> template |> Some
+    | ("PrintFormatToString" | "PrintFormatToStringThen"), None, [ MaybeCasted(template) ] ->
+        match template.Type with
+        | Fable.DeclaredType(entRef, _) when
+            entRef.FullName.StartsWith(Types.printfFormat, System.StringComparison.Ordinal)
+            ->
+            getFieldWith r t template "text" |> Some
+        | _ -> template |> Some
     | ("PrintFormatThen" | "PrintFormatToStringThen"), None, [ cont; StringConst fmt ] ->
         "kprintf!" |> makeRustFormatExpr com r t fmt [ cont ] |> Some
     | ("PrintFormatThen" | "PrintFormatToStringThen"), None, [ cont; MaybeCasted(template) ] ->
-        Helper.Application(cont, t, [ template ], ?loc = r) |> Some
+        match template.Type with
+        | Fable.DeclaredType(entRef, _) when
+            entRef.FullName.StartsWith(Types.printfFormat, System.StringComparison.Ordinal)
+            ->
+            let text = getFieldWith r t template "text"
+            Helper.Application(cont, t, [ text ], ?loc = r) |> Some
+        | _ -> Helper.Application(cont, t, [ template ], ?loc = r) |> Some
     | "PrintFormatToError", None, [ StringConst fmt ] -> "eprintf!" |> makeRustFormatExpr com r t fmt [] |> Some
     | "PrintFormatToError", None, _ -> "eprintf!" |> emitFormat com r t args |> Some
     | "PrintFormatLineToError", None, [ StringConst fmt ] -> "eprintfn!" |> makeRustFormatExpr com r t fmt [] |> Some
@@ -1251,7 +1268,8 @@ let fsFormat (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr op
     | ".ctor", _, (StringConst fmt) :: (Value(NewArray(ArrayValues templateArgs, _, _), _)) :: _ ->
         let rustFmt, _argCount = makeRustFormatString true fmt
         let unboxedArgs = templateArgs |> FSharp2Fable.Util.unboxBoxedArgs
-        StringTemplate(None, [ rustFmt ], unboxedArgs) |> makeValue r |> Some
+        let text = StringTemplate(None, [ rustFmt ], unboxedArgs) |> makeValue r
+        libCall com r t "String" "interpolatedPrintf" [ makeStrConst fmt; text ] |> Some
     | ".ctor", _, [ format ] -> format |> Some // just passing along the format
     | _ -> None
 

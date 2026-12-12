@@ -444,6 +444,7 @@ let private toTextTag (tag: FcsTextTag) =
     | FcsTextTag.Punctuation -> TextTag.Punctuation
     | FcsTextTag.UnknownType -> TextTag.UnknownType
     | FcsTextTag.UnknownEntity -> TextTag.UnknownEntity
+    | FcsTextTag.UnresolvedName -> TextTag.UnresolvedName
 
 let private toTaggedText (richText: FSharp.Compiler.Text.RichText) : TaggedText[] =
     richText.Parts
