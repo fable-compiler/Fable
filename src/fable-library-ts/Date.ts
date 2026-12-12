@@ -11,6 +11,7 @@
 import { int64, toInt64, toFloat64 } from "./BigInt.ts";
 import { FSharpRef } from "./Types.ts";
 import { Exception, compareDates, DateTimeKind, dateOffset, IDateTime, IDateTimeOffset, padWithZeros } from "./Util.ts";
+import { ArgumentException_$ctor_Z721C83C5, ArgumentNullException_$ctor_Z721C83C5, FormatException_$ctor_Z721C83C5 } from "./System.ts";
 
 export type OffsetInMinutes = number;
 export type Offset = "Z" | OffsetInMinutes | null;
@@ -701,6 +702,398 @@ export function tryParse(v: string, defValue: FSharpRef<IDateTime>): boolean {
   } catch (_err) {
     return false;
   }
+}
+
+// The DateTimeStyles flags parseExact reads
+const AllowLeadingWhite = 1;
+const AllowTrailingWhite = 2;
+const AllowInnerWhite = 4;
+const NoCurrentDateDefault = 8;
+const AdjustToUniversal = 16;
+const AssumeLocal = 32;
+const AssumeUniversal = 64;
+const RoundtripKind = 128;
+
+// The invariant culture's patterns for the standard formats
+const exactStandardFormats: Record<string, string> = {
+  d: "MM/dd/yyyy",
+  D: "dddd, dd MMMM yyyy",
+  f: "dddd, dd MMMM yyyy HH:mm",
+  F: "dddd, dd MMMM yyyy HH:mm:ss",
+  g: "MM/dd/yyyy HH:mm",
+  G: "MM/dd/yyyy HH:mm:ss",
+  m: "MMMM dd",
+  M: "MMMM dd",
+  o: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffffK",
+  O: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffffK",
+  r: "ddd, dd MMM yyyy HH':'mm':'ss 'GMT'",
+  R: "ddd, dd MMM yyyy HH':'mm':'ss 'GMT'",
+  s: "yyyy'-'MM'-'dd'T'HH':'mm':'ss",
+  t: "HH:mm",
+  T: "HH:mm:ss",
+  u: "yyyy'-'MM'-'dd HH':'mm':'ss'Z'",
+  U: "dddd, dd MMMM yyyy HH:mm:ss",
+  y: "yyyy MMMM",
+  Y: "yyyy MMMM",
+};
+
+function isWhiteSpace(c: string | undefined) {
+  return c != null && /\s/.test(c);
+}
+
+// The index of the longest of the names the input continues with at pos, ignoring case, and its length
+function matchName(input: string, pos: number, names: string[]): [number, number] {
+  let index = -1;
+  let length = 0;
+  names.forEach((name, i) => {
+    if (name.length > length && input.slice(pos, pos + name.length).toLowerCase() === name.toLowerCase()) {
+      index = i;
+      length = name.length;
+    }
+  });
+  return [index, length];
+}
+
+// Parses input against one custom or standard format the way .NET's DateTimeParse.ParseByFormat does
+// for the invariant culture, returning why it doesn't match where .NET reports a format error
+function parseExactFormat(input: string, format: string, styles: number): IDateTime | string {
+  const notRecognized = `String '${input}' was not recognized as a valid DateTime.`;
+  // "U" reads its date as UTC, like a "Z" read by "K"
+  let utc = format === "U";
+  let offset: number | null = utc ? 0 : null;
+  if (format.length === 1) {
+    const standard = exactStandardFormats[format];
+    if (standard == null) {
+      // Like .NET, an unknown standard format throws even from TryParseExact
+      throw FormatException_$ctor_Z721C83C5("Input string was not in a correct format.");
+    }
+    format = standard;
+  }
+
+  const allowInnerWhite = (styles & AllowInnerWhite) !== 0;
+  let str = input;
+  if ((styles & AllowLeadingWhite) !== 0) {
+    str = str.replace(/^\s+/, "");
+  }
+  if ((styles & AllowTrailingWhite) !== 0) {
+    str = str.replace(/\s+$/, "");
+  }
+
+  const fields: Record<string, number> = {
+    year: -1, month: -1, day: -1, hour: -1, minute: -1, second: -1, millisecond: -1, dayOfWeek: -1,
+  };
+  let twoDigitYear = false;
+  let hour12 = false;
+  let pm: boolean | null = null;
+  let pos = 0;
+
+  const skipWhiteSpace = () => {
+    while (isWhiteSpace(str[pos])) {
+      pos++;
+    }
+  };
+  // A repeated field must read the same value every time
+  const set = (field: string, value: number) => {
+    if (value < 0 || (fields[field] !== -1 && fields[field] !== value)) {
+      return false;
+    }
+    fields[field] = value;
+    return true;
+  };
+  const digits = (min: number, max: number) => {
+    const start = pos;
+    while (pos - start < max && str[pos] >= "0" && str[pos] <= "9") {
+      pos++;
+    }
+    return pos - start < min || pos === start ? -1 : parseInt(str.slice(start, pos), 10);
+  };
+  const literal = (text: string) => {
+    for (const c of text) {
+      if (c === " " && allowInnerWhite) {
+        skipWhiteSpace();
+      } else if (str[pos] === c) {
+        pos++;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  };
+  const name = (names: string[]) => {
+    const [index, length] = matchName(str, pos, names);
+    pos += length;
+    return index;
+  };
+  const setOffset = (value: number) => {
+    if (offset !== null && offset !== value) {
+      return false;
+    }
+    offset = value;
+    return true;
+  };
+  // "z" reads 1-2 hour digits, "zz" 2 and "zzz" (and "K") hours, an optional ":" and 2 minute digits
+  const timeZoneOffset = (count: number) => {
+    const sign = str[pos] === "+" ? 1 : str[pos] === "-" ? -1 : 0;
+    if (sign === 0) {
+      return false;
+    }
+    pos++;
+    const hours = digits(count === 2 ? 2 : 1, 2);
+    let minutes = 0;
+    if (count >= 3) {
+      if (str[pos] === ":") {
+        pos++;
+      }
+      minutes = digits(2, 2);
+    }
+    return hours >= 0 && minutes >= 0 && minutes < 60 && setOffset(sign * (hours * 60 + minutes));
+  };
+
+  let i = 0;
+  while (i < format.length) {
+    if (allowInnerWhite) {
+      skipWhiteSpace();
+    }
+    const token = format[i];
+    let ok = true;
+    if ("dfFghHKmMstyz".includes(token)) {
+      const count = parseRepeatToken(format, i, token);
+      i += count;
+      switch (token) {
+        case "d":
+          ok = count <= 2 ? set("day", digits(count, 2)) : set("dayOfWeek", name(count === 3 ? shortDays : longDays));
+          break;
+        case "f":
+        case "F": {
+          if (count > 7) {
+            return notRecognized;
+          }
+          // "f" reads exactly as many digits as it repeats, "F" up to as many
+          const start = pos;
+          if (digits(token === "f" ? count : 1, count) >= 0) {
+            ok = set("millisecond", parseInt((str.slice(start, pos) + "00").slice(0, 3), 10));
+          } else {
+            ok = token === "F" && pos === start;
+          }
+          break;
+        }
+        case "g":
+          ok = name(["A.D.", "AD"]) >= 0;
+          break;
+        case "h":
+          hour12 = true;
+          ok = set("hour", digits(count === 1 ? 1 : 2, 2));
+          break;
+        case "H":
+          ok = set("hour", digits(count === 1 ? 1 : 2, 2));
+          break;
+        case "K":
+          if (str[pos] === "Z") {
+            pos++;
+            utc = true;
+            ok = setOffset(0);
+          } else if (str[pos] === "+" || str[pos] === "-") {
+            ok = timeZoneOffset(3);
+          }
+          break;
+        case "m":
+          ok = set("minute", digits(count === 1 ? 1 : 2, 2));
+          break;
+        case "M":
+          ok = count <= 2 ? set("month", digits(count, 2)) : set("month", name(count === 3 ? shortMonths : longMonths) + 1);
+          break;
+        case "s":
+          ok = set("second", digits(count === 1 ? 1 : 2, 2));
+          break;
+        case "t": {
+          const isPm = count === 1 ? name(["A", "P"]) : name(["AM", "PM"]);
+          ok = isPm >= 0 && (pm === null || pm === (isPm === 1));
+          pm = isPm === 1;
+          break;
+        }
+        case "y":
+          twoDigitYear = count <= 2;
+          ok = set("year", count <= 2 ? digits(count, 2) : digits(count, count));
+          break;
+        case "z":
+          ok = timeZoneOffset(count);
+          break;
+      }
+    } else {
+      switch (token) {
+        case "'":
+        case "\"": {
+          let quoted: [string, number];
+          try {
+            quoted = parseQuotedString(format, i);
+          } catch {
+            return `Cannot find a matching quote character for the character '${token}'.`;
+          }
+          i += quoted[1];
+          ok = literal(quoted[0]);
+          break;
+        }
+        case "%":
+          // "%d" reads one "d", and a format can't end in "%" or repeat it
+          if (i + 1 >= format.length || format[i + 1] === "%") {
+            return notRecognized;
+          }
+          i++;
+          continue;
+        case "\\":
+          if (i + 1 >= format.length) {
+            return notRecognized;
+          }
+          ok = literal(format[i + 1]);
+          i += 2;
+          break;
+        case ".":
+          // ".F" lets the fraction and its dot be left out entirely
+          if (str[pos] === ".") {
+            pos++;
+          } else if (format[i + 1] === "F") {
+            i += parseRepeatToken(format, i + 1, "F");
+          } else {
+            ok = false;
+          }
+          i++;
+          break;
+        default:
+          ok = isWhiteSpace(token) && allowInnerWhite ? true : literal(token);
+          i++;
+          break;
+      }
+    }
+    if (!ok) {
+      return notRecognized;
+    }
+  }
+  if (pos < str.length) {
+    return notRecognized;
+  }
+
+  // Missing parts of the date come from today, or are 1 when any part is given or the styles say so
+  const now = new Date();
+  let year = fields.year;
+  let month = fields.month;
+  let day = fields.day;
+  if (month === -1 && day === -1) {
+    if (year === -1) {
+      if ((styles & NoCurrentDateDefault) !== 0) {
+        year = month = day = 1;
+      } else {
+        year = now.getFullYear();
+        month = now.getMonth() + 1;
+        day = now.getDate();
+      }
+    } else {
+      month = day = 1;
+    }
+  } else {
+    year = year === -1 ? now.getFullYear() : year;
+    month = month === -1 ? 1 : month;
+    day = day === -1 ? 1 : day;
+  }
+  // The invariant culture's two-digit years run from 1950 to 2049
+  if (twoDigitYear && fields.year !== -1) {
+    year += year > 49 ? 1900 : 2000;
+  }
+
+  let hour = Math.max(fields.hour, 0);
+  if (hour12) {
+    // A 12-hour clock without an AM/PM designator reads as AM
+    if (hour > 12) {
+      return notRecognized;
+    }
+    hour = pm === true ? (hour === 12 ? 12 : hour + 12) : (hour === 12 ? 0 : hour);
+  } else if ((pm === false && hour >= 12) || (pm === true && hour < 12)) {
+    return notRecognized;
+  }
+  const minute = Math.max(fields.minute, 0);
+  const second = Math.max(fields.second, 0);
+  const millisecond = Math.max(fields.millisecond, 0);
+  if (year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)
+    || hour > 23 || minute > 59 || second > 59) {
+    return `The DateTime represented by the string '${input}' is not supported in calendar 'System.Globalization.GregorianCalendar'.`;
+  }
+  const utcDate = create(year, month, day, hour, minute, second, millisecond, DateTimeKind.Utc);
+  if (fields.dayOfWeek !== -1 && fields.dayOfWeek !== utcDate.getUTCDay()) {
+    return `String '${input}' was not recognized as a valid DateTime because the day of week was incorrect.`;
+  } else if (offset !== null && Math.abs(offset) > 14 * 60) {
+    return `The time zone offset of string '${input}' must be within plus or minus 14 hours.`;
+  }
+
+  // A date read with an offset is converted to local time, or to UTC with AdjustToUniversal, and a "Z"
+  // read by "K" stays UTC with RoundtripKind. The Assume styles say what a date without one is
+  if (offset !== null) {
+    const instant = utcDate.getTime() - offset * 60_000;
+    const toUtc = (styles & AdjustToUniversal) !== 0 || ((styles & RoundtripKind) !== 0 && utc);
+    return DateTime(instant, toUtc ? DateTimeKind.Utc : DateTimeKind.Local);
+  } else if ((styles & AssumeUniversal) !== 0) {
+    const toUtc = (styles & AdjustToUniversal) !== 0;
+    return DateTime(utcDate.getTime(), toUtc ? DateTimeKind.Utc : DateTimeKind.Local);
+  } else if ((styles & AssumeLocal) !== 0) {
+    const local = create(year, month, day, hour, minute, second, millisecond, DateTimeKind.Local);
+    return (styles & AdjustToUniversal) !== 0 ? DateTime(local.getTime(), DateTimeKind.Utc) : local;
+  } else {
+    return create(year, month, day, hour, minute, second, millisecond);
+  }
+}
+
+function checkExactStyles(styles: number) {
+  if ((styles & ~255) !== 0) {
+    throw ArgumentException_$ctor_Z721C83C5("An undefined DateTimeStyles value is being used. (Parameter 'style')");
+  } else if ((styles & AssumeLocal) !== 0 && (styles & AssumeUniversal) !== 0) {
+    throw ArgumentException_$ctor_Z721C83C5(
+      "The DateTimeStyles values AssumeLocal and AssumeUniversal cannot be used together. (Parameter 'style')");
+  } else if ((styles & RoundtripKind) !== 0 && (styles & (AdjustToUniversal | AssumeLocal | AssumeUniversal)) !== 0) {
+    throw ArgumentException_$ctor_Z721C83C5(
+      "The DateTimeStyles value RoundtripKind cannot be used with the values AssumeLocal, AssumeUniversal or AdjustToUniversal. (Parameter 'style')");
+  }
+}
+
+// The first of the formats the input matches, or why none does
+function parseExactFormats(input: string, format: string | string[], styles: number): IDateTime | string {
+  const formats = typeof format === "string" ? [format] : format;
+  if (formats.length === 0) {
+    return "No format specifiers were provided.";
+  }
+  let failure = "";
+  for (const f of formats) {
+    if (f == null || f.length === 0) {
+      return "Format specifier '' was invalid.";
+    }
+    const result = parseExactFormat(input, f, styles);
+    if (typeof result !== "string") {
+      return result;
+    }
+    failure = formats.length === 1 ? result : `String '${input}' was not recognized as a valid DateTime.`;
+  }
+  return failure;
+}
+
+export function parseExact(input: string, format: string | string[], styles: number = 0): IDateTime {
+  if (input == null) {
+    throw ArgumentNullException_$ctor_Z721C83C5("s");
+  } else if (format == null) {
+    throw ArgumentNullException_$ctor_Z721C83C5("format");
+  }
+  checkExactStyles(styles);
+  const result = parseExactFormats(input, format, styles);
+  if (typeof result === "string") {
+    throw FormatException_$ctor_Z721C83C5(result);
+  }
+  return result;
+}
+
+export function tryParseExact(input: string, format: string | string[], styles: number, defValue: FSharpRef<IDateTime>): boolean {
+  checkExactStyles(styles);
+  const result = input == null || format == null ? "" : parseExactFormats(input, format, styles);
+  if (typeof result === "string") {
+    return false;
+  }
+  defValue.contents = result;
+  return true;
 }
 
 export function create(

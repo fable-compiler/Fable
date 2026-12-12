@@ -4285,6 +4285,9 @@ let ignoreFormatProvider com (ctx: Context) r meth args =
     | "TryParse", input :: culture :: defVal :: _ ->
         warnProvider culture
         [ input; defVal ]
+    | ("ParseExact" | "TryParseExact"), input :: format :: culture :: rest ->
+        warnProvider culture
+        input :: format :: rest
     | _ -> args
 
 let private warnOnSubMillisecondPrecisionLoss
