@@ -1,5 +1,5 @@
 ---
-last_commit_released: 6c9f84159b4c3865779ca1ac34fdd3a61ab52707
+last_commit_released: 8d1097f988c4c5a83701dfb4587d9496f157c314
 pre_release: beta
 include:
   - ../Fable.Core/
@@ -16,6 +16,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 5.0.0-beta.3 - 2026-12-12
+
+### 🏗️ Breaking changes
+
+* *(standalone)* Add `File`, `Classify` and `WorkerAnswer.Id` to the worker (#5446) ([bf145375](https://github.com/fable-compiler/Fable/commit/bf145375fb9e931ee2f7fc4320ded8d460f33c50))
+* *(standalone)* Add `DropOlder` to drop stale queued checks (#5447) ([8d1097f9](https://github.com/fable-compiler/Fable/commit/8d1097f988c4c5a83701dfb4587d9496f157c314))
+
+### 🐞 Bug Fixes
+
+* *(beam)* Complete `Async` and `Task` APIs (#5435) ([968cccf1](https://github.com/fable-compiler/Fable/commit/968cccf1809ca249cc0c839f079a6d6c5dc43b17))
+* *(python)* Support `OperationCanceledException` type tests and constructors (#5438) ([18fd1fb2](https://github.com/fable-compiler/Fable/commit/18fd1fb281f0d29e0f833cb45080f538f52ae8eb))
+* *(standalone)* Complete a partial member after an `open type` value ([56f664d5](https://github.com/fable-compiler/Fable/commit/56f664d5013a854a6198da28dde94784c9e5e29b))
+
+### ⚡ Performance Improvements
+
+* *(js/ts)* Emit `int64` operations inline and skip wraps that cannot overflow (#5441) ([fcde19b9](https://github.com/fable-compiler/Fable/commit/fcde19b9d7f10a8b12a7795f441db29faa85b4e9))
+
+<strong><small>[View changes on Github](https://github.com/fable-compiler/Fable/compare/6c9f84159b4c3865779ca1ac34fdd3a61ab52707..8d1097f988c4c5a83701dfb4587d9496f157c314)</small></strong>
 
 ## 5.0.0-beta.2 - 2026-12-09
 
