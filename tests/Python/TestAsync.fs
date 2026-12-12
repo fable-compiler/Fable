@@ -796,6 +796,68 @@ let ``test TaskCanceledException preserves message and inner exception`` () =
     | _ -> failwith "Expected TaskCanceledException"
 
 [<Fact>]
+let ``test OperationCanceledException type test matches a canceled task`` () =
+    async {
+        use source = new CancellationTokenSource()
+        source.Cancel()
+        let task = Async.StartAsTask(async { return 1 }, cancellationToken = source.Token)
+        let! caught =
+            async {
+                try
+                    let! _ = Async.AwaitTask task
+                    return "completed"
+                with :? OperationCanceledException -> return "caught"
+            }
+        equal "caught" caught
+    } |> Async.RunSynchronously
+
+[<Fact>]
+let ``test OperationCanceledException constructors work`` () =
+    let inner = Exception "inner"
+    equal "The operation was canceled." (OperationCanceledException()).Message
+    equal "" (OperationCanceledException "").Message
+    equal "m" (OperationCanceledException "m").Message
+    equal true (obj.ReferenceEquals(inner, OperationCanceledException("m", inner).InnerException))
+
+[<Fact>]
+let ``test OperationCanceledException is caught by a synchronous type test`` () =
+    let catch (error: exn) =
+        try
+            raise error
+        with :? OperationCanceledException as e -> e.Message
+    equal "m" (catch (OperationCanceledException "m"))
+    equal "A task was canceled." (catch (System.Threading.Tasks.TaskCanceledException()))
+    let other = Exception "other"
+    let escaped =
+        try
+            catch other |> Some
+        with e -> if obj.ReferenceEquals(other, e) then None else Some e.Message
+    equal None escaped
+
+[<Fact>]
+let ``test OperationCanceledException constructors evaluate the CancellationToken argument`` () =
+    let calls = ResizeArray<string>()
+    let message () = calls.Add "message"; "m"
+    let token () = calls.Add "token"; CancellationToken.None
+    equal "The operation was canceled." (OperationCanceledException(token ())).Message
+    equal "m" (OperationCanceledException(message (), token ())).Message
+    equal "inner" (OperationCanceledException(message (), Exception "inner", token ())).InnerException.Message
+    equal "token,message,token,message,token" (String.concat "," calls)
+
+[<Fact>]
+let ``test TaskCanceledException constructors evaluate the CancellationToken and Task arguments`` () =
+    async {
+        let calls = ResizeArray<string>()
+        let message () = calls.Add "message"; "m"
+        let token () = calls.Add "token"; CancellationToken.None
+        let source = System.Threading.Tasks.TaskCompletionSource<int>()
+        let task () = calls.Add "task"; source.Task
+        equal "m" (System.Threading.Tasks.TaskCanceledException(message (), Exception "inner", token ())).Message
+        equal "A task was canceled." (System.Threading.Tasks.TaskCanceledException(task ())).Message
+        equal "message,token,task" (String.concat "," calls)
+    } |> Async.RunSynchronously
+
+[<Fact>]
 let ``test Deep recursion with async doesn't cause stack overflow`` () =
     async {
         let result = ref false
