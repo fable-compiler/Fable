@@ -101,6 +101,29 @@ let tests =
 
                 File.Delete(file)
 
+            testCase "File.ReadAllText skips a UTF-8 BOM" <| fun () ->
+                let file = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+                File.WriteAllText(file, "\uFEFFhi")
+
+                File.ReadAllText(file)
+                |> equal "hi"
+
+                File.Delete(file)
+
+            testCase "File.WriteAllLines ends every line with a newline" <| fun () ->
+                let file = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
+                File.WriteAllLines(file, [| "a"; "b" |])
+
+                File.ReadAllText(file)
+                |> equal ("a" + System.Environment.NewLine + "b" + System.Environment.NewLine)
+
+                File.WriteAllLines(file, [| "a"; null; "b" |])
+
+                File.ReadAllText(file)
+                |> equal ("a" + System.Environment.NewLine + System.Environment.NewLine + "b" + System.Environment.NewLine)
+
+                File.Delete(file)
+
             testCase "File.WriteAllBytes and ReadAllBytes work" <| fun () ->
                 let file = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())
                 let bytes = [| 1uy; 2uy; 3uy |]

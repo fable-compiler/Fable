@@ -12,7 +12,7 @@ export function readAllBytes(path: string): number[] {
 }
 
 export function readAllLines(path: string): string[] {
-  const lines = readFileSync(path, "utf8").split(/\r\n|\r|\n/);
+  const lines = readAllText(path).split(/\r\n|\r|\n/);
 
   if (lines[lines.length - 1] === "") {
     lines.pop();
@@ -22,7 +22,8 @@ export function readAllLines(path: string): string[] {
 }
 
 export function readAllText(path: string): string {
-  return readFileSync(path, "utf8");
+  const text: string = readFileSync(path, "utf8");
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 export function writeAllBytes(path: string, bytes: MutableArray<number>): void {
@@ -31,5 +32,5 @@ export function writeAllBytes(path: string, bytes: MutableArray<number>): void {
 }
 
 export function writeAllLines(path: string, lines: MutableArray<string>): void {
-  writeFileSync(path, lines.join("\n"));
+  writeFileSync(path, Array.from(lines, (line) => (line ?? "") + "\n").join(""));
 }
