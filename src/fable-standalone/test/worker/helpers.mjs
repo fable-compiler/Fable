@@ -71,7 +71,7 @@ export const marks = (...extra) => [...standardDefines, ...extra].sort()
 
 export const answerKinds = [
     "Loaded", "LoadFailed", "OptionsChanged", "InvalidRequest", "ParsedCode", "CodeCompiled", "FilesCompiled", "CompilerCrashed",
-    "Tokenized", "FileNotParsed", "FoundSemanticClassification", "FoundTooltip", "FoundCompletions", "FoundCompletionDescription", "FoundDeclarationLocation", "FoundSymbolUses",
+    "Tokenized", "FileNotParsed", "FoundSemanticClassification", "FoundTooltip", "FoundCompletions", "FoundCompletionDescription", "FoundDeclarationLocation", "FoundSymbolUses", "Cancelled",
 ]
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

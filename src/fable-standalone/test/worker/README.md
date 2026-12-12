@@ -71,8 +71,10 @@ The directory must contain `fable_modules/precompiled_info.json`. If it does not
 | `languages.test.mjs` | Python imports and BEAM names |
 | `precompiled.test.mjs` | A precompiled library, and the `JSON.parse` calls for a chunk of inline expressions |
 | `manager.test.mjs` | The manager API, without the worker, and the reuse of the last check by `ParseAndCheckFileInProject` |
-| `protocol.test.mjs` | Requests that cannot be decoded, the order of the answers and their `Id` |
+| `protocol.test.mjs` | Requests that cannot be decoded, the order of the answers and their `Id`, `DropOlder` |
 | `memory.test.mjs` | The heap after requests that replace the state |
+
+`post` calls the message listener of the worker synchronously. In `protocol.test.mjs`, only the `DropOlder` test that posts from `setTimeout` checks that the worker yields before it starts a `ParseCode` or `CompileCode`.
 
 ## Answers
 

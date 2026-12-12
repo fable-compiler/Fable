@@ -665,7 +665,43 @@ let private invalidRequest (data: obj) (error: string) : Answer.InvalidRequest =
         Message = $"Cannot decode the request: %s{error}"
     }
 
-let rec private loop (box: MailboxProcessor<Result<WorkerRequest, Answer.InvalidRequest>>) (state: State) =
+type private Queued(request: WorkerRequest) =
+    member _.Request = request
+    member val Dropped = false with get, set
+
+let private dropKey (request: WorkerRequest) =
+    match request with
+    | ParseCode request -> Some(("ParseCode", codeFile request.File), request.DropOlder)
+    | CompileCode request -> Some(("CompileCode", codeFile request.File), request.DropOlder)
+    | _ -> None
+
+let private droppable = ResizeArray<(string * string) * Queued>()
+
+let mutable private dropOlderSeen = false
+
+let private enqueue (queued: Queued) =
+    match queued.Request, dropKey queued.Request with
+    | (CreateChecker _ | ChangeOptions _), _ -> droppable.Clear()
+    | _, Some(key, dropOlder) ->
+        if dropOlder then
+            dropOlderSeen <- true
+
+            for olderKey, older in droppable do
+                if olderKey = key then
+                    older.Dropped <- true
+
+            droppable.RemoveAll(fun (_, older) -> older.Dropped) |> ignore
+
+        droppable.Add((key, queued))
+    | _ -> ()
+
+let private isDropped (queued: Queued) =
+    droppable.RemoveAll(fun (_, other) -> obj.ReferenceEquals(other, queued))
+    |> ignore
+
+    queued.Dropped
+
+let rec private loop (box: MailboxProcessor<Result<Queued, Answer.InvalidRequest>>) (state: State) =
     async {
         let! msg = box.Receive()
 
@@ -678,22 +714,32 @@ let rec private loop (box: MailboxProcessor<Result<WorkerRequest, Answer.Invalid
                 | Error invalid ->
                     post (InvalidRequest invalid)
                     return state
-                | Ok request ->
-                    try
-                        let! newState, answer = handle state request
-                        post answer
-                        return newState
-                    with er ->
-                        JS.console.error er
+                | Ok queued ->
+                    let request = queued.Request
 
-                        CompilerCrashed
-                            {
-                                Id = request.Id
-                                Message = describeError er
-                            }
-                        |> post
+                    // A timer runs after the message events that are already queued, so a newer request can drop this one
+                    if dropOlderSeen && not queued.Dropped && (dropKey request).IsSome then
+                        do! Async.Sleep 0
 
+                    if isDropped queued then
+                        post (Cancelled { Id = request.Id })
                         return state
+                    else
+                        try
+                            let! newState, answer = handle state request
+                            post answer
+                            return newState
+                        with er ->
+                            JS.console.error er
+
+                            CompilerCrashed
+                                {
+                                    Id = request.Id
+                                    Message = describeError er
+                                }
+                            |> post
+
+                            return state
             }
 
         return! loop box state
@@ -708,4 +754,9 @@ let worker =
         onDecodeError = fun data error -> box.Post(Error(invalidRequest data error))
     )
 
-worker |> Observable.add (Ok >> box.Post)
+worker
+|> Observable.add (fun request ->
+    let queued = Queued request
+    enqueue queued
+    box.Post(Ok queued)
+)
