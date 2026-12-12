@@ -1,32 +1,44 @@
 import os
+import re
 from collections.abc import Awaitable
 
 from .array_ import Array
 from .core import uint8
 
 
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+
+def _split_lines(text: str) -> Array[str]:
+    lines = _LINE_BREAK.split(text)
+    if lines[-1] == "":
+        lines.pop()
+    return Array[str](lines)
+
+
+def _join_lines(lines: Array[str]) -> str:
+    return "".join(f"{line or ''}\n" for line in lines)
+
+
 def read_all_text(file_name: str) -> str:
-    with open(file_name) as f:
-        return f.read()
+    with open(file_name, "rb") as f:
+        return f.read().decode("utf-8-sig", "replace")
 
 
 def read_all_text_async(file_name: str) -> Awaitable[str]:
-    async def read_all_text_async():
-        with open(file_name) as f:
-            return f.read()
+    async def read_all_text_async() -> str:
+        return read_all_text(file_name)
 
     return read_all_text_async()
 
 
 def read_all_lines(file_name: str) -> Array[str]:
-    with open(file_name) as f:
-        return Array[str]([line.strip("\n") for line in f.readlines()])
+    return _split_lines(read_all_text(file_name))
 
 
 def read_all_lines_async(file_name: str) -> Awaitable[Array[str]]:
-    async def _read_all_lines_async():
-        with open(file_name) as f:
-            return Array[str]([line.strip("\n") for line in f.readlines()])
+    async def _read_all_lines_async() -> Array[str]:
+        return _split_lines(read_all_text(file_name))
 
     return _read_all_lines_async()
 
@@ -44,27 +56,24 @@ def read_all_bytes_async(file_name: str) -> Awaitable[Array[uint8]]:
 
 
 def write_all_text(file_name: str, text: str) -> None:
-    with open(file_name, "w") as f:
+    with open(file_name, "w", encoding="utf-8", newline="") as f:
         f.write(text)
 
 
 def write_all_text_async(file_name: str, text: str) -> Awaitable[None]:
-    async def write_all_text_async():
-        with open(file_name, "w") as f:
-            f.write(text)
+    async def write_all_text_async() -> None:
+        write_all_text(file_name, text)
 
     return write_all_text_async()
 
 
 def write_all_lines(file_name: str, lines: Array[str]) -> None:
-    with open(file_name, "w") as f:
-        f.write("\n".join(lines))
+    write_all_text(file_name, _join_lines(lines))
 
 
 def write_all_lines_async(file_name: str, lines: Array[str]) -> Awaitable[None]:
-    async def write_all_lines_async():
-        with open(file_name, "w") as f:
-            f.write("\n".join(lines))
+    async def write_all_lines_async() -> None:
+        write_all_text(file_name, _join_lines(lines))
 
     return write_all_lines_async()
 
