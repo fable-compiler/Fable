@@ -2,7 +2,7 @@ namespace Fable
 
 module Literals =
     [<Literal>]
-    let VERSION = "6.0.0-beta.2"
+    let VERSION = "6.0.0-beta.3"
 
     [<Literal>]
     let JS_LIBRARY_VERSION = "2.15.0"
