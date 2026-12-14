@@ -72,7 +72,7 @@ type MutableMap<'Key, 'Value when 'Key: equality>
                 let i = this.FindIndex(k, bucket)
 
                 if i > -1 then
-                    bucket.[i] <- KeyValuePair(k, v)
+                    bucket.[i] <- KeyValuePair(bucket.[i].Key, v)
                 else
                     bucket.Add(KeyValuePair(k, v))
                     count <- count + 1
