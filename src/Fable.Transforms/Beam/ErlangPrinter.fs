@@ -35,10 +35,12 @@ module Output =
             // Use full double precision (17 significant digits) to avoid lossy rounding
             let s = sprintf "%.17g" f
             // Ensure the float literal always has a decimal point for Erlang
-            if s.Contains(".") || s.Contains("e") || s.Contains("E") then
+            if s.Contains(".") then
                 sb.Append(s) |> ignore
             else
-                sb.Append(s + ".0") |> ignore
+                match s.IndexOf('e') with
+                | -1 -> sb.Append(s + ".0") |> ignore
+                | i -> sb.Append(s.Insert(i, ".0")) |> ignore
         | BigInt s -> sb.Append(s) |> ignore
         | StringLit s -> sb.Append($"<<\"%s{escapeErlangString s}\"/utf8>>") |> ignore
         | AtomLit(Atom a) -> sb.Append(Fable.Beam.Naming.quoteErlangAtom a) |> ignore

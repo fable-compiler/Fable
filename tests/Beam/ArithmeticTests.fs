@@ -823,6 +823,14 @@ let ``test infinity comparison works`` () =
     let dist = infinity
     dist = infinity |> equal true
 
+[<Fact>]
+let ``test Float literals with an exponent work`` () =
+    let mutable acc = 1.0
+    for _ in 1..20 do
+        acc <- acc * 10.0
+    1e20 |> equal acc
+    int64 1e17 |> equal 100000000000000000L
+
 // --- Math.Log2 ---
 
 [<Fact>]

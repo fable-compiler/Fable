@@ -436,7 +436,7 @@ module PrinterExtensions =
                     | "-∞"
                     | "-Infinity" -> "double.negativeInfinity"
                     | "NaN" -> "double.nan"
-                    | value when not (value.Contains(".")) -> value + ".0"
+                    | value when not (value.Contains(".") || value.Contains("E")) -> value + ".0"
                     | value -> value
 
                 printer.Print(value)
