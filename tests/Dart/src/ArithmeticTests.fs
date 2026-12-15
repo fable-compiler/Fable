@@ -482,6 +482,14 @@ let tests () =
         isNaN nan |> equal true
         infinity |> equal Double.PositiveInfinity
 
+    testCase "Float literals with an exponent work" <| fun () ->
+        let mutable acc = 1.0
+        for _ in 1..20 do
+            acc <- acc * 10.0
+        1e20 |> equal acc
+        int64 1e17 |> equal 100000000000000000L
+        1e-7 * 1e7 |> equal 1.0
+
     // As per https://github.com/dotnet/corefx/blob/master/src/System.Runtime.Extensions/tests/System/Math.cs#L217
     testCase "sqrt matches .net core implementation" <| fun () ->
         checkTo3dp 1732. (sqrt 3.0)
