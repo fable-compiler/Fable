@@ -106,6 +106,51 @@ let ``test write all bytes and read all bytes work`` () =
     |> equal bytes
 
 [<Fact>]
+let ``test read all text keeps CRLF and CR`` () =
+    let file = System.IO.Path.GetTempFileName()
+    System.IO.File.WriteAllText(file, "a\r\nb\rc")
+    let text = System.IO.File.ReadAllText(file)
+    System.IO.File.Delete(file)
+
+    text
+    |> equal "a\r\nb\rc"
+
+[<Fact>]
+let ``test read all text skips UTF-8 BOM`` () =
+    let file = System.IO.Path.GetTempFileName()
+    System.IO.File.WriteAllText(file, "\uFEFFhi")
+    let text = System.IO.File.ReadAllText(file)
+    System.IO.File.Delete(file)
+
+    text
+    |> equal "hi"
+
+[<Fact>]
+let ``test write all lines ends every line with a newline`` () =
+    let file = System.IO.Path.GetTempFileName()
+    System.IO.File.WriteAllLines(file, [| "a"; "b" |])
+    let text = System.IO.File.ReadAllText(file)
+    System.IO.File.WriteAllLines(file, [| "a"; null; "b" |])
+    let textWithNull = System.IO.File.ReadAllText(file)
+    System.IO.File.Delete(file)
+
+    text
+    |> equal ("a" + Environment.NewLine + "b" + Environment.NewLine)
+
+    textWithNull
+    |> equal ("a" + Environment.NewLine + Environment.NewLine + "b" + Environment.NewLine)
+
+[<Fact>]
+let ``test write all text writes UTF-8 without BOM`` () =
+    let file = System.IO.Path.GetTempFileName()
+    System.IO.File.WriteAllText(file, "\u00e9")
+    let bytes = System.IO.File.ReadAllBytes(file)
+    System.IO.File.Delete(file)
+
+    bytes
+    |> equal [| 0xC3uy; 0xA9uy |]
+
+[<Fact>]
 let ``test file exists works`` () =
     let file = System.IO.Path.GetTempFileName()
     System.IO.File.Exists(file)
