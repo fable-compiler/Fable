@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from .array_ import Array
-from .core import FSharpRef, int32, option
+from .core import FSharpRef, float32, int32, option
 from .record import Record
 from .types import IntegerTypes
 from .union import Union as FsUnion
@@ -167,10 +167,13 @@ uint16_type: TypeInfo = TypeInfo("System.UInt16")
 int32_type: TypeInfo = TypeInfo("System.Int32")
 uint32_type: TypeInfo = TypeInfo("System.UInt32")
 int64_type: TypeInfo = TypeInfo("System.Int64")
-uint64_type: TypeInfo = TypeInfo("System.Int64")
+uint64_type: TypeInfo = TypeInfo("System.UInt64")
+int128_type: TypeInfo = TypeInfo("System.Int128")
+uint128_type: TypeInfo = TypeInfo("System.UInt128")
 bigint_type: TypeInfo = TypeInfo("System.Numerics.BigInteger")
 nativeint_type: TypeInfo = TypeInfo("System.IntPtr")
 unativeint_type: TypeInfo = TypeInfo("System.UIntPtr")
+float16_type: TypeInfo = TypeInfo("System.Half")
 float32_type: TypeInfo = TypeInfo("System.Single")
 float64_type: TypeInfo = TypeInfo("System.Double")
 decimal_type: TypeInfo = TypeInfo("System.Decimal")
@@ -304,6 +307,9 @@ def is_instance_of_type(t: TypeInfo, o: Any) -> bool:
 
     if isinstance(o, str):
         return t.fullname == string_type.fullname
+
+    if isinstance(o, float32):
+        return t.fullname in (float32_type.fullname, float16_type.fullname)
 
     if isinstance(o, IntegerTypes | float):
         return is_erased_to_number(t)
@@ -560,6 +566,7 @@ __all__ = [
     "delegate_type",
     "enum_type",
     "equals",
+    "float16_type",
     "float32_type",
     "float64_type",
     "full_name",
@@ -589,6 +596,7 @@ __all__ = [
     "int16_type",
     "int32_type",
     "int64_type",
+    "int128_type",
     "is_array",
     "is_enum",
     "is_enum_defined",
@@ -620,6 +628,7 @@ __all__ = [
     "uint16_type",
     "uint32_type",
     "uint64_type",
+    "uint128_type",
     "unativeint_type",
     "union_type",
     "unit_type",
