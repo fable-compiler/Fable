@@ -2,6 +2,7 @@ import os
 from collections.abc import Awaitable
 
 from .array_ import Array
+from .core import uint8
 
 
 def read_all_text(file_name: str) -> str:
@@ -30,15 +31,14 @@ def read_all_lines_async(file_name: str) -> Awaitable[Array[str]]:
     return _read_all_lines_async()
 
 
-def read_all_bytes(file_name: str) -> bytes:
+def read_all_bytes(file_name: str) -> Array[uint8]:
     with open(file_name, "rb") as f:
-        return f.read()
+        return Array[uint8](uint8(x) for x in f.read())
 
 
-def read_all_bytes_async(file_name: str) -> Awaitable[bytes]:
-    async def read_all_bytes_async():
-        with open(file_name, "rb") as f:
-            return f.read()
+def read_all_bytes_async(file_name: str) -> Awaitable[Array[uint8]]:
+    async def read_all_bytes_async() -> Array[uint8]:
+        return read_all_bytes(file_name)
 
     return read_all_bytes_async()
 
@@ -69,15 +69,14 @@ def write_all_lines_async(file_name: str, lines: Array[str]) -> Awaitable[None]:
     return write_all_lines_async()
 
 
-def write_all_bytes(file_name: str, bytes: bytes) -> None:
+def write_all_bytes(file_name: str, data: Array[uint8]) -> None:
     with open(file_name, "wb") as f:
-        f.write(bytes)
+        f.write(bytes(data))
 
 
-def write_all_bytes_async(file_name: str, bytes: bytes) -> Awaitable[None]:
-    async def write_all_bytes_async():
-        with open(file_name, "wb") as f:
-            f.write(bytes)
+def write_all_bytes_async(file_name: str, data: Array[uint8]) -> Awaitable[None]:
+    async def write_all_bytes_async() -> None:
+        write_all_bytes(file_name, data)
 
     return write_all_bytes_async()
 

@@ -95,6 +95,17 @@ let ``test read all lines works`` () =
     |> equal true
 
 [<Fact>]
+let ``test write all bytes and read all bytes work`` () =
+    let file = System.IO.Path.GetTempFileName()
+    let bytes = [| 0uy; 1uy; 127uy; 128uy; 255uy |]
+    System.IO.File.WriteAllBytes(file, bytes)
+    let result = System.IO.File.ReadAllBytes(file)
+    System.IO.File.Delete(file)
+
+    result
+    |> equal bytes
+
+[<Fact>]
 let ``test file exists works`` () =
     let file = System.IO.Path.GetTempFileName()
     System.IO.File.Exists(file)
