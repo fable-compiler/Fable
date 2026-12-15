@@ -4049,66 +4049,68 @@ but thanks to the optimisation done below we get
         | Fable.Number(kind, _) -> kind <> Decimal
         | _ -> false
 
-    // The constructor applies wrapIntExpression to these fields, so they never hold null.
-    let private isInt32Field (field: Fable.Field) =
-        match field.FieldType with
-        | Fable.Number((Int8 | Int16 | Int32), Fable.NumberInfo.Empty) -> not field.IsMutable
-        | _ -> false
+    [<RequireQualifiedAccess>]
+    type private FieldTest =
+        | Strict
+        | NullSafe
+        | Library
 
-    let private structuralFieldEquals (com: IBabelCompiler) ctx (field: Fable.Field) left right =
+    // The record constructor applies wrapIntExpression to the Strict fields, so they never hold null.
+    let private recordFieldTest (field: Fable.Field) =
+        match field.FieldType with
+        | Fable.Number((Int8 | Int16 | Int32), Fable.NumberInfo.Empty) when not field.IsMutable -> FieldTest.Strict
+        | typ when isPrimitiveField typ -> FieldTest.NullSafe
+        | _ -> FieldTest.Library
+
+    let private unionFieldTest (field: Fable.Field) =
+        if isPrimitiveField field.FieldType then
+            FieldTest.NullSafe
+        else
+            FieldTest.Library
+
+    let private structuralFieldEquals (com: IBabelCompiler) ctx (test: FieldTest) left right =
         let strictEquals = Expression.binaryExpression (BinaryEqual, left, right)
 
-        if isInt32Field field then
-            strictEquals
-        elif isPrimitiveField field.FieldType then
+        match test with
+        | FieldTest.Strict -> strictEquals
+        | FieldTest.NullSafe ->
             Expression.logicalExpression (
                 strictEquals,
                 LogicalOr,
                 Expression.logicalExpression (makeNullCheck None true left, LogicalAnd, makeNullCheck None true right)
             )
-        else
-            libCall com ctx None "Util" "equals" [] [ left; right ]
+        | FieldTest.Library -> libCall com ctx None "Util" "equals" [] [ left; right ]
 
-    let private structuralFieldCompare (com: IBabelCompiler) ctx (field: Fable.Field) left right =
+    let private structuralFieldCompare (com: IBabelCompiler) ctx (test: FieldTest) left right =
         let compare () =
             libCall com ctx None "Util" "compare" [] [ left; right ]
 
         let comparePrimitives () =
             libCall com ctx None "Util" "comparePrimitives" [] [ left; right ]
 
-        if isInt32Field field then
-            comparePrimitives ()
-        elif isPrimitiveField field.FieldType then
+        match test with
+        | FieldTest.Strict -> comparePrimitives ()
+        | FieldTest.NullSafe ->
             Expression.conditionalExpression (
                 Expression.logicalExpression (makeNullCheck None true left, LogicalOr, makeNullCheck None true right),
                 compare (),
                 comparePrimitives ()
             )
-        else
-            compare ()
+        | FieldTest.Library -> compare ()
+
+    let private usesNumberHash (typ: Fable.Type) =
+        match typ with
+        | Fable.Number((Int8 | UInt8 | Int16 | UInt16 | Int32 | UInt32 | Float32 | Float64), _) -> true
+        | _ -> false
 
     let private structuralFieldHash (com: IBabelCompiler) ctx (typ: Fable.Type) value =
-        match typ with
-        | Fable.Number((Int8 | UInt8 | Int16 | UInt16 | Int32 | UInt32 | Float32 | Float64), _) ->
+        if usesNumberHash typ then
             libCall com ctx None "Util" "numberHash" [] [ value ]
-        | _ -> libCall com ctx None "Util" "structuralHash" [] [ value ]
+        else
+            libCall com ctx None "Util" "structuralHash" [] [ value ]
 
-    // Record.GetHashCode reads all the field values before it hashes the first one (#5150).
-    let rec private hashCanChangeLaterField (fields: Fable.Field list) =
-        match fields with
-        | [] -> false
-        | field :: rest ->
-            (not (isPrimitiveField field.FieldType)
-             && rest |> List.exists (fun later -> later.IsMutable))
-            || hashCanChangeLaterField rest
-
-    let withStructuralEquality (com: IBabelCompiler) ctx (ent: Fable.Entity) (classMembers: ClassMember array) =
-        let fields = ent.FSharpFields |> List.filter (fun field -> not field.IsStatic)
+    let private structuralMembers (ent: Fable.Entity) (classMembers: ClassMember array) =
         let hasCustomMember name = hasClassMethod name classMembers
-
-        let hasMemberNamedField =
-            fields
-            |> List.exists (fun field -> List.contains field.Name [ "Equals"; "GetHashCode"; "CompareTo" ])
 
         let withEquality =
             FSharp2Fable.Util.hasStructuralEquality ent
@@ -4124,6 +4126,52 @@ but thanks to the optimisation done below we get
             && not (FSharp2Fable.Util.hasAttribute Atts.customComparison ent)
             && not (hasCustomMember "CompareTo")
 
+        withEquality, withComparison
+
+    let private structuralMethod (com: IBabelCompiler) name parameters returnType (body: Statement array) =
+        ClassMember.classMethod (
+            ClassFunction(Expression.identifier name, false),
+            parameters,
+            Some(BlockStatement body),
+            ?returnType =
+                (if com.IsTypeScript then
+                     Some returnType
+                 else
+                     None)
+        )
+
+    let private otherParameter (com: IBabelCompiler) =
+        Parameter.parameter (
+            "other",
+            ?typeAnnotation =
+                (if com.IsTypeScript then
+                     Some AnyTypeAnnotation
+                 else
+                     None)
+        )
+
+    // `get` renames "constructor" to "constructor$"
+    let private constructorOf expr =
+        Expression.memberExpression (expr, Expression.identifier "constructor")
+
+    // Record.GetHashCode reads all the field values before it hashes the first one (#5150).
+    let rec private hashCanChangeLaterField (fields: Fable.Field list) =
+        match fields with
+        | [] -> false
+        | field :: rest ->
+            (not (isPrimitiveField field.FieldType)
+             && rest |> List.exists (fun later -> later.IsMutable))
+            || hashCanChangeLaterField rest
+
+    let withStructuralEquality (com: IBabelCompiler) ctx (ent: Fable.Entity) (classMembers: ClassMember array) =
+        let fields = ent.FSharpFields |> List.filter (fun field -> not field.IsStatic)
+
+        let hasMemberNamedField =
+            fields
+            |> List.exists (fun field -> List.contains field.Name [ "Equals"; "GetHashCode"; "CompareTo" ])
+
+        let withEquality, withComparison = structuralMembers ent classMembers
+
         if
             not ent.IsFSharpRecord
             || List.isEmpty fields
@@ -4136,28 +4184,12 @@ but thanks to the optimisation done below we get
             let ofThis (field: Fable.Field) = get None thisExpr field.Name
             let ofOther (field: Fable.Field) = get None other field.Name
 
-            let ifTypeScript annotation =
-                if com.IsTypeScript then
-                    Some annotation
-                else
-                    None
-
-            let otherParam =
-                Parameter.parameter ("other", ?typeAnnotation = ifTypeScript AnyTypeAnnotation)
+            let otherParam = otherParameter com
 
             let makeMethod name parameters returnExpr returnType =
-                ClassMember.classMethod (
-                    ClassFunction(Expression.identifier name, false),
-                    parameters,
-                    Some(BlockStatement [| Statement.returnStatement returnExpr |]),
-                    ?returnType = ifTypeScript returnType
-                )
+                structuralMethod com name parameters returnType [| Statement.returnStatement returnExpr |]
 
             let isSameRef = Expression.binaryExpression (BinaryEqual, thisExpr, other)
-
-            // `get` renames "constructor" to "constructor$"
-            let constructorOf expr =
-                Expression.memberExpression (expr, Expression.identifier "constructor")
 
             let isSameType =
                 Expression.logicalExpression (
@@ -4172,7 +4204,8 @@ but thanks to the optimisation done below we get
                     let fieldsEqual =
                         (isSameType, fields)
                         ||> List.fold (fun acc field ->
-                            let fieldEquals = structuralFieldEquals com ctx field (ofThis field) (ofOther field)
+                            let fieldEquals =
+                                structuralFieldEquals com ctx (recordFieldTest field) (ofThis field) (ofOther field)
 
                             Expression.logicalExpression (acc, LogicalAnd, fieldEquals)
                         )
@@ -4215,7 +4248,9 @@ but thanks to the optimisation done below we get
                 if withComparison then
                     let firstNonZero =
                         fields
-                        |> List.map (fun field -> structuralFieldCompare com ctx field (ofThis field) (ofOther field))
+                        |> List.map (fun field ->
+                            structuralFieldCompare com ctx (recordFieldTest field) (ofThis field) (ofOther field)
+                        )
                         |> List.reduce (fun acc comparison -> Expression.logicalExpression (acc, LogicalOr, comparison))
 
                     let minusOne = Expression.unaryExpression (UnaryMinus, Expression.numericLiteral 1.)
@@ -4236,6 +4271,223 @@ but thanks to the optimisation done below we get
                             Expression.conditionalExpression (isSameType, firstNonZero, otherTypeResult)
                         ))
                         NumberTypeAnnotation
+            |]
+
+    let private groupUnionCases (ent: Fable.Entity) (keyOf: Fable.Field -> 'Key) =
+        ent.UnionCases
+        |> List.mapi (fun tag uci -> tag, uci.UnionCaseFields)
+        |> List.groupBy (fun (_, fields) -> List.map keyOf fields)
+        |> List.map (fun (_, cases) -> List.map fst cases, snd (List.head cases))
+
+    let private returnForUnionCase
+        (groups: (int list * Fable.Field list) list)
+        (ofFields: Fable.Field list -> Expression)
+        : Statement
+        =
+        let returnOf fields =
+            [| Statement.returnStatement (ofFields fields) |]
+
+        match groups with
+        | [ _, fields ] -> Statement.returnStatement (ofFields fields)
+        | _ ->
+            let withoutFields, withFields =
+                groups |> List.partition (fun (_, fields) -> List.isEmpty fields)
+
+            let labeled, defaultFields =
+                match withoutFields with
+                | [] -> List.take (withFields.Length - 1) withFields, snd (List.last withFields)
+                | _ -> withFields, []
+
+            let cases =
+                [|
+                    for tags, fields in labeled do
+                        for tag in tags do
+                            let test = Expression.numericLiteral (float tag)
+
+                            if tag = List.last tags then
+                                SwitchCase.switchCase (test = test, body = returnOf fields)
+                            else
+                                SwitchCase.switchCase (test = test)
+                    SwitchCase.switchCase (body = returnOf defaultFields)
+                |]
+
+            Statement.switchStatement (get None thisExpr "tag", cases)
+
+    let withUnionStructuralEquality (com: IBabelCompiler) ctx (ent: Fable.Entity) (classMembers: ClassMember array) =
+        let withEquality, withComparison = structuralMembers ent classMembers
+
+        if not (withEquality || withComparison) then
+            classMembers
+        else
+            let other = Expression.identifier "other"
+            let otherParam = otherParameter com
+            let tagOf expr = get None expr "tag"
+            let thisFields = Expression.identifier "a"
+            let otherFields = Expression.identifier "b"
+
+            let hasFields =
+                ent.UnionCases
+                |> List.exists (fun uci -> not (List.isEmpty uci.UnionCaseFields))
+
+            let declareFields name owner =
+                [
+                    if hasFields then
+                        Statement.variableDeclaration (
+                            Const,
+                            name,
+                            ?annotation =
+                                (if com.IsTypeScript then
+                                     Some(ArrayTypeAnnotation AnyTypeAnnotation)
+                                 else
+                                     None),
+                            init = get None owner "fields"
+                        )
+                ]
+
+            let declareBothFields = declareFields "a" thisExpr @ declareFields "b" other
+
+            let fieldAt fields index =
+                getExpr None fields (Expression.numericLiteral (float index))
+
+            let returnIf test value =
+                Statement.ifStatement (test, BlockStatement [| Statement.returnStatement value |])
+
+            let isSameRef = Expression.binaryExpression (BinaryEqual, thisExpr, other)
+            let isNullOther = makeNullCheck None true other
+
+            let isOtherConstructor =
+                Expression.binaryExpression (BinaryUnequal, constructorOf thisExpr, constructorOf other)
+
+            let isOtherTag =
+                Expression.binaryExpression (BinaryUnequal, tagOf thisExpr, tagOf other)
+
+            let isSingleCase = List.isSingle ent.UnionCases
+
+            // `Result` is a struct in FSharp.Core and a reference union in fable-library.
+            let isStruct = ent.IsValueType || ent.FullName = "FSharp.Core.FSharpResult`2"
+
+            // The default value of a multi-case struct union has no `tag` and no `fields`.
+            let returnIfDefault value =
+                [
+                    if isStruct && hasFields && not isSingleCase then
+                        returnIf (makeNullCheck None true thisFields) value
+                ]
+
+            let minusOne = Expression.unaryExpression (UnaryMinus, Expression.numericLiteral 1.)
+            let groups = groupUnionCases ent unionFieldTest
+
+            [|
+                yield! classMembers
+                if withEquality then
+                    let fieldsEqual (fields: Fable.Field list) =
+                        match fields with
+                        | [] -> Expression.booleanLiteral true
+                        | _ ->
+                            fields
+                            |> List.mapi (fun index field ->
+                                structuralFieldEquals
+                                    com
+                                    ctx
+                                    (unionFieldTest field)
+                                    (fieldAt thisFields index)
+                                    (fieldAt otherFields index)
+                            )
+                            |> List.reduce (fun acc fieldEquals ->
+                                Expression.logicalExpression (acc, LogicalAnd, fieldEquals)
+                            )
+
+                    let isOther =
+                        let isOtherType =
+                            Expression.logicalExpression (isNullOther, LogicalOr, isOtherConstructor)
+
+                        if isSingleCase then
+                            isOtherType
+                        else
+                            Expression.logicalExpression (isOtherType, LogicalOr, isOtherTag)
+
+                    structuralMethod
+                        com
+                        "Equals"
+                        [| otherParam |]
+                        BooleanTypeAnnotation
+                        [|
+                            returnIf isSameRef (Expression.booleanLiteral true)
+                            returnIf isOther (Expression.booleanLiteral false)
+                            yield! declareBothFields
+                            yield! returnIfDefault (Expression.booleanLiteral true)
+                            returnForUnionCase groups fieldsEqual
+                        |]
+
+                    let hashGroups = groupUnionCases ent (fun field -> usesNumberHash field.FieldType)
+
+                    let tagHash =
+                        let tagHash = libCall com ctx None "Util" "numberHash" [] [ tagOf thisExpr ]
+                        libCall com ctx None "Util" "combineHashCode" [] [ Expression.numericLiteral 0.; tagHash ]
+
+                    let hashOf seed (fields: Fable.Field list) =
+                        (seed, List.indexed fields)
+                        ||> List.fold (fun acc (index, field) ->
+                            let fieldHash =
+                                structuralFieldHash com ctx field.FieldType (fieldAt thisFields index)
+
+                            libCall com ctx None "Util" "combineHashCode" [] [ acc; fieldHash ]
+                        )
+
+                    structuralMethod
+                        com
+                        "GetHashCode"
+                        [||]
+                        NumberTypeAnnotation
+                        [|
+                            yield! declareFields "a" thisExpr
+                            yield! returnIfDefault tagHash
+
+                            match hashGroups with
+                            | [ _ ] -> returnForUnionCase hashGroups (hashOf tagHash)
+                            | _ ->
+                                Statement.variableDeclaration (Const, "h", init = tagHash)
+                                returnForUnionCase hashGroups (hashOf (Expression.identifier "h"))
+                        |]
+                if withComparison then
+                    let firstNonZero (fields: Fable.Field list) =
+                        match fields with
+                        | [] -> Expression.numericLiteral 0.
+                        | _ ->
+                            fields
+                            |> List.mapi (fun index field ->
+                                structuralFieldCompare
+                                    com
+                                    ctx
+                                    (unionFieldTest field)
+                                    (fieldAt thisFields index)
+                                    (fieldAt otherFields index)
+                            )
+                            |> List.reduce (fun acc comparison ->
+                                Expression.logicalExpression (acc, LogicalOr, comparison)
+                            )
+
+                    let tagOrder =
+                        Expression.conditionalExpression (
+                            Expression.binaryExpression (BinaryLess, tagOf thisExpr, tagOf other),
+                            minusOne,
+                            Expression.numericLiteral 1.
+                        )
+
+                    structuralMethod
+                        com
+                        "CompareTo"
+                        [| otherParam |]
+                        NumberTypeAnnotation
+                        [|
+                            returnIf isSameRef (Expression.numericLiteral 0.)
+                            returnIf isNullOther (Expression.numericLiteral 1.)
+                            returnIf isOtherConstructor minusOne
+                            if not isSingleCase then
+                                returnIf isOtherTag tagOrder
+                            yield! declareBothFields
+                            yield! returnIfDefault (Expression.numericLiteral 0.)
+                            returnForUnionCase groups firstNonZero
+                        |]
             |]
 
     let declareType
@@ -4463,7 +4715,10 @@ but thanks to the optimisation done below we get
         (doc: string option)
         classMembers
         =
-        let classMembers = withReferenceEquality com ctx ent classMembers
+        let classMembers =
+            withReferenceEquality com ctx ent classMembers
+            |> withUnionStructuralEquality com ctx ent
+
         let isPublic = ent.IsPublic
         let tagArgName = "Tag"
         let tagArgTa = makeAliasTypeAnnotation com ctx tagArgName

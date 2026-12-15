@@ -141,6 +141,8 @@ type ShapeRecordA = { sx: int; sy: string }
 type ShapeRecordB = { sx: int; sy: string }
 type ShapeUnionA = ShapeCaseA of int * string
 type ShapeUnionB = ShapeCaseB of int * string
+type ShapeMultiA = ShapeMultiA1 of int * string | ShapeMultiA2 of int
+type ShapeMultiB = ShapeMultiB1 of int * string | ShapeMultiB2 of int
 type ConstructorRecord = { constructor: int; name: string }
 type FloatRecord = { f: float; s: string }
 type FloatUnion = FloatCase of float | OtherCase of string * int
@@ -1583,5 +1585,91 @@ let tests =
         let r: ShapeRecordA = { sx = 1; sy = "a" }
         (r :> System.IComparable).CompareTo(null) |> equal 1
         r.Equals(null) |> equal false
+
+    testCase "CompareTo and Equals of a union accept null" <| fun () ->
+        let u = PPair("a", 1.)
+        (u :> System.IComparable).CompareTo(null) |> equal 1
+        u.Equals(null) |> equal false
+        (ShapeCaseA(1, "a") :> System.IComparable).CompareTo(null) |> equal 1
+        (ShapeCaseA(1, "a")).Equals(null) |> equal false
+
+    testCase "Unions with a field that holds a default value support equality and comparison" <| fun () ->
+        let c = defaultOf<char> ()
+        equal true (PBool(true, c) = PBool(true, c))
+        compare (PBool(true, c)) (PBool(true, 'a')) |> equal -1
+        compare (PBool(true, 'a')) (PBool(true, c)) |> equal 1
+        hash (PBool(true, c)) |> equal (hash (PBool(true, c)))
+        let i = defaultOf<int> ()
+        equal true (PInt i = PInt i)
+        compare (PInt i) (PInt 0) |> equal -(compare (PInt 0) (PInt i))
+        compare (PInt i) (PInt 5) |> equal -1
+        compare (PInt 5) (PInt i) |> equal 1
+        let missing = Environment.GetEnvironmentVariable "__FABLE_NON_EXISTENT_VAR__"
+        equal true (PPair(missing, 1.) = PPair(null, 1.))
+        equal true (PPair(null, 1.) = PPair(missing, 1.))
+        compare (PPair(missing, 1.)) (PPair(null, 1.)) |> equal 0
+        compare (PPair(missing, 1.)) (PPair("a", 1.)) |> equal -1
+        hash (PPair(missing, 1.)) |> equal (hash (PPair(null, 1.)))
+
+// The TypeScript output of the default value of a struct union has type errors.
+#if !FABLE_COMPILER_TYPESCRIPT
+    testCase "Default values of a struct union support equality, comparison and hashing" <| fun () ->
+        let d1 = Unchecked.defaultof<StructUnion>
+        let d2 = (Array.zeroCreate<StructUnion> 1).[0]
+        equal true (d1 = d2)
+        compare d1 d2 |> equal 0
+        hash d1 |> equal (hash d2)
+        equal true ([| d1 |] = [| d2 |])
+        List.distinct [ d1; d2; SU1 1 ] |> List.length |> equal 2
+        let _, o1 = Dictionary<int, StructUnion>().TryGetValue 1
+        equal true (o1 = d1)
+        compare o1 d1 |> equal 0
+        let r1 = Unchecked.defaultof<Result<int, string>>
+        let r2 = Unchecked.defaultof<Result<int, string>>
+        equal true (r1 = r2)
+        compare r1 r2 |> equal 0
+        hash r1 |> equal (hash r2)
+#endif
+
+    testCase "Multi-case unions of different types with the same shape are not equal" <| fun () ->
+        structuralEquals (box (ShapeMultiA1(1, "a"))) (box (ShapeMultiB1(1, "a"))) |> equal false
+        structuralEquals (box (ShapeMultiA2 1)) (box (ShapeMultiB2 1)) |> equal false
+        structuralEquals (box (ShapeMultiA1(1, "a"))) (box (ShapeMultiA1(1, "a"))) |> equal true
+
+#if FABLE_COMPILER
+    testCase "CompareTo of unions of different types with the same shape returns -1" <| fun () ->
+        (ShapeMultiA1(1, "a") :> IComparable).CompareTo(box (ShapeMultiB1(1, "a"))) |> equal -1
+        (ShapeMultiB1(1, "a") :> IComparable).CompareTo(box (ShapeMultiA1(1, "a"))) |> equal -1
+        (ShapeCaseA(1, "a") :> IComparable).CompareTo(box (ShapeCaseB(1, "a"))) |> equal -1
+        (ShapeCaseB(1, "a") :> IComparable).CompareTo(box (ShapeCaseA(1, "a"))) |> equal -1
+
+    testCase "Equals of a union called from JS accepts null" <| fun () ->
+        let isEqualToNull (u: obj) : bool = u?Equals(null)
+        isEqualToNull (PPair("a", 1.)) |> equal false
+        isEqualToNull PNone |> equal false
+        isEqualToNull (ShapeMultiA2 1) |> equal false
+        isEqualToNull (ShapeCaseA(1, "a")) |> equal false
+
+    testCase "Hash of a union is the hash of the base Union class" <| fun () ->
+        let values: obj list =
+            [ PNone
+              PInt 5
+              PPair("a", 1.5)
+              PPair(null, 1.)
+              PLong(5L, 1.5M)
+              PBool(true, 'a')
+              PRef(({ a = 1; b = 2 }: RTest), Some 2)
+              PNone2
+              PInt2 5
+              ShapeCaseA(1, "a")
+              ShapeMultiA2 1
+              SU1 3
+              SU2 "a"
+              GNode(GLeaf "a", GTagged(1, "b"))
+              FloatCase 1.5 ]
+
+        for value in values do
+            hash value |> equal (baseUnionHash value)
+#endif
 
   ]
