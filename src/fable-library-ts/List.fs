@@ -990,7 +990,7 @@ let insertAt (index: int) (y: 'T) (xs: 'T list) : 'T list =
 let insertManyAt (index: int) (ys: seq<'T>) (xs: 'T list) : 'T list =
     let mutable i = -1
     let mutable isDone = false
-    let ys = ofSeq ys
+    let ys = reverse (ofSeq ys)
 
     let result =
         (empty (), xs)
