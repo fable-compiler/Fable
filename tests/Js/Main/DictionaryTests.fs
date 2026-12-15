@@ -16,6 +16,17 @@ type DictKey =
     | Int of int
     | Str of string
 
+[<CustomEquality; NoComparison>]
+type CaseInsensitiveKey =
+    { v: string }
+
+    override this.Equals(o) =
+        match o with
+        | :? CaseInsensitiveKey as c -> c.v.ToLower() = this.v.ToLower()
+        | _ -> false
+
+    override this.GetHashCode() = this.v.ToLower().GetHashCode()
+
 type Table<'K, 'V when 'K: equality and 'K: not null> () =
 
     let dic = new Dictionary<'K,'V>()
@@ -525,4 +536,18 @@ let tests =
         dic.ContainsKey [| 1 |] |> equal true
         (dict [ [| 1 |], 1 ]).ContainsKey [| 1 |] |> equal true
         (readOnlyDict [ [| 1 |], 1 ]).ContainsKey [| 1 |] |> equal true
+
+    testCase "dict and readOnlyDict keep the first key and the last value of a duplicate key" <| fun _ ->
+        let d = dict [ { v = "A" }, 1; { v = "b" }, 3; { v = "a" }, 2 ]
+        [ for kv in d -> kv.Key.v, kv.Value ] |> equal [ "A", 2; "b", 3 ]
+        let r = readOnlyDict [ { v = "A" }, 1; { v = "a" }, 2 ]
+        [ for kv in r -> kv.Key.v, kv.Value ] |> equal [ "A", 2 ]
+        let t = dict [ (1, 1), "a"; (2, 2), "x"; (1, 1), "b" ]
+        [ for kv in t -> kv.Key, kv.Value ] |> equal [ (1, 1), "b"; (2, 2), "x" ]
+
+    testCase "Dictionary indexer setter keeps the first key of an equal key" <| fun _ ->
+        let d = Dictionary<CaseInsensitiveKey, int>()
+        d.[{ v = "A" }] <- 1
+        d.[{ v = "a" }] <- 2
+        [ for kv in d -> kv.Key.v, kv.Value ] |> equal [ "A", 2 ]
   ]

@@ -1204,7 +1204,14 @@ let private makeDictionaryWithKeyComparer makeKeyComparer (com: ICompiler) ctx r
     | _ -> Helper.GlobalCall("Map", t, [ sourceSeq ], isConstructor = true, ?loc = r)
 
 let makeDictionary (com: ICompiler) ctx r t sourceSeq =
-    makeDictionaryWithKeyComparer makeEqualityComparer com ctx r t sourceSeq
+    match t with
+    | DeclaredType(_, [ key; _ ]) when not (isCompatibleWithNativeComparison com key) ->
+        let dic =
+            makeEqualityComparer com ctx key
+            |> makeDictionaryWithComparer com None t (makeArray Any [])
+
+        Helper.LibCall(com, "MapUtil", "setItemsInDict", t, [ dic; sourceSeq ], ?loc = r)
+    | _ -> Helper.GlobalCall("Map", t, [ sourceSeq ], isConstructor = true, ?loc = r)
 
 let makeBclDictionary (com: ICompiler) ctx r t sourceSeq =
     makeDictionaryWithKeyComparer makeDefaultEqualityComparer com ctx r t sourceSeq

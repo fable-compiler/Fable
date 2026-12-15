@@ -152,3 +152,10 @@ export function getItemFromDictOrCreate<K, V>(map: IMapOrWeakMap<K, V>, key: K, 
   map.set(key, value);
   return value;
 }
+
+export function setItemsInDict<K, V, D extends IMapOrWeakMap<K, V>>(dict: D, pairs: Iterable<[K, V]>): D {
+  for (const [k, v] of pairs) {
+    dict.set(k, v);
+  }
+  return dict;
+}
