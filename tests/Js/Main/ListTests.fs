@@ -1024,6 +1024,16 @@ let tests =
         throwsAnyError (fun () -> List.insertManyAt -1 [0; 0] [1] |> ignore)
         throwsAnyError (fun () -> List.insertManyAt 2 [0; 0] [1] |> ignore)
 
+    for index in [0; 2; 5] do
+        testCase (sprintf "List.insertManyAt preserves insertion order at index %i" index) <| fun () ->
+            let xs = [1..5]
+            let ys = seq { 8; 9; 10 }
+            let expected = List.take index xs @ [8; 9; 10] @ List.skip index xs
+            equal expected (List.insertManyAt index ys xs)
+
+    testCase "List.insertManyAt preserves insertion order in an empty list" <| fun () ->
+        equal [8; 9; 10] (List.insertManyAt 0 (seq { 8; 9; 10 }) [])
+
     testCase "List.removeAt works" <| fun () ->
         // integer list
         equal [2; 3; 4; 5] (List.removeAt 0 [1..5])
