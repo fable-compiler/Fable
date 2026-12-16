@@ -141,12 +141,143 @@ type ShapeRecordA = { sx: int; sy: string }
 type ShapeRecordB = { sx: int; sy: string }
 type ShapeUnionA = ShapeCaseA of int * string
 type ShapeUnionB = ShapeCaseB of int * string
+type ShapeMultiA = ShapeMultiA1 of int * string | ShapeMultiA2 of int
+type ShapeMultiB = ShapeMultiB1 of int * string | ShapeMultiB2 of int
 type ConstructorRecord = { constructor: int; name: string }
 type FloatRecord = { f: float; s: string }
 type FloatUnion = FloatCase of float | OtherCase of string * int
 type OrderRecord = { zz: int; aa: int; mm: string }
 type DateRecord = { date: DateTime; offset: DateTimeOffset }
 exception Ex2 of code: int * msg: string
+
+type PrimRecord =
+    { pb: bool
+      pc: char
+      ps: string
+      pi: int
+      pu: uint8
+      pl: int64
+      pd: decimal
+      pg: bigint
+      pf: float32
+      pm: float<m>
+      pe: DayOfWeek }
+
+type PrimUnion =
+    | PNone
+    | PInt of int
+    | PPair of string * float
+    | PLong of int64 * decimal
+    | PBool of bool * char
+    | PRef of RTest * int option
+    | PNone2
+    | PInt2 of int
+
+type GenRecord<'T> = { g: 'T; n: int }
+
+type GenUnion<'T> =
+    | GLeaf of 'T
+    | GNode of GenUnion<'T> * GenUnion<'T>
+    | GTagged of int * 'T
+
+type other = { other: int; x: string }
+
+type ClassFieldRecord = { cf: MyClass; ck: int }
+
+type MixedRecord =
+    { arr: int[]
+      tup: int * string
+      lst: string list
+      opt: float option
+      inner: RTest
+      un: UTest
+      date: DateTime
+      map: Map<string, int> }
+
+type SpacedRecord = { ``my field``: int; ``other-field``: string }
+
+[<Struct>]
+type StructRecord = { sa: int; sb: string }
+
+[<Struct>]
+type StructUnion =
+    | SU1 of a: int
+    | SU2 of b: string
+
+[<NoComparison>]
+type NoCmpRecord = { nc: int; ns: string }
+
+#if FABLE_COMPILER
+[<Fable.Core.Emit("Object.getPrototypeOf(Object.getPrototypeOf($0)).GetHashCode.call($0)")>]
+let baseUnionHash (x: obj) : int = Fable.Core.Util.jsNative
+
+[<Fable.Core.Emit("Reflect.set($0, $1, $2)")>]
+let setJsProperty (x: obj) (name: string) (value: obj) : unit = Fable.Core.Util.jsNative
+#endif
+
+[<NoComparison>]
+type NoCmpUnion = NoCmpCase of int * string
+
+[<CustomEquality; NoComparison>]
+type FuzzyRecord =
+    { fz: int; fs: string }
+    override x.GetHashCode() = 7
+    override x.Equals(y: obj) =
+        match y with
+        | :? FuzzyRecord as y -> abs (x.fz - y.fz) <= 2
+        | _ -> false
+
+[<CustomEquality; CustomComparison>]
+type ReverseRecord =
+    { rv: int; rs: string }
+    override x.GetHashCode() = x.rv
+    override x.Equals(y: obj) =
+        match y with
+        | :? ReverseRecord as y -> x.rv = y.rv
+        | _ -> false
+    interface IComparable with
+        member x.CompareTo(y: obj) =
+            match y with
+            | :? ReverseRecord as y -> compare y.rv x.rv
+            | _ -> invalidArg "y" "cannot compare values of different types"
+
+[<StructuralEquality; CustomComparison>]
+type ReverseUnion =
+    | Rev of int * string
+    interface IComparable with
+        member x.CompareTo(y: obj) =
+            match x, y with
+            | Rev(a, _), (:? ReverseUnion as y) ->
+                let (Rev(b, _)) = y
+                compare b a
+            | _ -> invalidArg "y" "cannot compare values of different types"
+
+type CharFieldRecord = { dch: char; dn: int }
+
+type StringFieldRecord = { dst: string; dm: int }
+
+type BoolFloatFieldRecord = { dbo: bool; dfl: float }
+
+type DefaultHolder<'T>() =
+    let mutable value = Unchecked.defaultof<'T>
+    member _.Value = value
+
+type HashHook(onHash: unit -> unit) =
+    override _.GetHashCode() =
+        onHash ()
+        1
+    override this.Equals(other) = obj.ReferenceEquals(this, other)
+
+type MutableFieldRecord =
+    { mutable ma: int
+      mh: HashHook
+      mutable mc: int }
+
+type NumberNameRecord = { ``10``: int; ``9``: int }
+
+let defaultOf<'T> () = Unchecked.defaultof<'T>
+
+let zeroCreate<'T> (count: int) = Array.zeroCreate<'T> count
 
 let structuralEquals (a: 'T) (b: 'T) : bool = a = b
 
@@ -1121,5 +1252,424 @@ let tests =
         equal false (Ex2(1, "a") = Ex2(1, "b"))
         equal false (Ex2(2, "a") = Ex2(1, "a"))
         structuralEquals (box (Ex2(1, "a"))) (box (Ex 1)) |> equal false
+
+    testCase "Records compare every primitive field" <| fun () ->
+        let make () =
+            { pb = false; pc = 'b'; ps = "b"; pi = 1; pu = 1uy; pl = 1L; pd = 1M; pg = 1I; pf = 1.f; pm = 1.<m>; pe = DayOfWeek.Monday }
+        let r = make ()
+        let greater =
+            [ { r with pb = true }
+              { r with pc = 'c' }
+              { r with ps = "c" }
+              { r with pi = 2 }
+              { r with pu = 200uy }
+              { r with pl = 9007199254740993L }
+              { r with pd = 1.5M }
+              { r with pg = 2I }
+              { r with pf = 1.5f }
+              { r with pm = 1.5<m> }
+              { r with pe = DayOfWeek.Friday } ]
+        equal true (r = make ())
+        compare r (make ()) |> equal 0
+        hash r |> equal (hash (make ()))
+        genericEquals r (make ()) |> equal true
+        genericCompare r (make ()) |> equal 0
+        genericHash r |> equal (genericHash (make ()))
+        for g in greater do
+            equal false (r = g)
+            equal true (r <> g)
+            equal true (g = g)
+            compare r g |> equal -1
+            compare g r |> equal 1
+            equal true (r < g)
+            structuralEquals r g |> equal false
+            structuralCompare g r |> equal 1
+        equal false ({ r with pl = 9007199254740992L } = { r with pl = 9007199254740993L })
+        compare { r with pb = true; pc = 'a' } { r with pc = 'c' } |> equal 1
+        compare { r with pi = 2; pu = 0uy } { r with pu = 5uy } |> equal 1
+
+    testCase "Unions compare the tag first and then the fields of the case" <| fun () ->
+        let ordered =
+            [ PNone
+              PInt 1
+              PInt 2
+              PPair("a", 2.)
+              PPair("b", 1.)
+              PPair("b", 2.)
+              PLong(1L, 2M)
+              PLong(2L, 1M)
+              PLong(2L, 1.5M)
+              PBool(false, 'b')
+              PBool(true, 'a')
+              PBool(true, 'b')
+              PRef({ a = 1; b = 2 }, None)
+              PRef({ a = 1; b = 2 }, Some 1)
+              PRef({ a = 1; b = 3 }, None)
+              PNone2
+              PInt2 1
+              PInt2 2 ]
+        let copy =
+            [ PNone
+              PInt 1
+              PInt 2
+              PPair("a", 2.)
+              PPair("b", 1.)
+              PPair("b", 2.)
+              PLong(1L, 2M)
+              PLong(2L, 1M)
+              PLong(2L, 1.5M)
+              PBool(false, 'b')
+              PBool(true, 'a')
+              PBool(true, 'b')
+              PRef({ a = 1; b = 2 }, None)
+              PRef({ a = 1; b = 2 }, Some 1)
+              PRef({ a = 1; b = 3 }, None)
+              PNone2
+              PInt2 1
+              PInt2 2 ]
+        for i, a in List.indexed ordered do
+            for j, b in List.indexed copy do
+                equal (i = j) (a = b)
+                compare a b |> sign |> equal (compare i j)
+                structuralEquals a b |> equal (i = j)
+                structuralCompare a b |> sign |> equal (compare i j)
+                genericEquals a b |> equal (i = j)
+                if i = j then
+                    hash a |> equal (hash b)
+                    genericHash a |> equal (genericHash b)
+        List.sort (List.rev ordered) |> equal ordered
+        structuralEquals (box (PInt 1)) (box (PInt2 1)) |> equal false
+        structuralEquals (box (PInt 1)) (box 1) |> equal false
+
+    testCase "Null strings inside records and unions support equality, comparison and hashing" <| fun () ->
+        let r1: ShapeRecordA = { sx = 1; sy = null }
+        let r2: ShapeRecordA = { sx = 1; sy = null }
+        let r3: ShapeRecordA = { sx = 1; sy = "a" }
+        equal true (r1 = r2)
+        equal false (r1 = r3)
+        equal false (r3 = r1)
+        compare r1 r2 |> equal 0
+        compare r1 r3 |> equal -1
+        compare r3 r1 |> equal 1
+        hash r1 |> equal (hash r2)
+        equal true (PPair(null, 1.) = PPair(null, 1.))
+        equal false (PPair(null, 1.) = PPair("a", 1.))
+        compare (PPair(null, 1.)) (PPair(null, 1.)) |> equal 0
+        compare (PPair(null, 1.)) (PPair("a", 1.)) |> equal -1
+        compare (PPair("a", 1.)) (PPair(null, 1.)) |> equal 1
+        hash (PPair(null, 1.)) |> equal (hash (PPair(null, 1.)))
+
+    testCase "Hash of records and unions is consistent with equality" <| fun () ->
+        hash { f = -0.0; s = "a" } |> equal (hash { f = 0.0; s = "a" })
+        hash (FloatCase -0.0) |> equal (hash (FloatCase 0.0))
+        hash (OtherCase("a", 1)) |> equal (hash (OtherCase("a", 1)))
+        hash { a = 1; b = 2 } |> equal (hash { a = 1; b = 2 })
+        hash { a = 1; b = 2 } = hash { a = 2; b = 1 } |> equal false
+        hash (A 1) = hash (B 1) |> equal false
+        hash (PInt 1) = hash (PInt 2) |> equal false
+        hash (PPair("a", 1.)) = hash (PPair("b", 1.)) |> equal false
+        let d = Dictionary<PrimUnion, int>()
+        d.[PInt 1] <- 1
+        d.[PPair("a", 1.)] <- 2
+        d.[PNone] <- 3
+        d.[PInt 1] <- 4
+        d.Count |> equal 3
+        d.[PInt 1] |> equal 4
+        d.[PPair("a", 1.)] |> equal 2
+        d.ContainsKey(PInt2 1) |> equal false
+        let h = HashSet<FloatRecord>()
+        h.Add { f = 1.; s = "a" } |> equal true
+        h.Add { f = 1.; s = "a" } |> equal false
+        h.Add { f = 1.; s = "b" } |> equal true
+        h.Contains { f = 1.; s = "b" } |> equal true
+        Set.ofList [ PInt 2; PNone; PInt 1; PInt 2 ] |> Set.toList |> equal [ PNone; PInt 1; PInt 2 ]
+        Map.ofList [ { f = 2.; s = "a" }, 1; { f = 1.; s = "b" }, 2 ] |> Map.find { f = 1.; s = "b" } |> equal 2
+
+    testCase "Generic records and unions support equality, comparison and hashing" <| fun () ->
+        equal true ({ g = "a"; n = 1 } = { g = "a"; n = 1 })
+        equal false ({ g = "a"; n = 1 } = { g = "b"; n = 1 })
+        equal false ({ g = 1; n = 1 } = { g = 1; n = 2 })
+        equal false ({ g = nan; n = 1 } = { g = nan; n = 1 })
+        equal true ({ g = [ 1; 2 ]; n = 1 } = { g = [ 1; 2 ]; n = 1 })
+        equal true ({ g = [| 1; 2 |]; n = 1 } = { g = [| 1; 2 |]; n = 1 })
+        equal true ({ g = Some(1, "a"); n = 1 } = { g = Some(1, "a"); n = 1 })
+        compare { g = "a"; n = 2 } { g = "b"; n = 1 } |> equal -1
+        compare { g = nan; n = 1 } { g = nan; n = 1 } |> equal 0
+        compare { g = (1, "b"); n = 1 } { g = (1, "a"); n = 1 } |> equal 1
+        compare { g = { a = 1; b = 2 }; n = 1 } { g = { a = 1; b = 3 }; n = 0 } |> equal -1
+        hash { g = [| 1; 2 |]; n = 1 } |> equal (hash { g = [| 1; 2 |]; n = 1 })
+        hash { g = "a"; n = 1 } |> equal (hash { g = "a"; n = 1 })
+        let t1 = GNode(GLeaf "a", GNode(GTagged(1, "b"), GLeaf "c"))
+        let t2 = GNode(GLeaf "a", GNode(GTagged(1, "b"), GLeaf "c"))
+        let t3 = GNode(GLeaf "a", GNode(GTagged(2, "b"), GLeaf "c"))
+        equal true (t1 = t2)
+        equal false (t1 = t3)
+        compare t1 t2 |> equal 0
+        compare t1 t3 |> equal -1
+        compare t3 t1 |> equal 1
+        hash t1 |> equal (hash t2)
+        equal false (GLeaf nan = GLeaf nan)
+        compare (GLeaf nan) (GLeaf 1.) |> equal -1
+        compare (GTagged(1, 2.)) (GTagged(1, nan)) |> equal 1
+        structuralCompare (GLeaf 5) (GTagged(1, 1)) |> sign |> equal -1
+
+    testCase "Records with a type or field name that needs care in generated equality members work" <| fun () ->
+        let o1: other = { other = 1; x = "a" }
+        let o2: other = { other = 1; x = "a" }
+        let o3: other = { other = 1; x = "b" }
+        equal true (o1 = o2)
+        equal false (o1 = o3)
+        compare o1 o3 |> equal -1
+        compare o3 o1 |> equal 1
+        structuralEquals (box o1) (box { a = 1; b = 2 }) |> equal false
+        hash o1 |> equal (hash o2)
+        let s1 = { ``my field`` = 1; ``other-field`` = "a" }
+        equal true (s1 = { ``my field`` = 1; ``other-field`` = "a" })
+        equal false (s1 = { ``my field`` = 2; ``other-field`` = "a" })
+        compare s1 { ``my field`` = 1; ``other-field`` = "b" } |> equal -1
+        hash s1 |> equal (hash { ``my field`` = 1; ``other-field`` = "a" })
+
+    testCase "Records compare every field of a non primitive type" <| fun () ->
+        let make () =
+            { arr = [| 1; 2 |]
+              tup = (1, "a")
+              lst = [ "a"; "b" ]
+              opt = Some 1.
+              inner = { a = 1; b = 2 }
+              un = A 1
+              date = DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc)
+              map = Map [ "a", 1 ] }
+        let r = make ()
+        let greater =
+            [ { r with arr = [| 1; 3 |] }
+              { r with tup = (1, "b") }
+              { r with lst = [ "a"; "c" ] }
+              { r with opt = Some 2. }
+              { r with inner = { a = 1; b = 3 } }
+              { r with un = B 0 }
+              { r with date = r.date.AddSeconds 1. }
+              { r with map = Map [ "a", 2 ] } ]
+        equal true (r = make ())
+        compare r (make ()) |> equal 0
+        hash r |> equal (hash (make ()))
+        for g in greater do
+            equal false (r = g)
+            compare r g |> sign |> equal -1
+            compare g r |> sign |> equal 1
+            structuralEquals r g |> equal false
+        equal false ({ r with opt = None } = r)
+        compare { r with opt = None } r |> equal -1
+        equal false ({ r with opt = Some nan } = { r with opt = Some nan })
+
+    testCase "Records with a field that has no comparison support equality and hashing" <| fun () ->
+        let c = MyClass(1)
+        equal true ({ cf = c; ck = 1 } = { cf = c; ck = 1 })
+        equal false ({ cf = c; ck = 1 } = { cf = MyClass(1); ck = 1 })
+        equal false ({ cf = c; ck = 1 } = { cf = c; ck = 2 })
+        hash { cf = c; ck = 1 } |> equal (hash { cf = c; ck = 1 })
+
+    testCase "Struct records and unions support equality, comparison and hashing" <| fun () ->
+        equal true ({ sa = 1; sb = "a" } = { sa = 1; sb = "a" })
+        equal false ({ sa = 1; sb = "a" } = { sa = 1; sb = "b" })
+        compare { sa = 1; sb = "b" } { sa = 2; sb = "a" } |> equal -1
+        hash { sa = 1; sb = "a" } |> equal (hash { sa = 1; sb = "a" })
+        equal true (SU1 1 = SU1 1)
+        equal false (SU1 1 = SU1 2)
+        equal false (SU2 "a" = SU2 "b")
+        structuralCompare (SU1 5) (SU2 "a") |> sign |> equal -1
+        compare (SU2 "b") (SU2 "a") |> equal 1
+        hash (SU2 "a") |> equal (hash (SU2 "a"))
+
+    testCase "Custom equality and comparison of records and unions are kept" <| fun () ->
+        equal true ({ fz = 1; fs = "a" } = { fz = 3; fs = "b" })
+        equal false ({ fz = 1; fs = "a" } = { fz = 4; fs = "a" })
+        hash { fz = 1; fs = "a" } |> equal 7
+        equal true ({ rv = 1; rs = "a" } = { rv = 1; rs = "b" })
+        equal false ({ rv = 1; rs = "a" } = { rv = 2; rs = "a" })
+        compare { rv = 1; rs = "a" } { rv = 2; rs = "a" } |> equal 1
+        compare { rv = 1; rs = "a" } { rv = 1; rs = "b" } |> equal 0
+        hash { rv = 5; rs = "a" } |> equal 5
+        List.sort [ { rv = 1; rs = "a" }; { rv = 3; rs = "a" }; { rv = 2; rs = "a" } ]
+        |> List.map (fun r -> r.rv)
+        |> equal [ 3; 2; 1 ]
+        equal true (Rev(1, "a") = Rev(1, "a"))
+        equal false (Rev(1, "a") = Rev(1, "b"))
+        compare (Rev(1, "a")) (Rev(2, "a")) |> equal 1
+        compare (Rev(1, "a")) (Rev(1, "b")) |> equal 0
+        hash (Rev(1, "a")) |> equal (hash (Rev(1, "a")))
+        equal true ({ nc = 1; ns = "a" } = { nc = 1; ns = "a" })
+        equal false ({ nc = 1; ns = "a" } = { nc = 1; ns = "b" })
+        hash { nc = 1; ns = "a" } |> equal (hash { nc = 1; ns = "a" })
+        equal true (NoCmpCase(1, "a") = NoCmpCase(1, "a"))
+        equal false (NoCmpCase(1, "a") = NoCmpCase(2, "a"))
+        hash (NoCmpCase(1, "a")) |> equal (hash (NoCmpCase(1, "a")))
+
+    testCase "Records with a char field that holds a default value support hashing and comparison" <| fun () ->
+        let chars = [ DefaultHolder<char>().Value; defaultOf<char> (); (zeroCreate<char> 1).[0] ]
+        for c in chars do
+            let r = { dch = c; dn = 1 }
+            hash r |> equal (hash { dch = c; dn = 1 })
+            equal true (r = { dch = c; dn = 1 })
+            compare r { dch = 'a'; dn = 1 } |> equal -1
+            compare { dch = 'a'; dn = 1 } r |> equal 1
+            HashSet<CharFieldRecord>([ r; { dch = c; dn = 1 } ]).Count |> equal 1
+            List.distinct [ r; { dch = 'a'; dn = 1 }; { dch = c; dn = 1 } ] |> List.length |> equal 2
+            let d = Dictionary<CharFieldRecord, int>()
+            d.[r] <- 1
+            d.ContainsKey { dch = c; dn = 1 } |> equal true
+            List.sort [ { dch = 'a'; dn = 1 }; r ]
+            |> List.map (fun x -> x.dch = 'a')
+            |> equal [ false; true ]
+
+    testCase "Records with a string field treat a missing environment variable as null" <| fun () ->
+        let missing = Environment.GetEnvironmentVariable "__FABLE_NON_EXISTENT_VAR__"
+        let r = { dst = missing; dm = 1 }
+        let n = { dst = null; dm = 1 }
+        equal true (r = n)
+        equal true (n = r)
+        r.Equals n |> equal true
+        compare r n |> equal 0
+        compare n r |> equal 0
+        compare r { dst = "a"; dm = 1 } |> equal -1
+        hash r |> equal (hash n)
+        let d = Dictionary<StringFieldRecord, int>()
+        d.[n] <- 1
+        d.ContainsKey r |> equal true
+        List.distinct [ n; r ] |> List.length |> equal 1
+        HashSet<StringFieldRecord>([ n; r ]).Count |> equal 1
+
+#if FABLE_COMPILER
+    testCase "Records treat undefined and null as equal in bool and number fields" <| fun () ->
+        let missing: obj = box (Environment.GetEnvironmentVariable "__FABLE_NON_EXISTENT_VAR__")
+        let r = { dbo = unbox missing; dfl = unbox missing }
+        let n = { dbo = unbox null; dfl = unbox null }
+        equal true (r = n)
+        equal true (n = r)
+        compare r n |> equal 0
+        hash r |> equal (hash n)
+        List.distinct [ n; r ] |> List.length |> equal 1
+#endif
+
+    testCase "Hash of a record reads the fields before the hash of a field can change them" <| fun () ->
+        let target = ref Unchecked.defaultof<MutableFieldRecord>
+        let hook = HashHook(fun () -> target.Value.mc <- target.Value.mc + 1)
+        target.Value <- { ma = 1; mh = hook; mc = 1 }
+        let h = hash target.Value
+        target.Value.mc |> equal 2
+        h |> equal (hash { ma = 1; mh = HashHook(ignore); mc = 1 })
+
+#if FABLE_COMPILER
+    testCase "Hash of a record with a mutable field ignores a property that JS code adds" <| fun () ->
+        let hook = HashHook(ignore)
+        let r1 = { ma = 1; mh = hook; mc = 1 }
+        let r2 = { ma = 1; mh = hook; mc = 1 }
+        hash r1 |> equal (baseUnionHash r1)
+        setJsProperty r2 "extra" 1
+        equal true (r1 = r2)
+        hash r1 |> equal (hash r2)
+        HashSet<MutableFieldRecord>([ r1; r2 ]).Count |> equal 1
+#endif
+
+    testCase "Records with number-like field names compare the fields in declaration order" <| fun () ->
+        compare { ``10`` = 1; ``9`` = 2 } { ``10`` = 2; ``9`` = 1 } |> equal -1
+        compare { ``10`` = 2; ``9`` = 1 } { ``10`` = 1; ``9`` = 2 } |> equal 1
+        compare { ``10`` = 1; ``9`` = 1 } { ``10`` = 1; ``9`` = 2 } |> equal -1
+        equal true ({ ``10`` = 1; ``9`` = 2 } = { ``10`` = 1; ``9`` = 2 })
+        equal false ({ ``10`` = 1; ``9`` = 2 } = { ``10`` = 2; ``9`` = 1 })
+        hash { ``10`` = 1; ``9`` = 2 } |> equal (hash { ``10`` = 1; ``9`` = 2 })
+        List.sort [ { ``10`` = 2; ``9`` = 1 }; { ``10`` = 1; ``9`` = 2 } ]
+        |> List.map (fun r -> r.``10``)
+        |> equal [ 1; 2 ]
+
+    testCase "CompareTo and Equals of a record accept null" <| fun () ->
+        let r: ShapeRecordA = { sx = 1; sy = "a" }
+        (r :> System.IComparable).CompareTo(null) |> equal 1
+        r.Equals(null) |> equal false
+
+    testCase "CompareTo and Equals of a union accept null" <| fun () ->
+        let u = PPair("a", 1.)
+        (u :> System.IComparable).CompareTo(null) |> equal 1
+        u.Equals(null) |> equal false
+        (ShapeCaseA(1, "a") :> System.IComparable).CompareTo(null) |> equal 1
+        (ShapeCaseA(1, "a")).Equals(null) |> equal false
+
+    testCase "Unions with a field that holds a default value support equality and comparison" <| fun () ->
+        let c = defaultOf<char> ()
+        equal true (PBool(true, c) = PBool(true, c))
+        compare (PBool(true, c)) (PBool(true, 'a')) |> equal -1
+        compare (PBool(true, 'a')) (PBool(true, c)) |> equal 1
+        hash (PBool(true, c)) |> equal (hash (PBool(true, c)))
+        let i = defaultOf<int> ()
+        equal true (PInt i = PInt i)
+        compare (PInt i) (PInt 0) |> equal -(compare (PInt 0) (PInt i))
+        compare (PInt i) (PInt 5) |> equal -1
+        compare (PInt 5) (PInt i) |> equal 1
+        let missing = Environment.GetEnvironmentVariable "__FABLE_NON_EXISTENT_VAR__"
+        equal true (PPair(missing, 1.) = PPair(null, 1.))
+        equal true (PPair(null, 1.) = PPair(missing, 1.))
+        compare (PPair(missing, 1.)) (PPair(null, 1.)) |> equal 0
+        compare (PPair(missing, 1.)) (PPair("a", 1.)) |> equal -1
+        hash (PPair(missing, 1.)) |> equal (hash (PPair(null, 1.)))
+
+// The TypeScript output of the default value of a struct union has type errors.
+#if !FABLE_COMPILER_TYPESCRIPT
+    testCase "Default values of a struct union support equality, comparison and hashing" <| fun () ->
+        let d1 = Unchecked.defaultof<StructUnion>
+        let d2 = (Array.zeroCreate<StructUnion> 1).[0]
+        equal true (d1 = d2)
+        compare d1 d2 |> equal 0
+        hash d1 |> equal (hash d2)
+        equal true ([| d1 |] = [| d2 |])
+        List.distinct [ d1; d2; SU1 1 ] |> List.length |> equal 2
+        let _, o1 = Dictionary<int, StructUnion>().TryGetValue 1
+        equal true (o1 = d1)
+        compare o1 d1 |> equal 0
+        let r1 = Unchecked.defaultof<Result<int, string>>
+        let r2 = Unchecked.defaultof<Result<int, string>>
+        equal true (r1 = r2)
+        compare r1 r2 |> equal 0
+        hash r1 |> equal (hash r2)
+#endif
+
+    testCase "Multi-case unions of different types with the same shape are not equal" <| fun () ->
+        structuralEquals (box (ShapeMultiA1(1, "a"))) (box (ShapeMultiB1(1, "a"))) |> equal false
+        structuralEquals (box (ShapeMultiA2 1)) (box (ShapeMultiB2 1)) |> equal false
+        structuralEquals (box (ShapeMultiA1(1, "a"))) (box (ShapeMultiA1(1, "a"))) |> equal true
+
+#if FABLE_COMPILER
+    testCase "CompareTo of unions of different types with the same shape returns -1" <| fun () ->
+        (ShapeMultiA1(1, "a") :> IComparable).CompareTo(box (ShapeMultiB1(1, "a"))) |> equal -1
+        (ShapeMultiB1(1, "a") :> IComparable).CompareTo(box (ShapeMultiA1(1, "a"))) |> equal -1
+        (ShapeCaseA(1, "a") :> IComparable).CompareTo(box (ShapeCaseB(1, "a"))) |> equal -1
+        (ShapeCaseB(1, "a") :> IComparable).CompareTo(box (ShapeCaseA(1, "a"))) |> equal -1
+
+    testCase "Equals of a union called from JS accepts null" <| fun () ->
+        let isEqualToNull (u: obj) : bool = u?Equals(null)
+        isEqualToNull (PPair("a", 1.)) |> equal false
+        isEqualToNull PNone |> equal false
+        isEqualToNull (ShapeMultiA2 1) |> equal false
+        isEqualToNull (ShapeCaseA(1, "a")) |> equal false
+
+    testCase "Hash of a union is the hash of the base Union class" <| fun () ->
+        let values: obj list =
+            [ PNone
+              PInt 5
+              PPair("a", 1.5)
+              PPair(null, 1.)
+              PLong(5L, 1.5M)
+              PBool(true, 'a')
+              PRef(({ a = 1; b = 2 }: RTest), Some 2)
+              PNone2
+              PInt2 5
+              ShapeCaseA(1, "a")
+              ShapeMultiA2 1
+              SU1 3
+              SU2 "a"
+              GNode(GLeaf "a", GTagged(1, "b"))
+              FloatCase 1.5 ]
+
+        for value in values do
+            hash value |> equal (baseUnionHash value)
+#endif
 
   ]
