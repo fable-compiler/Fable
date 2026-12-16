@@ -17,14 +17,14 @@
       "rollForward": false
     },
     "fsharp-analyzers": {
-      "version": "0.43.0",
+      "version": "0.43.1",
       "commands": [
         "fsharp-analyzers"
       ],
       "rollForward": false
     },
     "easybuild.shipit": {
-      "version": "3.3.2",
+      "version": "4.0.0",
       "commands": [
         "shipit"
       ],
