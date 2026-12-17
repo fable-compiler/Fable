@@ -1,5 +1,6 @@
 ---
 last_commit_released: 6c9f84159b4c3865779ca1ac34fdd3a61ab52707
+pre_release: beta
 updaters:
   - package.json:
       file: package.json
