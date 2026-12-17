@@ -805,6 +805,44 @@ let tests =
         tryParse Int32.TryParse 0 "é" |> equal (false, 0)
         tryParse Int32.TryParse 0 "𝟙" |> equal (false, 0)
 
+    testCase "Integer conversions read plain decimal strings" <| fun () ->
+        int "0" |> equal 0
+        int "+0" |> equal 0
+        int "5" |> equal 5
+        int "+5" |> equal 5
+        int "-5" |> equal -5
+        int "007" |> equal 7
+        int "-007" |> equal -7
+        int "+007" |> equal 7
+        int "123456789" |> equal 123456789
+        int "-123456789" |> equal -123456789
+        int "2147483647" |> equal Int32.MaxValue
+        int "-2147483648" |> equal Int32.MinValue
+        int "000000000000002147483647" |> equal Int32.MaxValue
+        sbyte "127" |> equal 127y
+        sbyte "-128" |> equal -128y
+        byte "255" |> equal 255uy
+        byte "+255" |> equal 255uy
+        byte "0255" |> equal 255uy
+        int16 "32767" |> equal 32767s
+        int16 "-32768" |> equal -32768s
+        uint16 "65535" |> equal 65535us
+        uint32 "4294967295" |> equal UInt32.MaxValue
+        uint32 "+5" |> equal 5u
+        int64 "5" |> equal 5L
+        int64 "+5" |> equal 5L
+        int64 "-5" |> equal -5L
+        int64 "-007" |> equal -7L
+        int64 "999999999999999" |> equal 999999999999999L
+        int64 "-999999999999999" |> equal -999999999999999L
+        int64 "1234567890123456" |> equal 1234567890123456L
+        int64 "9007199254740993" |> equal 9007199254740993L
+        int64 "9223372036854775807" |> equal Int64.MaxValue
+        int64 "-9223372036854775808" |> equal Int64.MinValue
+        uint64 "999999999999999" |> equal 999999999999999UL
+        uint64 "99999999999999999" |> equal 99999999999999999UL
+        uint64 "18446744073709551615" |> equal UInt64.MaxValue
+
     testCase "Integer conversions read a negative zero as zero" <| fun () ->
         1.0 / float (int "-0") |> equal Double.PositiveInfinity
         1.0 / float (sbyte "-0") |> equal Double.PositiveInfinity
@@ -823,6 +861,155 @@ let tests =
         UInt32.Parse "-0" |> equal 0u
         UInt64.Parse "-0" |> equal 0UL
         Int64.Parse "-0" |> equal 0L
+
+    testCase "Integer conversions of plain decimal strings check the range of each width" <| fun () ->
+        raisedExceptionType (fun () -> sbyte "128") |> equal "OverflowException"
+        raisedExceptionType (fun () -> sbyte "-129") |> equal "OverflowException"
+        raisedExceptionType (fun () -> byte "256") |> equal "OverflowException"
+        raisedExceptionType (fun () -> byte "-1") |> equal "OverflowException"
+        raisedExceptionType (fun () -> int16 "32768") |> equal "OverflowException"
+        raisedExceptionType (fun () -> int16 "-32769") |> equal "OverflowException"
+        raisedExceptionType (fun () -> uint16 "65536") |> equal "OverflowException"
+        raisedExceptionType (fun () -> uint16 "-1") |> equal "OverflowException"
+        raisedExceptionType (fun () -> int "2147483648") |> equal "OverflowException"
+        raisedExceptionType (fun () -> int "-2147483649") |> equal "OverflowException"
+        raisedExceptionType (fun () -> int "999999999999999") |> equal "OverflowException"
+        raisedExceptionType (fun () -> uint32 "4294967296") |> equal "OverflowException"
+        raisedExceptionType (fun () -> uint32 "-1") |> equal "OverflowException"
+        raisedExceptionType (fun () -> uint32 "-007") |> equal "OverflowException"
+        raisedExceptionType (fun () -> uint64 "-1") |> equal "OverflowException"
+        raisedExceptionType (fun () -> uint64 "-007") |> equal "OverflowException"
+        raisedExceptionType (fun () -> int64 "9223372036854775808") |> equal "OverflowException"
+        raisedExceptionType (fun () -> SByte.Parse "128") |> equal "OverflowException"
+        raisedExceptionType (fun () -> Byte.Parse "-1") |> equal "OverflowException"
+        raisedExceptionType (fun () -> Int16.Parse "-32769") |> equal "OverflowException"
+        raisedExceptionType (fun () -> UInt16.Parse "65536") |> equal "OverflowException"
+        raisedExceptionType (fun () -> Int32.Parse "999999999999999") |> equal "OverflowException"
+        raisedExceptionType (fun () -> UInt32.Parse "-007") |> equal "OverflowException"
+        raisedExceptionType (fun () -> UInt64.Parse "-007") |> equal "OverflowException"
+        tryParse Byte.TryParse 5uy "256" |> equal (false, 0uy)
+        tryParse UInt32.TryParse 5u "-1" |> equal (false, 0u)
+        SByte.Parse "-128" |> equal -128y
+        Byte.Parse "255" |> equal 255uy
+        Int16.Parse "-32768" |> equal -32768s
+        UInt16.Parse "65535" |> equal 65535us
+        UInt32.Parse "4294967295" |> equal UInt32.MaxValue
+
+    testCase "Integer conversions reject strings that only look like plain decimals" <| fun () ->
+        for s in [ ""; "+"; "-"; "--5"; "+-5"; "-+5"; "5-"; "5+"; "1e2"; "1.0"; "1 2"; "\uff15"; "\u0665"; "5a"; "/5"; ":5" ] do
+            raisedExceptionType (fun () -> int s) |> equal "FormatException"
+            raisedExceptionType (fun () -> byte s) |> equal "FormatException"
+            raisedExceptionType (fun () -> uint32 s) |> equal "FormatException"
+            raisedExceptionType (fun () -> int64 s) |> equal "FormatException"
+            raisedExceptionType (fun () -> uint64 s) |> equal "FormatException"
+            raisedExceptionType (fun () -> Int32.Parse s) |> equal "FormatException"
+            raisedExceptionType (fun () -> Int64.Parse s) |> equal "FormatException"
+            raisedExceptionType (fun () -> Convert.ToInt32 s) |> equal "FormatException"
+            Int32.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture) |> equal (false, 0)
+            Int64.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture) |> equal (false, 0L)
+        raisedExceptionType (fun () -> int (null: string)) |> equal "ArgumentNullException"
+        raisedExceptionType (fun () -> int64 (null: string)) |> equal "ArgumentNullException"
+
+    testCase "Integer Parse reads plain decimal strings with each NumberStyles" <| fun () ->
+        Int32.Parse "5" |> equal 5
+        Int32.Parse "+5" |> equal 5
+        Int32.Parse "-5" |> equal -5
+        Int32.Parse "-007" |> equal -7
+        Int64.Parse "-007" |> equal -7L
+        Int64.Parse "999999999999999" |> equal 999999999999999L
+        Int64.Parse "-12345678901234567" |> equal -12345678901234567L
+        UInt64.Parse "+5" |> equal 5UL
+        Convert.ToInt32 "+5" |> equal 5
+        Convert.ToInt64 "-5" |> equal -5L
+        tryParse Int32.TryParse 0 "+123456789" |> equal (true, 123456789)
+        tryParse Int64.TryParse 0L "-123456789012345" |> equal (true, -123456789012345L)
+        Int32.Parse("5", NumberStyles.None) |> equal 5
+        Int64.Parse("5", NumberStyles.None) |> equal 5L
+        Int32.Parse("5", NumberStyles.AllowTrailingSign) |> equal 5
+        Int32.Parse("5-", NumberStyles.AllowTrailingSign) |> equal -5
+        Int32.Parse("-5", NumberStyles.AllowLeadingSign) |> equal -5
+        Int32.Parse("-5", NumberStyles.AllowLeadingSign ||| NumberStyles.AllowTrailingSign) |> equal -5
+        Int32.Parse("10", NumberStyles.HexNumber) |> equal 16
+        Int64.Parse("10", NumberStyles.HexNumber) |> equal 16L
+        Int32.Parse("10", NumberStyles.BinaryNumber) |> equal 2
+        Convert.ToInt32("10", 16) |> equal 16
+        Convert.ToInt32("10", 8) |> equal 8
+        Convert.ToInt32("10", 2) |> equal 2
+        Convert.ToInt32("10", 10) |> equal 10
+        Convert.ToInt64("10", 16) |> equal 16L
+        for s in [ "+5"; "-5" ] do
+            raisedExceptionType (fun () -> Int32.Parse(s, NumberStyles.None)) |> equal "FormatException"
+            raisedExceptionType (fun () -> Int64.Parse(s, NumberStyles.None)) |> equal "FormatException"
+            raisedExceptionType (fun () -> Int32.Parse(s, NumberStyles.AllowTrailingSign)) |> equal "FormatException"
+            raisedExceptionType (fun () -> Int32.Parse(s, NumberStyles.HexNumber)) |> equal "FormatException"
+            Int32.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture) |> equal (false, 0)
+
+    testCase "Float conversions read plain decimal strings" <| fun () ->
+        let parse (s: string) = Double.Parse(s, CultureInfo.InvariantCulture)
+        for read in [ float; parse ] do
+            read "0" |> equal 0.0
+            1.0 / read "0" |> equal Double.PositiveInfinity
+            1.0 / read "+0" |> equal Double.PositiveInfinity
+            1.0 / read "-0" |> equal Double.NegativeInfinity
+            1.0 / read "-0.0" |> equal Double.NegativeInfinity
+            1.0 / read "-00.00" |> equal Double.NegativeInfinity
+            read "5" |> equal 5.0
+            read "+5" |> equal 5.0
+            read "-5" |> equal -5.0
+            read "007" |> equal 7.0
+            read "1.5" |> equal 1.5
+            read "+1.5" |> equal 1.5
+            read "-1.5" |> equal -1.5
+            read "5." |> equal 5.0
+            read "-5." |> equal -5.0
+            read ".5" |> equal 0.5
+            read "-.5" |> equal -0.5
+            read "00.50" |> equal 0.5
+            read "0.1" |> equal 0.1
+            read "0.30000000000000004" |> equal 0.30000000000000004
+            read "9007199254740993" |> equal 9007199254740992.0
+            read "123456789012345678901234567890" |> equal 1.2345678901234568e29
+            for s in [ ""; "+"; "-"; "."; "-."; "+."; "1.2.3"; "1..2"; "--1"; "+-1"; "1-"; "1.5x"; "\uff11"; "/1"; ":1" ] do
+                raisedExceptionType (fun () -> read s) |> equal "FormatException"
+        raisedExceptionType (fun () -> float (null: string)) |> equal "ArgumentNullException"
+        float "1_0.5" |> equal 10.5
+        float "1_5" |> equal 15.0
+        float32 "0.1" |> equal 0.1f
+        float32 "16777217" |> equal 16777216.0f
+        Single.Parse("0.1", CultureInfo.InvariantCulture) |> equal 0.1f
+        1.0f / Single.Parse("-0", CultureInfo.InvariantCulture) |> equal Single.NegativeInfinity
+        tryParseFloat "-1.5" |> equal (true, -1.5)
+        tryParseFloat "1.2.3" |> equal (false, 0.0)
+
+    testCase "Double.Parse reads plain decimal strings with each NumberStyles" <| fun () ->
+        let parse (s: string) (style: NumberStyles) = Double.Parse(s, style, CultureInfo.InvariantCulture)
+        parse "5" NumberStyles.None |> equal 5.0
+        parse "5" NumberStyles.Integer |> equal 5.0
+        parse "-5" NumberStyles.Integer |> equal -5.0
+        1.0 / parse "-0" NumberStyles.Integer |> equal Double.NegativeInfinity
+        parse "5." NumberStyles.AllowDecimalPoint |> equal 5.0
+        parse ".5" NumberStyles.AllowDecimalPoint |> equal 0.5
+        parse "0.1" NumberStyles.AllowDecimalPoint |> equal 0.1
+        parse "-1.5" NumberStyles.Number |> equal -1.5
+        parse "-1.5" (NumberStyles.AllowLeadingSign ||| NumberStyles.AllowDecimalPoint) |> equal -1.5
+        for s, style in
+            [ "-5", NumberStyles.None
+              "+5", NumberStyles.None
+              "5.", NumberStyles.None
+              "5.", NumberStyles.Integer
+              ".5", NumberStyles.Integer
+              "-.5", NumberStyles.Integer
+              "0.1", NumberStyles.Integer
+              "-5.", NumberStyles.AllowDecimalPoint
+              "-.5", NumberStyles.AllowDecimalPoint
+              "+5", NumberStyles.AllowDecimalPoint
+              "-5", NumberStyles.AllowTrailingSign
+              " 5", NumberStyles.AllowLeadingSign ||| NumberStyles.AllowDecimalPoint
+              "5 ", NumberStyles.AllowLeadingSign ||| NumberStyles.AllowDecimalPoint ] do
+            raisedExceptionType (fun () -> parse s style) |> equal "FormatException"
+        (fun () -> parse "10" (NumberStyles.AllowHexSpecifier ||| NumberStyles.AllowLeadingSign ||| NumberStyles.AllowDecimalPoint)) |> throwsAnyError
+        Double.TryParse("-1.5", NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture) |> equal (false, 0.0)
+        Double.TryParse("1.5", NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture) |> equal (true, 1.5)
 
     testCase "BigInt.TryParse works" <| fun () ->
         tryParse bigint.TryParse 0I "4234523548923954" |> equal (true, 4234523548923954I)

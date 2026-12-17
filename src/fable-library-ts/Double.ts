@@ -7,8 +7,47 @@ const symbolRegex = /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u
 
 const defaultStyle = NumberStyles.Float | NumberStyles.AllowThousands;
 
+const plainDecimalStyles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+
+const charPlus = 43;
+const charMinus = 45;
+const charDot = 46;
+const charZero = 48;
+const charNine = 57;
+
+// Returns NaN unless the string is an optional sign, digits and at most one decimal point, which JS reads like .NET
+function parsePlainDecimal(str: string, style: number): number {
+  if ((style & (plainDecimalStyles | NumberStyles.AllowHexSpecifier)) !== plainDecimalStyles) {
+    return NaN;
+  }
+  if (typeof str !== "string") {
+    return NaN;
+  }
+  const len = str.length;
+  const first = str.charCodeAt(0);
+  let digits = 0;
+  let points = 0;
+  const signed = first === charPlus || first === charMinus;
+  for (let i = signed ? 1 : 0; i < len; i++) {
+    const c = str.charCodeAt(i);
+    if (c >= charZero && c <= charNine) {
+      digits++;
+    } else if (c === charDot && points === 0) {
+      points = 1;
+    } else {
+      return NaN;
+    }
+  }
+  return digits > 0 ? Number(str) : NaN;
+}
+
 export function tryParse(str: string, style: number, defValue: FSharpRef<number>): boolean {
   if (str != null) {
+    const plain = parsePlainDecimal(str, style);
+    if (!Number.isNaN(plain)) {
+      defValue.contents = plain;
+      return true;
+    }
     const parts = splitNumber(str, style);
     if (parts !== undefined) {
       const value = Number.parseFloat(parts.digits);
@@ -26,6 +65,12 @@ export function tryParse(str: string, style: number, defValue: FSharpRef<number>
 }
 
 export function parse(str: string, style: number = defaultStyle): number {
+  if (str != null) {
+    const plain = parsePlainDecimal(str, style);
+    if (!Number.isNaN(plain)) {
+      return plain;
+    }
+  }
   const defValue = new FSharpRef(0);
   if (tryParse(str, style, defValue)) {
     return defValue.contents;
@@ -49,7 +94,7 @@ export function parseSingle(str: string, style?: number): number {
 }
 
 export function parseIgnoringUnderscores(str: string): number {
-  return parse(str == null ? str : str.replace(/_/g, ""), NumberStyles.Float);
+  return parse(str == null || (typeof str === "string" && !str.includes("_")) ? str : str.replace(/_/g, ""), NumberStyles.Float);
 }
 
 // JS Number.isFinite function evals false for NaN
