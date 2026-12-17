@@ -1,5 +1,5 @@
 ---
-last_commit_released: 0c9c4d4253d66dd8b78dce54e5b0ddf615d8f9eb
+last_commit_released: a425ae7261f8f8f940065a57105fc8ff87cf7d7b
 pre_release: beta
 include:
   - ../Fable.Transforms/
@@ -20,6 +20,28 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 4.0.0-beta.11 - 2026-12-17
+
+### 🏗️ Breaking changes
+
+* *(js/ts)* Start fable-library 3 beta pre-releases (#5467) ([a425ae72](https://github.com/fable-compiler/Fable/commit/a425ae7261f8f8f940065a57105fc8ff87cf7d7b))
+
+### 🐞 Bug Fixes
+
+* Preserve insertion order in `List.insertManyAt` (#5456) ([f5a81f05](https://github.com/fable-compiler/Fable/commit/f5a81f059426f3cd79c600772b37f762a7475859))
+* *(dart/beam)* Print float literals with an exponent correctly (#5452) ([41660692](https://github.com/fable-compiler/Fable/commit/416606926141e0c327fe630e7a6755bef8f2c293))
+* *(js/ts)* Keep the last value of a duplicate key in `dict` (#5455) ([649e57b8](https://github.com/fable-compiler/Fable/commit/649e57b8a5d26c2bd31fdafece594ff70fc3e9c3))
+* *(js/ts)* Read `"-0"` as zero in integer conversions ([91df3479](https://github.com/fable-compiler/Fable/commit/91df34797e175e35a70449a5baf0d669a0bbf7d1))
+* *(js/ts/python)* Read and write `File` text like .NET (#5450) ([a4e996ea](https://github.com/fable-compiler/Fable/commit/a4e996eab56d9c93809745e7fedaab12fdf00332))
+
+### ⚡ Performance Improvements
+
+* *(js/ts)* Generate equality members for records and unions (#5464) ([136f22d6](https://github.com/fable-compiler/Fable/commit/136f22d678989400a7a958bcf9070800aaabce8a))
+* *(js/ts)* Add a fast path to parse plain decimal strings ([40135262](https://github.com/fable-compiler/Fable/commit/40135262b1d672aef3417aa76e8de5c35ecc0132))
+* *(js/ts)* Skip `toStringOrEmpty` in `StringBuilder.Append(string)` (#5466) ([98939cc6](https://github.com/fable-compiler/Fable/commit/98939cc619b2f43110d7cdbcc5ead712fcb01b0c))
+
+<strong><small>[View changes on Github](https://github.com/fable-compiler/Fable/compare/0c9c4d4253d66dd8b78dce54e5b0ddf615d8f9eb..a425ae7261f8f8f940065a57105fc8ff87cf7d7b)</small></strong>
 
 ## 4.0.0-beta.10 - 2026-12-12
 

@@ -1,5 +1,5 @@
 ---
-last_commit_released: 0c9c4d4253d66dd8b78dce54e5b0ddf615d8f9eb
+last_commit_released: a425ae7261f8f8f940065a57105fc8ff87cf7d7b
 pre_release: beta
 include:
   - ../Fable.Core/
@@ -16,6 +16,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 5.0.0-beta.4 - 2026-12-17
+
+### 🐞 Bug Fixes
+
+* *(dart/beam)* Print float literals with an exponent correctly (#5452) ([41660692](https://github.com/fable-compiler/Fable/commit/416606926141e0c327fe630e7a6755bef8f2c293))
+* *(js/ts)* Keep the last value of a duplicate key in `dict` (#5455) ([649e57b8](https://github.com/fable-compiler/Fable/commit/649e57b8a5d26c2bd31fdafece594ff70fc3e9c3))
+
+### ⚡ Performance Improvements
+
+* *(js/ts)* Generate equality members for records and unions (#5464) ([136f22d6](https://github.com/fable-compiler/Fable/commit/136f22d678989400a7a958bcf9070800aaabce8a))
+
+<strong><small>[View changes on Github](https://github.com/fable-compiler/Fable/compare/0c9c4d4253d66dd8b78dce54e5b0ddf615d8f9eb..a425ae7261f8f8f940065a57105fc8ff87cf7d7b)</small></strong>
 
 ## 5.0.0-beta.3 - 2026-12-12
 
