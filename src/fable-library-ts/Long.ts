@@ -1,4 +1,4 @@
-import { checkIntegerStyle, getPrefix, parseOverflow, splitFSharpInteger, splitRadixDigits } from "./Int32.ts";
+import { checkIntegerStyle, getPrefix, parseOverflow, parseShortDecimal, shortDecimalStyles, splitFSharpInteger, splitRadixDigits } from "./Int32.ts";
 import { integerDigits, NumberStyles, radixStyles, splitNumber } from "./NumberStyles.ts";
 import { FSharpRef } from "./Types.ts";
 import { Exception } from "./Util.ts";
@@ -29,9 +29,20 @@ function checkRange(v: bigint, radix: number, unsigned: boolean, bitsize: number
   throw parseOverflow(unsigned, bitsize);
 }
 
+// parseShortDecimal reads at most 15 digits, so only the sign can put its value out of range
+function isShortInRange(v: number, unsigned: boolean, bitsize: number): boolean {
+  return bitsize === 64 && (unsigned ? v >= 0 : v === v);
+}
+
 export function fromString(str: string, unsigned: boolean, bitsize: number, radix?: number): bigint {
   if (str == null) {
     throw ArgumentNullException_$ctor_Z721C83C5("s");
+  }
+  if (radix == null) {
+    const v = parseShortDecimal(str);
+    if (isShortInRange(v, unsigned, bitsize)) {
+      return BigInt(v);
+    }
   }
   const res = splitFSharpInteger(str, radix);
   if (res != null) {
@@ -46,6 +57,12 @@ export function parse(str: string, style: number, unsigned: boolean, bitsize: nu
     throw ArgumentNullException_$ctor_Z721C83C5("s");
   }
   checkIntegerStyle(style);
+  if ((style & shortDecimalStyles) === NumberStyles.AllowLeadingSign) {
+    const v = parseShortDecimal(str);
+    if (isShortInRange(v, unsigned, bitsize)) {
+      return BigInt(v);
+    }
+  }
   if (style & radixStyles) {
     const res = splitRadixDigits(str, style);
     if (res != null) {

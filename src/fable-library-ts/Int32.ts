@@ -145,6 +145,47 @@ function formatError(str: string) {
   return FormatException_$ctor_Z721C83C5(`The input string '${str}' was not in a correct format.`);
 }
 
+export const shortDecimalStyles = NumberStyles.AllowLeadingSign | radixStyles;
+
+// 15 digits stay below 2 ** 53, so the value is exact
+const maxShortDigits = 15;
+
+const charPlus = 43;
+const charMinus = 45;
+const charZero = 48;
+
+// Returns NaN unless the string is an optional sign and 1 to 15 ASCII digits, which F#'s conversions and every decimal NumberStyles with AllowLeadingSign read the same way
+export function parseShortDecimal(str: string): number {
+  if (typeof str !== "string" || str.length === 0) {
+    return NaN;
+  }
+  const len = str.length;
+  const first = str.charCodeAt(0);
+  const signed = first === charPlus || first === charMinus;
+  let i = signed ? 1 : 0;
+  if (i === len || len - i > maxShortDigits) {
+    return NaN;
+  }
+  let v = 0;
+  for (; i < len; i++) {
+    const d = str.charCodeAt(i) - charZero;
+    if (d < 0 || d > 9) {
+      return NaN;
+    }
+    v = v * 10 + d;
+  }
+  return first === charMinus ? 0 - v : v;
+}
+
+function isInRange(v: number, unsigned: boolean, bitsize: number): boolean {
+  switch (bitsize) {
+    case 8: return unsigned ? v >= 0 && v <= 255 : v >= -128 && v <= 127;
+    case 16: return unsigned ? v >= 0 && v <= 65535 : v >= -32768 && v <= 32767;
+    case 32: return unsigned ? v >= 0 && v <= 4294967295 : v >= -2147483648 && v <= 2147483647;
+    default: return false;
+  }
+}
+
 function checkRange(v: number, radix: number, unsigned: boolean, bitsize: number): number {
   const [umin, umax] = getRange(true, bitsize);
   if (!unsigned && radix !== 10 && v >= umin && v <= umax) {
@@ -161,6 +202,12 @@ export function fromString(str: string, unsigned: boolean, bitsize: number, radi
   if (str == null) {
     throw ArgumentNullException_$ctor_Z721C83C5("s");
   }
+  if (radix == null) {
+    const v = parseShortDecimal(str);
+    if (isInRange(v, unsigned, bitsize)) {
+      return v;
+    }
+  }
   const res = splitFSharpInteger(str, radix);
   if (res != null) {
     const v = Number.parseInt(res.digits, res.radix);
@@ -176,6 +223,12 @@ export function parse(str: string, style: number, unsigned: boolean, bitsize: nu
     throw ArgumentNullException_$ctor_Z721C83C5("s");
   }
   checkIntegerStyle(style);
+  if ((style & shortDecimalStyles) === NumberStyles.AllowLeadingSign) {
+    const v = parseShortDecimal(str);
+    if (isInRange(v, unsigned, bitsize)) {
+      return v;
+    }
+  }
   if (style & radixStyles) {
     const res = splitRadixDigits(str, style);
     if (res != null) {
