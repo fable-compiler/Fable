@@ -163,9 +163,9 @@ export function fromString(str: string, unsigned: boolean, bitsize: number, radi
   }
   const res = splitFSharpInteger(str, radix);
   if (res != null) {
-    const v = Number.parseInt(res.sign + res.digits, res.radix);
+    const v = Number.parseInt(res.digits, res.radix);
     if (!Number.isNaN(v)) {
-      return checkRange(v, res.radix, unsigned, bitsize);
+      return checkRange(res.sign === "-" ? 0 - v : v, res.radix, unsigned, bitsize);
     }
   }
   throw formatError(str);

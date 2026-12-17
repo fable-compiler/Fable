@@ -805,6 +805,25 @@ let tests =
         tryParse Int32.TryParse 0 "é" |> equal (false, 0)
         tryParse Int32.TryParse 0 "𝟙" |> equal (false, 0)
 
+    testCase "Integer conversions read a negative zero as zero" <| fun () ->
+        1.0 / float (int "-0") |> equal Double.PositiveInfinity
+        1.0 / float (sbyte "-0") |> equal Double.PositiveInfinity
+        1.0 / float (int16 "-000") |> equal Double.PositiveInfinity
+        1.0 / float (int " -0") |> equal Double.PositiveInfinity
+        1.0 / float (int "-0x0") |> equal Double.PositiveInfinity
+        1.0 / float (int "-0000000000000000") |> equal Double.PositiveInfinity
+        1.0 / float (Int32.Parse "-0") |> equal Double.PositiveInfinity
+        byte "-0" |> equal 0uy
+        uint16 "-0" |> equal 0us
+        uint32 "-0" |> equal 0u
+        uint64 "-0" |> equal 0UL
+        int64 "-0" |> equal 0L
+        Byte.Parse "-0" |> equal 0uy
+        UInt16.Parse "-0" |> equal 0us
+        UInt32.Parse "-0" |> equal 0u
+        UInt64.Parse "-0" |> equal 0UL
+        Int64.Parse "-0" |> equal 0L
+
     testCase "BigInt.TryParse works" <| fun () ->
         tryParse bigint.TryParse 0I "4234523548923954" |> equal (true, 4234523548923954I)
         tryParse bigint.TryParse 0I "9SayWhat12Huh" |> equal (false, 0I)
