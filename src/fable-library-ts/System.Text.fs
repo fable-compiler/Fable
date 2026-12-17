@@ -1,5 +1,7 @@
 namespace System.Text
 
+open Fable.Core.JsInterop
+
 type StringBuilder(value: string, capacity: int) =
     let buf = ResizeArray<string>(capacity)
 
@@ -12,7 +14,11 @@ type StringBuilder(value: string, capacity: int) =
     new() = StringBuilder("", 16)
 
     member x.Append(s: string | null) =
-        buf.Add(string<string | null> s)
+        match s with
+        | null -> buf.Add(string<string | null> s)
+        | str when jsTypeof str = "string" -> buf.Add(str)
+        | _ -> buf.Add(string<string | null> s)
+
         x
 
     member x.Append(s: string | null, startIndex: int, count: int) =

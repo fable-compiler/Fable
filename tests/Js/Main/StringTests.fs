@@ -147,6 +147,29 @@ let tests = testList "Strings" [
         let sb = System.Text.StringBuilder()
         sb.Append("a").Append(n).Append(o).Append("b").ToString() |> equal "ab"
 
+    testCase "StringBuilder.Append converts the value of each overload" <| fun () ->
+        let n: string = null
+        let o: obj = null
+        let sb = System.Text.StringBuilder()
+        sb.Append(n).Append("").Append("a").Append(box "b").Append(box 1).Append(o).Append('c').Append(box 'd').Append(n, 0, 0) |> ignore
+        sb.ToString() |> equal "ab1cd"
+        sb.Length |> equal 5
+        sb.Append(n).Append("e").Append(n) |> ignore
+        sb.ToString() |> equal "ab1cde"
+        sb.Length |> equal 6
+        sb[5] |> equal 'e'
+        System.Text.StringBuilder().Append(n).ToString() |> equal ""
+        System.Text.StringBuilder().Append(n).Length |> equal 0
+
+#if FABLE_COMPILER
+    testCase "StringBuilder.Append converts a value that is not a string at run time" <| fun () ->
+        let s: string = unbox (Fable.Core.JS.JSON.parse "5")
+        let sb = System.Text.StringBuilder()
+        sb.Append("a").Append(s).Append("b") |> ignore
+        sb.ToString() |> equal "a5b"
+        sb.Length |> equal 3
+#endif
+
     testCase "StringBuilder.AppendFormat works" <| fun () ->
         let sb = System.Text.StringBuilder()
         sb.AppendFormat("Hello{0}World{1}", " ", "!") |> ignore
