@@ -1794,6 +1794,7 @@ let tests = testList "Strings" [
         "abc".Remove(3, 0) |> equal "abc"
         "".Remove(0) |> equal ""
         "".Remove(0, 0) |> equal ""
+        throwsAnyError <| fun () -> "abc".Remove(3, -1) |> ignore
         throwsAnyError <| fun () -> "abc".Remove(3, 1) |> ignore
 
     testCase "String.Insert work" <| fun () ->
