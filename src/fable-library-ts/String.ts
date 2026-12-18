@@ -912,6 +912,9 @@ export function padRight(str: string, len: number, ch?: string) {
 }
 
 export function remove(str: string, startIndex: number, count?: number) {
+  if (startIndex === str.length && (count === undefined || count === 0)) {
+    return str;
+  }
   if (startIndex >= str.length) {
     throw new Exception("startIndex must be less than length of string");
   }
