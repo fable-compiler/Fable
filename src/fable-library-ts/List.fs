@@ -514,7 +514,11 @@ let mapFold (mapping: 'State -> 'T -> 'Result * 'State) (state: 'State) (xs: 'T 
     root.Tail, state
 
 let mapFoldBack (mapping: 'T -> 'State -> 'Result * 'State) (xs: 'T list) (state: 'State) =
-    mapFold (fun acc x -> mapping x acc) state (reverse xs)
+    let folder x (mapped, state) =
+        let result, state = mapping x state
+        cons result mapped, state
+
+    foldBack folder xs (empty (), state)
 
 let tryPick f xs =
     let rec loop (xs: 'T list) =
