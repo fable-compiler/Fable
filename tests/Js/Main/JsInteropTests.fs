@@ -1024,6 +1024,27 @@ let tests =
         style.Bar |> equal "foo"
         style.Add(3,5) |> equal 8
 
+    testCase "Emit macro can repeat an argument that creates a mutable value" <| fun () ->
+        let xs = ResizeArray<int>()
+        let count: int = emitJsExpr (xs, 5) "($0.push($1), $0.length)"
+        equal 1 count
+
+    testCase "Emit macro can use an argument that creates a mutable value in a closure" <| fun () ->
+        let xs = ResizeArray<int>()
+        let counts: int[] = emitJsExpr xs "[1, 2, 3].map((x) => $0.push(x))"
+        Array.last counts |> equal 3
+
+    testCase "ResizeArray used once in a loop after a debugger statement is created once" <| fun () ->
+        let addAndCount (xs: ResizeArray<int>) x =
+            xs.Add x
+            xs.Count
+        let xs = ResizeArray<int>()
+        JS.debugger()
+        let mutable count = 0
+        for i in 1 .. 3 do
+            count <- addAndCount xs i
+        equal 3 count
+
     testCase "Emit uncurries lambdas passed as obj" <| fun () -> // #2323
         let helper = createEmpty<TextStyle>
         helper.Apply((fun x y -> x + y), 5, 4) :?> int |> equal 9

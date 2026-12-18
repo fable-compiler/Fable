@@ -2,6 +2,7 @@ module Fable.Transforms.FableTransforms
 
 open Fable
 open Fable.AST.Fable
+open System.Text.RegularExpressions
 
 let private walkCapturedIdents (f: string -> bool) expr =
     let exprs = FSharp.Collections.ResizeArray [| struct (false, expr) |]
@@ -230,7 +231,8 @@ let noSideEffectBeforeIdent identName expr =
         | Lambda _
         | Delegate _
         | Quote _ -> false
-        | Extended((Throw _ | Debugger), _) -> true
+        | Extended(Debugger, _) -> false
+        | Extended(Throw _, _) -> true
         | Extended(Curry(e, _), _) -> findIdentOrSideEffect e
         | CurriedApply(callee, args, _, _) -> callee :: args |> findIdentOrSideEffectInList |> orSideEffect
         | Call(e1, info, _, _) ->
@@ -323,6 +325,84 @@ let isReferencedInsideQuote identName body =
         | _ -> false
     )
 
+let private isIdentInLoop identName body =
+    body
+    |> deepExists (
+        function
+        | WhileLoop(guard, body, _) -> isIdentUsed identName guard || isIdentUsed identName body
+        // `start` and `limit` are evaluated only once
+        | ForLoop(_, _start, _limit, body, _, _) -> isIdentUsed identName body
+        | _ -> false
+    )
+
+// Covers the syntax of functions, closures and loops in all the target languages. A false positive is harmless.
+let private emitMayRepeatCode =
+    Regex(@"[{|]|=>|\b(for|while|lambda|fun|function)\b")
+
+/// Checks if an Emit macro can evaluate the argument containing the identifier more than once
+let private isIdentRepeatedInEmit identName body =
+    let isArgRepeated (macro: string) argIndex =
+        let mutable count = 0
+
+        // `$1...` includes all the arguments from index 1
+        for m in Regex.Matches(macro, @"\$(\d+)(\.\.\.)?") do
+            let index = int m.Groups[1].Value
+
+            if index = argIndex || (index < argIndex && m.Groups[2].Success) then
+                count <- count + 1
+
+        count > 1
+
+    body
+    |> deepExists (
+        function
+        | Emit(info, _, _) as e ->
+            getSubExpressions e
+            |> List.indexed
+            |> List.exists (fun (i, arg) ->
+                isIdentUsed identName arg
+                && (emitMayRepeatCode.IsMatch(info.Macro) || isArgRepeated info.Macro i)
+            )
+        | _ -> false
+    )
+
+/// JSX props and templates must be literals at compile time, so a reference in that position has to be inlined
+let private isJsxLiteral identName body =
+    let rec isLiteral =
+        function
+        | MaybeCasted(IdentExpr id) -> id.Name = identName
+        | MaybeCasted(Value(NewList(Some(head, tail), _), _)) -> isLiteral head || isLiteral tail
+        | MaybeCasted(Value(NewArray(ArrayValues values, _, _), _)) -> List.exists isLiteral values
+        | _ -> false
+
+    body
+    |> deepExists (
+        function
+        | Call(_, info, _, _) ->
+            match info.Tags with
+            | Tags.Contains "jsx"
+            | Tags.Contains "jsx-template" -> List.exists isLiteral info.Args
+            | _ -> false
+        | _ -> false
+    )
+
+/// Creating these values has no side effects, but each evaluation returns a new instance with its own state
+let rec private createsMutableValue expr =
+    match expr with
+    | Value(NewArray(_, _, (MutableArray | ResizeArray)), _) -> true
+    | Lambda _
+    | Delegate _ -> false
+    | e -> getSubExpressions e |> List.exists createsMutableValue
+
+/// Checks if replacing the identifier would create a mutable value more than once, instead of sharing one instance
+let duplicatesMutableValue identName value body =
+    createsMutableValue value
+    && (countReferencesUntil 2 identName body > 1
+        || isIdentCaptured identName body
+        || isIdentInLoop identName body
+        || isIdentRepeatedInEmit identName body)
+    && not (isJsxLiteral identName body)
+
 let canInlineArg (com: Compiler) identName value body =
     if isReferencedInsideQuote identName body then
         false
@@ -339,15 +419,11 @@ let canInlineArg (com: Compiler) identName value body =
                 // issues like property access on string literals in Python)
                 s.Length < 100 && refCount <= 1
             | _ -> s.Length < 100
-        | Value(NewArray(_, _, (MutableArray | ResizeArray)), _) when isIdentCaptured identName body ->
-            // Don't inline values that create new mutable state (e.g. ResizeArray(), mutable arrays)
-            // into closures: even though creation is side-effect-free, inlining into a closure
-            // called multiple times would create a new instance per call instead of sharing the
-            // single captured instance
-            false
         | MaybeCasted(value) ->
             // either no side effects or safe to inline based on reference count and capture status
-            (refCount <= 1 && not (canHaveSideEffects com value))
+            (refCount <= 1
+             && not (canHaveSideEffects com value)
+             && not (duplicatesMutableValue identName value body))
             // If it can have side effects, make sure is at least referenced once so the expression is not erased
             || (refCount = 1
                 && noSideEffectBeforeIdent identName body
