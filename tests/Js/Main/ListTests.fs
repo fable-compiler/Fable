@@ -752,10 +752,9 @@ let tests =
         snd result |> equal 10y
 
     testCase "List.mapFoldBack works" <| fun () ->
-        let xs = [1.; 2.; 3.; 4.]
-        let result = List.mapFoldBack (fun x acc -> (x * -2., acc - x)) xs 0.
-        fst result |> List.sum |> equal -20.
-        snd result |> equal -10.
+        let mapped, state = List.mapFoldBack (fun x acc -> x, acc * 10 + x) [1; 2; 3] 0
+        mapped |> equal [1; 2; 3]
+        state |> equal 321
 
     // TODO: Runtime uncurry to arity 2
     testCase "List.mapFold works II" <| fun () -> // See #842
