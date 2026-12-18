@@ -1926,7 +1926,11 @@ let getDecisionTargetAndBoundValues (com: IPythonCompiler) (ctx: Context) target
                 // the expression (which can cause issues like accessing properties on literals).
                 let refCount = FableTransforms.countReferencesUntil 2 ident.Name target
 
-                if canHaveSideEffects com expr || refCount > 1 then
+                if
+                    canHaveSideEffects com expr
+                    || refCount > 1
+                    || FableTransforms.duplicatesMutableValue ident.Name expr target
+                then
                     (ident, expr) :: bindings, replacements
                 else
                     bindings, Map.add ident.Name expr replacements

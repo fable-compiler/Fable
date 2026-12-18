@@ -526,4 +526,11 @@ let tests =
         addBox 1 |> ignore
         addBox 2 |> equal 2
 
+    testCase "ResizeArray bound by a pattern and used several times is created once" <| fun () ->
+        let addTwice (k: int option) =
+            1
+            + (match k, ResizeArray<int>() with
+               | Some n, xs when n > 0 -> addIfMissing xs n + addIfMissing xs n
+               | _ -> 100)
+        addTwice (Some 1) |> equal 2
   ]
