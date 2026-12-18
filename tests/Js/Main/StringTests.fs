@@ -141,6 +141,14 @@ let tests = testList "Strings" [
         sb.Append(8.0f) |> ignore // float32
         sb.ToString().Replace(",", ".") |> equal "12345678"
 
+    testCase "StringBuilder.Append works with decimals" <| fun () ->
+        System.Text.StringBuilder().Append(1.50M).ToString().Replace(",", ".") |> equal "1.50"
+
+    testCase "StringBuilder.Append works with a part of a char array or of a StringBuilder" <| fun () ->
+        let sb = System.Text.StringBuilder()
+        sb.Append([| 'a'; 'b'; 'c' |], 1, 2).Append(System.Text.StringBuilder("def"), 1, 2) |> ignore
+        sb.ToString() |> equal "bcef"
+
     testCase "StringBuilder.Append treats null as empty" <| fun () -> // See #5162
         let n: string = null
         let o: obj = null
