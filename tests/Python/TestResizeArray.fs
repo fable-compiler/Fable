@@ -419,3 +419,57 @@ let ``test ResizeArray uses reference equality not structural equality`` () = //
     equal true (xs = xs)
     equal true (xs <> ys)
     equal false (xs <> xs)
+
+let addIfMissing (xs: ResizeArray<int>) x =
+    if xs.Contains x then
+        0
+    else
+        xs.Add x
+        1
+
+type ResizeArrayBox = ResizeArrayBox of ResizeArray<int>
+
+let addToBox (ResizeArrayBox xs) x =
+    xs.Add x
+    xs.Count
+
+[<Fact>]
+let ``test ResizeArray used once in a for loop is created once`` () =
+    let xs = ResizeArray<int>()
+    let mutable count = 0
+    for x in [ 1; 1; 2; 2 ] do
+        count <- count + addIfMissing xs x
+    equal 2 count
+
+[<Fact>]
+let ``test ResizeArray used once in the guard of a while loop is created once`` () =
+    let xs = ResizeArray<int>()
+    let mutable count = 0
+    while count < 5 && addIfMissing xs 1 = 1 do
+        count <- count + 1
+    equal 1 count
+
+[<Fact>]
+let ``test ResizeArray in a union used once in a loop is created once`` () =
+    let box = ResizeArrayBox(ResizeArray())
+    let mutable count = 0
+    for i in 1 .. 3 do
+        count <- addToBox box i
+    equal 3 count
+
+[<Fact>]
+let ``test ResizeArray in a union captured by a closure is created once`` () =
+    let box = ResizeArrayBox(ResizeArray())
+    let addBox x = addToBox box x
+    addBox 1 |> ignore
+    addBox 2 |> equal 2
+
+[<Fact>]
+let ``test ResizeArray bound by a pattern and used in a closure is created once`` () =
+    let addAll (k: int option) =
+        let xs = ResizeArray<int>()
+        1
+        + (match k, xs with
+           | Some n, ys when n > 0 -> [ 1; 1; 2 ] |> List.sumBy (fun x -> addIfMissing ys x)
+           | _ -> 100)
+    addAll (Some 1) |> equal 3
