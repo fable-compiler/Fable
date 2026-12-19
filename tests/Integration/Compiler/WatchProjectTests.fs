@@ -202,6 +202,20 @@ let tests =
       projectFile
       (fun delay -> if delay % 20 = 0 then "size = 2" else "size = 1")
 
+    testInSession "A project that is broken for a moment does not end the session" <| fun () ->
+      let name, content = session.ProjectFile allFiles
+      session.Edit [ name, content.Substring(0, content.Length / 2) ]
+      session.Errors |> List.exists (fun error -> error.Contains "Project.fsproj") |> equal true
+
+      session.Edit [ "Page.fs", page.Replace("size = 1", "size = 5") ]
+      (session.Output "Page.fs").Contains "size = 5" |> equal true
+      session.Errors |> List.exists (fun error -> error.Contains "Project.fsproj") |> equal true
+
+      session.Edit [ name, content ]
+      session.Errors |> equal []
+      session.Edit [ "Page.fs", page ]
+      session.Errors |> equal []
+
     testInSession "An edit that keeps the date and the size of a file is not lost" <| fun () ->
       let path = System.IO.Path.Join(session.ProjDir, "Page.fs")
       let date = System.IO.File.GetLastWriteTimeUtc path
@@ -211,6 +225,23 @@ let tests =
       session.WaitForMessage "Watching "
       (session.Output "Page.fs").Contains "size = 6" |> equal true
       session.Edit [ "Page.fs", page ]
+
+    testCase "Beam: two files with the same module name do not end the session" <| fun () ->
+      let session = WatchSession("Beam", Beam)
+      let allFiles = [ "Page.fs"; "Program.fs" ]
+
+      session.Record(fun () ->
+        session.Start [ session.ProjectFile allFiles; "Page.fs", page; "Program.fs", program ]
+        System.IO.Directory.CreateDirectory(System.IO.Path.Join(session.ProjDir, "other")) |> ignore
+        session.Edit [
+            "other/Page.fs", "module Other.Page\n"
+            "other_page.fs", "module OtherPage\n"
+            session.ProjectFile([ "other/Page.fs"; "other_page.fs" ] @ allFiles)
+        ]
+        session.Errors |> List.exists (fun error -> error.Contains "Erlang module names must be unique") |> equal true
+        session.Edit [ session.ProjectFile allFiles ]
+        session.Errors |> equal []
+      )
 
     testInRustSession "Rust: a new file is imported in the last file" <| fun () ->
       rustSession.Edit [

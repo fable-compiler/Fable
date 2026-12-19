@@ -1147,6 +1147,8 @@ type State =
         WatchDependencies: Map<string, string[]>
         SignatureDependencies: Map<string, string[]>
         PendingFiles: string[]
+        /// The last parse of the project failed, so the cycles use the previous project
+        ProjectError: string option
         DeduplicateDic: ConcurrentDictionary<string, string>
         Watcher: Watcher option
         SilentCompilation: bool
@@ -1196,6 +1198,7 @@ type State =
                 |> Option.map (fun delay -> Watcher.Create(delay, cliArgs.ProjectFile))
             DeduplicateDic = ConcurrentDictionary()
             PendingFiles = [||]
+            ProjectError = None
             SilentCompilation = false
             RecompileAllFiles = defaultArg recompileAllFiles false
         }
@@ -1640,6 +1643,10 @@ let private checkRunProcess (state: State) (projCracked: ProjectCracked) (compil
 
             exitCode, state
 
+let private checkModuleNames (projCracked: ProjectCracked) =
+    if projCracked.CliArgs.CompilerOptions.Language = Beam then
+        checkBeamModuleNames projCracked.CliArgs projCracked.SourceFilePaths
+
 let private compilationCycle (state: State) (changes: ISet<string>) =
     async {
         let cliArgs = state.CliArgs
@@ -1656,6 +1663,7 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     WatchDependencies = Map.empty
                     SignatureDependencies = Map.empty
                     PendingFiles = [||]
+                    ProjectError = None
                     DeduplicateDic = ConcurrentDictionary()
                 }
                 |> watch projCracked,
@@ -1678,17 +1686,31 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     | Some watcher -> changes.Overlaps watcher.ProjectFiles
                     | None -> false
 
-                let newProjCracked =
+                let parsed =
                     if projectChanged then
-                        ProjectCracked.Init({ cliArgs with NoCache = true }, evaluateOnly = true)
-                        |> Some
-                        |> Option.filter (projCracked.IsSameProject >> not)
+                        try
+                            let projCracked =
+                                ProjectCracked.Init({ cliArgs with NoCache = true }, evaluateOnly = true)
+
+                            checkModuleNames projCracked
+                            Some(Ok projCracked)
+                        with
+                        | Fable.FableError message -> Some(Error message)
+                        | e ->
+                            Log.verbose (lazy e.StackTrace)
+                            Some(Error e.Message)
                     else
                         None
 
-                match newProjCracked with
-                | Some newProjCracked -> start newProjCracked
-                | None ->
+                match parsed with
+                | Some(Ok newProjCracked) when not (projCracked.IsSameProject newProjCracked) -> start newProjCracked
+                | _ ->
+                    let state =
+                        match parsed with
+                        | Some(Ok _) -> { state with ProjectError = None }
+                        | Some(Error error) -> { state with ProjectError = Some error }
+                        | None -> state
+
                     let changes =
                         if state.RecompileAllFiles then
                             HashSet projCracked.SourceFilePaths :> ISet<_>
@@ -1736,10 +1758,7 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     cliArgs
                 | _ -> state, cliArgs
 
-            if cliArgs.CompilerOptions.Language = Beam then
-                projCracked.SourceFiles
-                |> Array.map (fun f -> f.NormalizedFullPath)
-                |> checkBeamModuleNames cliArgs
+            checkModuleNames projCracked
 
             let! fableCompiler =
                 match fableCompiler with
@@ -1863,6 +1882,11 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     Array.append logs directiveLogs, unread.Value
                 else
                     Array.append logs (projCracked.DirectiveDiagnostics filesToCompile), false
+
+            let logs =
+                match state.ProjectError with
+                | Some error -> Array.append logs [| LogEntry.MakeError(error, fileName = projCracked.ProjectFile) |]
+                | None -> logs
 
             let state =
                 { state with
