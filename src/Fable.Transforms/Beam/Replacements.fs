@@ -671,14 +671,14 @@ let private operators
     | "Ignore", _ -> Sequential [ args.Head; Value(UnitConstant, None) ] |> Some
     | "CreateSequence", [ xs ] -> TypeCast(xs, _t) |> Some
     // Pipes and composition
-    | "op_PipeRight", [ x; f ]
+    | "op_PipeRight", [ x; f ] -> pipeRight com ctx r _t [ x ] f |> Some
     | "op_PipeLeft", [ f; x ] -> CurriedApply(f, [ x ], _t, r) |> Some
-    | "op_PipeRight2", [ x; y; f ]
+    | "op_PipeRight2", [ x; y; f ] -> pipeRight com ctx r _t [ x; y ] f |> Some
     | "op_PipeLeft2", [ f; x; y ] -> CurriedApply(f, [ x; y ], _t, r) |> Some
-    | "op_PipeRight3", [ x; y; z; f ]
+    | "op_PipeRight3", [ x; y; z; f ] -> pipeRight com ctx r _t [ x; y; z ] f |> Some
     | "op_PipeLeft3", [ f; x; y; z ] -> CurriedApply(f, [ x; y; z ], _t, r) |> Some
     | "op_ComposeRight", [ f1; f2 ] -> compose com ctx r _t f1 f2 |> Some
-    | "op_ComposeLeft", [ f2; f1 ] -> compose com ctx r _t f1 f2 |> Some
+    | "op_ComposeLeft", [ f2; f1 ] -> composeLeft com ctx r _t f2 f1 |> Some
     // Not (boolean negation)
     | "Not", [ operand ] -> makeUnOp r _t operand UnaryNot |> Some
     // Tuples

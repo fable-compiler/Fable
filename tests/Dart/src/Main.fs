@@ -2,6 +2,7 @@ module Fable.Tests.Dart.Main
 
 let allTests =
     [|
+        "Applicative", Applicative.tests
         "Arithmetic", Arithmetic.tests
         "Async", Async.tests
         "Random", RandomTests.tests

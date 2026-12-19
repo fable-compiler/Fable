@@ -881,7 +881,63 @@ module Options =
                     (curriedApply r t ifNoneThunkExpr [ Value(UnitConstant, None) ])
             )
 
-let compose (com: ICompiler) ctx r t (f1: Expr) (f2: Expr) =
+/// `x |> f` evaluates `x` before `f`
+let pipeRight (com: ICompiler) ctx r t (args: Expr list) f =
+    let rec tryTakeLambdaArgs idents count =
+        function
+        | body when count = 0 -> Some(List.rev idents, body)
+        | Lambda(ident, body, _) -> tryTakeLambdaArgs (ident :: idents) (count - 1) body
+        | _ -> None
+
+    let isDecimalLiteral =
+        function
+        | Call(Import({
+                          Selector = "fromParts"
+                          Kind = LibraryImport _
+                      },
+                      _,
+                      _),
+               info,
+               Number(Decimal, _),
+               _) ->
+            info.Args
+            |> List.forall (
+                function
+                | Value((NumberConstant _ | BoolConstant _), _) -> true
+                | _ -> false
+            )
+        | _ -> false
+
+    let canDependOnOrder e =
+        canHaveSideEffects com e && not (isDecimalLiteral e)
+
+    let canFunctionDependOnOrder =
+        match f with
+        | NestedRevLets(bindings, Lambda _) -> List.exists (snd >> canDependOnOrder) bindings
+        | f -> canHaveSideEffects com f
+
+    if canFunctionDependOnOrder && List.exists canDependOnOrder args then
+        let idents, body =
+            match f with
+            // `x |> f a` is usually `let y = a in fun x -> ...`, so use the identifier of the lambda
+            | NestedRevLets(bindings, lambda) ->
+                tryTakeLambdaArgs [] args.Length lambda
+                |> Option.map (fun (idents, body) ->
+                    idents, List.fold (fun body (i, v) -> Let(i, v, body)) body bindings
+                )
+            | _ -> None
+            |> Option.defaultWith (fun () ->
+                let idents = args |> List.map (fun arg -> makeUniqueIdent com ctx arg.Type "arg")
+                idents, curriedApply r t f (List.map IdentExpr idents)
+            )
+
+        // If possible, the bindings will be optimized away in FableTransforms
+        (idents, args, body)
+        |||> List.foldBack2 (fun ident arg body -> Let({ ident with IsCompilerGenerated = true }, arg, body))
+    else
+        curriedApply r t f args
+
+let private composeWith evaluateSecondFirst (com: ICompiler) ctx r t (f1: Expr) (f2: Expr) =
     let argType, retType =
         match t with
         | LambdaType(argType, retType) -> argType, retType
@@ -910,7 +966,36 @@ let compose (com: ICompiler) ctx r t (f1: Expr) (f2: Expr) =
         |> List.singleton
         |> curriedApply r retType (IdentExpr capturedFun2Var)
 
-    Let(capturedFun1Var, f1, Let(capturedFun2Var, f2, Lambda(arg, body, None)))
+    let lambda = Lambda(arg, body, None)
+
+    if evaluateSecondFirst then
+        Let(capturedFun2Var, f2, Let(capturedFun1Var, f1, lambda))
+    else
+        Let(capturedFun1Var, f1, Let(capturedFun2Var, f2, lambda))
+
+let compose com ctx r t f1 f2 = composeWith false com ctx r t f1 f2
+
+/// `f2 << f1` evaluates `f2` before `f1`
+let composeLeft com ctx r t f2 f1 = composeWith true com ctx r t f1 f2
+
+/// Evaluates the effects now, and not each time the function is called
+let private bindEffects (com: Compiler) bindings (e: Expr) =
+    // See `emitRawString`
+    let isRawString =
+        function
+        | Emit({
+                   Macro = macro
+                   CallInfo = { Args = [] }
+               },
+               String,
+               _) -> macro.StartsWith("\"", StringComparison.Ordinal)
+        | _ -> false
+
+    if canHaveSideEffects com e && not (isRawString e) then
+        let ident = makeTypedIdent e.Type $"partial%d{com.IncrementCounter()}"
+        IdentExpr ident, (ident, e) :: bindings
+    else
+        e, bindings
 
 let partialApplyAtRuntime (com: Compiler) t arity (expr: Expr) (partialArgs: Expr list) =
     match com.Options.Language with
@@ -938,8 +1023,17 @@ let partialApplyAtRuntime (com: Compiler) t arity (expr: Expr) (partialArgs: Exp
         let argTypes, returnType = uncurryLambdaType arity [] t
         let argIdents = argTypes |> List.mapi makeArgIdent
         let args = argIdents |> List.map Fable.IdentExpr
+
+
+        let expr, bindings = bindEffects com [] expr
+
+        let partialArgs, bindings =
+            (bindings, partialArgs) ||> List.mapFold (bindEffects com)
+
         let body = Helper.Application(expr, returnType, partialArgs @ args)
-        makeLambda argIdents body
+
+        (makeLambda argIdents body, bindings)
+        ||> List.fold (fun body (ident, value) -> Let(ident, value, body))
 
 let curryExprAtRuntime (com: Compiler) arity (expr: Expr) =
     if arity = 1 then
@@ -1006,8 +1100,26 @@ let uncurryExprAtRuntime (com: Compiler) arity (expr: Expr) =
             let makeArgIdent i typ = makeTypedIdent typ $"b%d{i}" // $"a{com.IncrementCounter()}$"
             let argIdents = argTypes |> List.mapi makeArgIdent
             let args = argIdents |> List.map Fable.IdentExpr
+
+            let expr, bindings =
+                let rec bindCallee bindings =
+                    function
+                    | Let(ident, value, body) -> bindCallee ((ident, value) :: bindings) body
+                    | CurriedApply(callee, args, t, r) ->
+                        let callee, bindings = bindCallee bindings callee
+                        let args, bindings = (bindings, args) ||> List.mapFold (bindEffects com)
+                        CurriedApply(callee, args, t, r), bindings
+                    | Extended(Curry(callee, arity), r) ->
+                        let callee, bindings = bindCallee bindings callee
+                        Extended(Curry(callee, arity), r), bindings
+                    | e -> bindEffects com bindings e
+
+                bindCallee [] expr
+
             let body = curriedApply None returnType expr args
-            Fable.Delegate(argIdents, body, None, Fable.Tags.empty)
+
+            (Fable.Delegate(argIdents, body, None, Fable.Tags.empty), bindings)
+            ||> List.fold (fun body (ident, value) -> Let(ident, value, body))
 
     match expr with
     | Value(Null _, _) -> expr

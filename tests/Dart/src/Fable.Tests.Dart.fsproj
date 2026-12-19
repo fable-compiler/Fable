@@ -10,6 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Tests.Util.fs" />
+    <Compile Include="ApplicativeTests.fs" />
     <Compile Include="ArithmeticTests.fs" />
     <Compile Include="AsyncTests.fs" />
     <Compile Include="RandomTests.fs" />

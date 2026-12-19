@@ -987,6 +987,20 @@ module AST =
             | _ -> ValueNone
         | _ -> ValueNone
 
+    /// The holes of a string template are converted with `ToString`, which can read mutable state
+    let rec isToStringConstant =
+        function
+        | Unit
+        | Boolean
+        | Char
+        | String
+        | Regex
+        | Number _ -> true
+        | Option(t, _)
+        | List t -> isToStringConstant t
+        | Tuple(ts, _) -> List.forall isToStringConstant ts
+        | _ -> false
+
     /// The field type of a TypeScriptTaggedUnion case that compiles to its value: a single unnamed field of an interface type
     let tryInlinedTaggedUnionCaseType (com: Compiler) (uci: UnionCase) =
         match uci.UnionCaseFields with
@@ -1026,14 +1040,16 @@ module AST =
             | NewOption(None, _, _) -> false
             | NewOption(Some e, _, _) -> canHaveSideEffects com e
             | NewList(Some(h, t), _) -> canHaveSideEffects com h || canHaveSideEffects com t
-            | StringTemplate(_, _, exprs)
+            | StringTemplate(_, _, exprs) ->
+                exprs
+                |> List.exists (fun e -> not (isToStringConstant e.Type) || canHaveSideEffects com e)
             | NewTuple(exprs, _)
             | NewUnion(exprs, _, _, _) -> List.exists (canHaveSideEffects com) exprs
             | NewArray(newKind, _, kind) ->
                 match kind, newKind with
                 | ImmutableArray, ArrayFrom expr -> canHaveSideEffects com expr
                 | ImmutableArray, ArrayValues exprs -> List.exists (canHaveSideEffects com) exprs
-                | _, ArrayAlloc _
+                | _, ArrayAlloc size -> canHaveSideEffects com size
                 | _, ArrayValues [] -> false
                 | _ -> true
             | NewRecord _
