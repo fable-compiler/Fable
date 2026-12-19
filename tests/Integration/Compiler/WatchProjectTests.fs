@@ -67,6 +67,37 @@ let private testInRustSession name test =
         test ()
       )
 
+/// Saves the project, then `secondSave` some time after the message, and waits for the result of both
+let private testSecondSave description message delays pageSource getFile expected =
+    testInSession $"A {description} is not lost" <| fun () ->
+      session.Edit [ "Page.fs", pageSource ]
+
+      for (delay: int) in delays do
+        let constant = $"AFTER_{delay}"
+        session.Clear()
+
+        session.WriteFiles [
+            session.ProjectFile(allFiles, $"<DefineConstants>$(DefineConstants);{constant}</DefineConstants>")
+        ]
+
+        session.WaitForMessage message
+        System.Threading.Thread.Sleep delay
+        session.WriteFiles [ getFile delay ]
+        session.WaitFor($"the save {delay} ms after '{message}'", fun () -> (session.Output "Page.fs").Contains(expected delay: string))
+
+      session.Edit [ session.ProjectFile allFiles; "Page.fs", page ]
+
+let private sourceFile (delay: int) = "Page.fs", page.Replace("size = 1", $"size = {delay + 1000}")
+
+let private sourceOutput (delay: int) = $"size = {delay + 1000}"
+
+let private conditionalPage =
+    "module Page\n\n#if EVEN\nlet size = 2\n#endif\n#if ODD\nlet size = 1\n#endif\nlet title = \"\"\n"
+
+let private projectFile (delay: int) =
+    let constant = if delay % 20 = 0 then "EVEN" else "ODD"
+    session.ProjectFile(allFiles, $"<DefineConstants>$(DefineConstants);{constant}</DefineConstants>")
+
 // The tests share one watch session for each target, and each one leaves the files as they were
 let tests =
   testList "Watch Project" [
@@ -150,6 +181,36 @@ let tests =
       session.Edit [ "Page.fs", page.Replace("title =", "title: obj =") ]
       session.HasMessage "FABLE0111" |> equal true
       session.Edit [ "Page.fs", page; "Program.fs", program ]
+
+    testSecondSave "source file saved during the parse of the project" "Parsing" [ 0; 150; 300; 450; 600; 750; 900 ] (page + "\n") sourceFile sourceOutput
+
+    testSecondSave "source file saved after the parse of the project" "parsed in" [ 0; 10; 20; 40; 80; 160 ] (page + "\n") sourceFile sourceOutput
+
+    testSecondSave
+      "project file saved during the parse of the project"
+      "Parsing"
+      [ 0; 150; 300; 450; 600; 750; 900 ]
+      conditionalPage
+      projectFile
+      (fun delay -> if delay % 20 = 0 then "size = 2" else "size = 1")
+
+    testSecondSave
+      "project file saved after the parse of the project"
+      "parsed in"
+      [ 0; 10; 20; 50; 80; 150 ]
+      conditionalPage
+      projectFile
+      (fun delay -> if delay % 20 = 0 then "size = 2" else "size = 1")
+
+    testInSession "An edit that keeps the date and the size of a file is not lost" <| fun () ->
+      let path = System.IO.Path.Join(session.ProjDir, "Page.fs")
+      let date = System.IO.File.GetLastWriteTimeUtc path
+      session.Clear()
+      session.WriteFiles [ "Page.fs", page.Replace("size = 1", "size = 6") ]
+      System.IO.File.SetLastWriteTimeUtc(path, date)
+      session.WaitForMessage "Watching "
+      (session.Output "Page.fs").Contains "size = 6" |> equal true
+      session.Edit [ "Page.fs", page ]
 
     testInRustSession "Rust: a new file is imported in the last file" <| fun () ->
       rustSession.Edit [

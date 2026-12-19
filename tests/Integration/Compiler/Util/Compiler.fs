@@ -258,6 +258,8 @@ module Compiler =
 </Project>
 """
 
+    member _.ProjDir = project.ProjDir
+
     member _.Clear() = recorder.Clear()
 
     member _.HasMessage(text: string) =
