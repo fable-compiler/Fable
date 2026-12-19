@@ -83,6 +83,7 @@ let raisedExceptionType (f: unit -> 'a): string =
     with
     | :? System.ArgumentOutOfRangeException -> "ArgumentOutOfRangeException"
     | :? System.ArgumentNullException -> "ArgumentNullException"
+    | :? System.OverflowException -> "OverflowException"
     | :? System.ArgumentException -> "ArgumentException"
     | :? System.InvalidOperationException -> "InvalidOperationException"
     | :? System.Collections.Generic.KeyNotFoundException -> "KeyNotFoundException"

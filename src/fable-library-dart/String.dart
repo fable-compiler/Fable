@@ -1,5 +1,6 @@
 // ignore_for_file: file_names, constant_identifier_names
 
+import 'Decimal.dart' as decimal;
 import 'System.dart' as system;
 
 class StringComparison {
@@ -319,4 +320,100 @@ List<int> fromHexString(String s) {
   return List<int>.generate(
       s.length ~/ 2, (i) => int.parse(s.substring(2 * i, 2 * i + 2), radix: 16),
       growable: false);
+}
+
+class IPrintfFormat {
+  final String input;
+
+  IPrintfFormat(this.input);
+
+  dynamic cont(dynamic Function(String) continuation) {
+    final count = _printfSpecifierCount(input);
+    if (count == 0) return continuation(input);
+    return _PrintfCallable(input, const [], continuation);
+  }
+}
+
+IPrintfFormat printf(String input, [List<int>? singles]) => IPrintfFormat(input);
+
+IPrintfFormat interpolatedPrintf(String input, String text) => IPrintfFormat(input);
+
+String interpolate(String input, List<dynamic> values, [List<int>? singles]) {
+  var valueIndex = 0;
+  return input.replaceAllMapped(
+    RegExp(r'%([0+\- ]*)(\*|\d+)?(?:\.(\d+))?([fFeEgGdiuxXbscAo])'),
+    (match) => _formatPrintfValue(values[valueIndex++], match.group(3), match.group(4)),
+  ).replaceAll('%%', '%');
+}
+
+dynamic toText(dynamic arg) {
+  if (arg is IPrintfFormat) {
+    return arg.cont((String text) => text);
+  }
+  return arg;
+}
+
+class _PrintfCallable {
+  final String input;
+  final List<dynamic> arguments;
+  final dynamic Function(String) continuation;
+
+  _PrintfCallable(this.input, this.arguments, this.continuation);
+
+  dynamic call(dynamic arg) {
+    final nextArguments = List<dynamic>.from(arguments)..add(arg);
+    final count = _printfSpecifierCount(input);
+    if (nextArguments.length < count) {
+      return _PrintfCallable(input, nextArguments, continuation);
+    }
+
+    var argumentIndex = 0;
+    final formatted = input.replaceAllMapped(
+      RegExp(r'%([0+\- ]*)(\*|\d+)?(?:\.(\d+))?([fFeEgGdiuxXbscAo])'),
+      (match) => _formatPrintfValue(
+        nextArguments[argumentIndex++],
+        match.group(3),
+        match.group(4),
+      ),
+    ).replaceAll('%%', '%');
+    return continuation(formatted);
+  }
+}
+
+int _printfSpecifierCount(String input) {
+  return RegExp(r'%([0+\- ]*)(\*|\d+)?(?:\.(\d+))?([fFeEgGdiuxXbscAo])')
+      .allMatches(input)
+      .length;
+}
+
+String _formatPrintfValue(dynamic value, String? precisionText, String? format) {
+  final formatName = format ?? '';
+  final precision = precisionText == null ? null : int.tryParse(precisionText);
+
+  if (formatName == 'f' || formatName == 'F') {
+    final digits = precision ?? 6;
+    if (value is decimal.Decimal) {
+      return decimal.toString(value, 'F$digits');
+    }
+    if (value is num) {
+      return value.toDouble().toStringAsFixed(digits);
+    }
+  }
+
+  if (formatName == 'd' || formatName == 'i' || formatName == 'u') {
+    return value.toString();
+  }
+
+  if (formatName == 'x' || formatName == 'X') {
+    if (value is int) {
+      final text = value.toRadixString(16);
+      return formatName == 'X' ? text.toUpperCase() : text;
+    }
+  }
+
+  if (formatName == 's' || formatName == 'A' || formatName == 'a') {
+    return value.toString();
+  }
+
+  return value.toString();
 }

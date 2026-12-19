@@ -19,8 +19,8 @@ let isNaN = fun x -> Double.IsNaN(x)
 let equals (x:'a) (y:'a) = x = y
 let compareTo (x:'a) (y:'a) = compare x y
 
-// let decimalOne = 1M  // TODO: requires Decimal.dart
-// let decimalTwo = 2M  // TODO: requires Decimal.dart
+let decimalOne = 1M
+let decimalTwo = 2M
 
 let tests () =
 
@@ -151,8 +151,6 @@ let tests () =
     testCase "UInt64 multiplication with 0 returns uint" <| fun () -> // See #1480
         0x0UL * 0x1UL |> equal 0x0UL
 
-    (*
-    // Decimal coverage remains gated for Dart until Decimal.dart is available.
     testCase "Decimal literals can be generated" <| fun () ->
         0M |> equal Decimal.Zero
         1M |> equal Decimal.One
@@ -338,7 +336,6 @@ let tests () =
 
     testCase "Decimal pown works" <| fun () ->
         pown 2.2M 3 |> equal 10.648M
-    *)
 
     testCase "Int64 Infix add can be generated" <| fun () ->
         4L + 2L |> equal 6L
@@ -388,8 +385,6 @@ let tests () =
     testCase "Int64 abs works" <| fun () ->
         abs -4L |> equal 4L
 
-    (*
-    // BigInt arithmetic coverage remains gated for Dart.
     testCase "Big integers addition works" <| fun () ->
         let x = 59823749821707124891298739821798327321028091380980I
         let y = bigint 1L
@@ -448,7 +443,6 @@ let tests () =
 
     testCase "BigInt abs works" <| fun () ->
         abs -4I |> equal 4I
-    *)
 
     testCase "abs works" <| fun () ->
         abs -4 |> equal 4
@@ -642,8 +636,6 @@ let tests () =
     testCase "Math.log10 works" <| fun () ->
         Math.Log10 232.12 |> checkTo3dp 2365.
 
-    (*
-    // BigInt logarithm coverage remains gated for Dart.
     testCase "BigInt.Log works" <| fun () ->
         bigint.Log 123I |> checkTo3dp 4812.
 
@@ -652,7 +644,6 @@ let tests () =
 
     testCase "BigInt.Log10 works" <| fun () ->
         bigint.Log10 123I |> checkTo3dp 2089.
-    *)
 
     testCase "Numeric Log2 works" <| fun () ->
         SByte.Log2 8y |> equal 3y
@@ -665,7 +656,7 @@ let tests () =
         UInt64.Log2 8UL |> equal 3UL
         Double.Log2 8.0 |> equal 3.0
         Single.Log2 8.0f |> equal 3.0f
-        // bigint.Log2 8I |> equal 3I
+        bigint.Log2 8I |> equal 3I
 
     testCase "Numeric Min works" <| fun () ->
         SByte.Min(-4y, 3y) |> equal -4y
@@ -678,8 +669,8 @@ let tests () =
         UInt64.Min(4UL, 3UL) |> equal 3UL
         Double.Min(-4.0, 3.0) |> equal -4.0
         Single.Min(-4.0f, 3.0f) |> equal -4.0f
-        // Decimal.Min(-4.0M, 3.0M) |> equal -4.0M
-        // bigint.Min(-4I, 3I) |> equal -4I
+        Decimal.Min(-4.0M, 3.0M) |> equal -4.0M
+        bigint.Min(-4I, 3I) |> equal -4I
 
     testCase "Numeric Max works" <| fun () ->
         SByte.Max(-4y, 3y) |> equal 3y
@@ -692,8 +683,8 @@ let tests () =
         UInt64.Max(4UL, 3UL) |> equal 4UL
         Double.Max(-4.0, 3.0) |> equal 3.0
         Single.Max(-4.0f, 3.0f) |> equal 3.0f
-        // Decimal.Max(-4.0M, 3.0M) |> equal 3.0M
-        // bigint.Max(-4I, 3I) |> equal 3I
+        Decimal.Max(-4.0M, 3.0M) |> equal 3.0M
+        bigint.Max(-4I, 3I) |> equal 3I
 
     testCase "Numeric MinMagnitude works" <| fun () ->
         SByte.MinMagnitude(-4y, 3y) |> equal 3y
@@ -702,8 +693,8 @@ let tests () =
         Int64.MinMagnitude(-4L, 3L) |> equal 3L
         Double.MinMagnitude(-4.0, 3.0) |> equal 3.0
         Single.MinMagnitude(-4.0f, 3.0f) |> equal 3.0f
-        // Decimal.MinMagnitude(-4.0M, 3.0M) |> equal 3.0M
-        // bigint.MinMagnitude(-4I, 3I) |> equal 3I
+        Decimal.MinMagnitude(-4.0M, 3.0M) |> equal 3.0M
+        bigint.MinMagnitude(-4I, 3I) |> equal 3I
 
     testCase "Numeric MaxMagnitude works" <| fun () ->
         SByte.MaxMagnitude(-4y, 3y) |> equal -4y
@@ -712,8 +703,8 @@ let tests () =
         Int64.MaxMagnitude(-4L, 3L) |> equal -4L
         Double.MaxMagnitude(-4.0, 3.0) |> equal -4.0
         Single.MaxMagnitude(-4.0f, 3.0f) |> equal -4.0f
-        // Decimal.MaxMagnitude(-4.0M, 3.0M) |> equal -4.0M
-        // bigint.MaxMagnitude(-4I, 3I) |> equal -4I
+        Decimal.MaxMagnitude(-4.0M, 3.0M) |> equal -4.0M
+        bigint.MaxMagnitude(-4I, 3I) |> equal -4I
 
     testCase "Numeric Clamp works" <| fun () ->
         SByte.Clamp(5y, -4y, 3y) |> equal 3y
@@ -726,8 +717,8 @@ let tests () =
         UInt64.Clamp(5UL, 3UL, 4UL) |> equal 4UL
         Double.Clamp(5.0, -4.0, 3.0) |> equal 3.0
         Single.Clamp(5.0f, -4.0f, 3.0f) |> equal 3.0f
-        // Decimal.Clamp(5.0M, -4.0M, 3.0M) |> equal 3.0M
-        // bigint.Clamp(5I, -4I, 3I) |> equal 3I
+        Decimal.Clamp(5.0M, -4.0M, 3.0M) |> equal 3.0M
+        bigint.Clamp(5I, -4I, 3I) |> equal 3I
 
     testCase "Math.Clamp works" <| fun () ->
         Math.Clamp(5y, -4y, 3y) |> equal 3y
@@ -740,7 +731,7 @@ let tests () =
         Math.Clamp(5UL, 3UL, 4UL) |> equal 4UL
         Math.Clamp(5.0, -4.0, 3.0) |> equal 3.0
         Math.Clamp(5.0f, -4.0f, 3.0f) |> equal 3.0f
-        // Math.Clamp(5.0M, -4.0M, 3.0M) |> equal 3.0M
+        Math.Clamp(5.0M, -4.0M, 3.0M) |> equal 3.0M
 
     testCase "Math.Min works" <| fun () ->
         Math.Min(-4.0, 3.0) |> equal -4.0
@@ -786,8 +777,6 @@ let tests () =
         compareTo y x |> equal 0
         compareTo z x |> equal 1
 
-    (*
-    // BigInt byte-array and structural comparison coverage remains gated for Dart.
     testCase "bigint equality works" <| fun () ->
         let a = 9007199254740992I
         let b = 9007199254740993I
@@ -834,7 +823,6 @@ let tests () =
     testCase "Member values of decimal type can be compared" <| fun () -> // See #747
         decimalOne < decimalTwo |> equal true
         decimalOne > decimalTwo |> equal false
-    *)
 
     testCase "Sign operator works" <| fun () -> // See #1311
         sign 1 |> equal 1
@@ -854,8 +842,6 @@ let tests () =
         sign -1. |> equal -1
         sign -89. |> equal -1
 
-    (*
-    // Decimal formatting coverage remains gated for Dart until Decimal.dart is available.
     testCase "Formatting of decimal works" <| fun () ->
 
         let formatNumber (d:decimal) =
@@ -888,4 +874,3 @@ let tests () =
         formatEuro 0.020M |> equal "0,02 €"
         formatEuro 0.20M |> equal "0,20 €"
         formatEuro 2.0M |> equal "2,00 €"
-    *)

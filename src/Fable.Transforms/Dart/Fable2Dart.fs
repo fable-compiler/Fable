@@ -716,8 +716,8 @@ module Util =
             | Float16
             | Float32
             | Float64 -> Double
-            | Decimal
-            | BigInt
+            | BigInt -> Type.reference (makeImmutableIdent MetaType "BigInt")
+            | Decimal -> libTypeRef com ctx "Decimal" "Decimal" []
             | NativeInt
             | UNativeInt -> Dynamic // TODO
         | Fable.Nullable(genArg, isStruct) -> transformNullableType com ctx isStruct genArg

@@ -70,11 +70,11 @@ let makeLongInt com r t signed (x: uint64) =
 let makeDecimal com r t (x: decimal) =
     let str = x.ToString(System.Globalization.CultureInfo.InvariantCulture)
 
-    Helper.LibCall(com, "Decimal", "default", t, [ makeStrConst str ], isConstructor = true, ?loc = r)
+    Helper.LibCall(com, "Decimal", "fromString", t, [ makeStrConst str ], ?loc = r)
 
 // TODO: Split into make decimal from int/char and from double
 let makeDecimalFromExpr com r t (e: Expr) =
-    Helper.LibCall(com, "Decimal", "default", t, [ e ], isConstructor = true, ?loc = r)
+    Helper.LibCall(com, "Decimal", "fromValue", t, [ e ], ?loc = r)
 
 let getParseParams (kind: NumberKind) =
     let isFloatOrDecimal, numberModule, unsigned, bitsize =
@@ -217,7 +217,7 @@ let toInt com (ctx: Context) r targetType (args: Expr list) =
     | Number(typeFrom, _), Number(typeTo, _) ->
         if needToCast typeFrom typeTo then
             match typeFrom with
-            | Decimal -> Helper.LibCall(com, "Decimal", "toNumber", targetType, args) |> emitCast typeTo
+            | Decimal -> Helper.LibCall(com, "Decimal", "toInt", targetType, args) |> emitCast typeTo
             | DartInt -> arg |> emitCast typeTo
             | _ -> Helper.InstanceCall(arg, "toInt", targetType, [])
         else
@@ -376,7 +376,7 @@ let applyOp (com: ICompiler) (ctx: Context) r t opName (args: Expr list) =
         let modName, opName =
             match kind, opName with
             | UInt64, Operators.rightShift -> "Long", "op_RightShiftUnsigned" // See #1482
-            | Decimal, Operators.divideByInt -> "Decimal", Operators.division
+            | Decimal, Operators.divideByInt -> "Decimal", "op_DivideByInt"
             | Decimal, _ -> "Decimal", opName
             //            | BigInt, _ -> "BigInt", opName
             | _ -> "BigInt", opName
@@ -1133,17 +1133,7 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
                 | BigInt -> "BigInt"
                 | _ -> "Decimal"
 
-            Helper.LibCall(
-                com,
-                modName,
-                "abs",
-                t,
-                args,
-                i.SignatureArgTypes,
-                genArgs = i.GenericArgs,
-                ?thisArg = thisArg,
-                ?loc = r
-            )
+            Helper.LibCall(com, modName, "abs", t, args, i.SignatureArgTypes, ?thisArg = thisArg, ?loc = r)
             |> Some
         | _ -> Helper.InstanceCall(arg, "abs", t, [], ?loc = r) |> Some
     | "Acos", _
@@ -1161,6 +1151,34 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
         | _ -> applyOp com ctx r t i.CompiledName args |> Some
     | "Round", _ ->
         match args with
+        | [ ExprType(Number(Decimal, _)) as value; ExprType(Number(_, NumberInfo.IsEnum ent)) as mode ] when
+            ent.FullName = "System.MidpointRounding"
+            ->
+            Helper.LibCall(
+                com,
+                "Decimal",
+                "roundMode",
+                t,
+                [ value; mode ],
+                i.SignatureArgTypes,
+                genArgs = i.GenericArgs,
+                ?loc = r
+            )
+            |> Some
+        | [ ExprType(Number(Decimal, _)) as value; digits; ExprType(Number(_, NumberInfo.IsEnum ent)) as mode ] when
+            ent.FullName = "System.MidpointRounding"
+            ->
+            Helper.LibCall(
+                com,
+                "Decimal",
+                "roundToMode",
+                t,
+                [ value; digits; mode ],
+                i.SignatureArgTypes,
+                genArgs = i.GenericArgs,
+                ?loc = r
+            )
+            |> Some
         | ExprType(Number(Decimal, _)) :: _ ->
             Helper.LibCall(
                 com,
@@ -1254,6 +1272,9 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
         | ("minMagnitude" | "maxMagnitude"), Number(DartInt, NumberInfo.Empty)
         | ("minMagnitude" | "maxMagnitude"), Number(DartDouble, NumberInfo.Empty) ->
             Helper.LibCall(com, "Util", meth, t, args, i.SignatureArgTypes, ?loc = r)
+            |> Some
+        | _, Number(Decimal, _) ->
+            Helper.LibCall(com, "Decimal", meth, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
             |> Some
         | _ ->
             let f = makeComparerFunction com ctx t
@@ -2313,6 +2334,39 @@ let decimals (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg:
             | NativeInt
             | UNativeInt -> None
         | _ -> None
+    | "Round", [ value; ExprType(Number(_, NumberInfo.IsEnum ent)) as mode ] when
+        ent.FullName = "System.MidpointRounding"
+        ->
+        Helper.LibCall(
+            com,
+            "Decimal",
+            "roundMode",
+            t,
+            [ value; mode ],
+            i.SignatureArgTypes,
+            genArgs = i.GenericArgs,
+            ?loc = r
+        )
+        |> Some
+    | "Round", [ value; digits; ExprType(Number(_, NumberInfo.IsEnum ent)) as mode ] when
+        ent.FullName = "System.MidpointRounding"
+        ->
+        Helper.LibCall(
+            com,
+            "Decimal",
+            "roundToMode",
+            t,
+            [ value; digits; mode ],
+            i.SignatureArgTypes,
+            genArgs = i.GenericArgs,
+            ?loc = r
+        )
+        |> Some
+    | ("Min" | "Max" | "MinMagnitude" | "MaxMagnitude" | "Clamp" as meth), _ ->
+        let meth = Naming.lowerFirst meth
+
+        Helper.LibCall(com, "Decimal", meth, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
+        |> Some
     | ("Ceiling" | "Floor" | "Round" | "Truncate" | "Add" | "Subtract" | "Multiply" | "Divide" | "Remainder" | "Negate" as meth),
       _ ->
         let meth = Naming.lowerFirst meth
@@ -2320,20 +2374,20 @@ let decimals (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg:
         Helper.LibCall(com, "Decimal", meth, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
         |> Some
     | "ToString", [ ExprTypeAs(String, format) ] ->
-        let format = emitExpr r String [ format ] "'{0:' + $0 + '}'"
-
         Helper.LibCall(
             com,
-            "String",
-            "format",
-            t,
-            [ format; thisArg.Value ],
-            [ format.Type; thisArg.Value.Type ],
+            "Decimal",
+            "toString",
+            String,
+            [ thisArg.Value; format ],
+            [ thisArg.Value.Type; format.Type ],
+            genArgs = i.GenericArgs,
             ?loc = r
         )
         |> Some
     | "ToString", _ -> Helper.InstanceCall(thisArg.Value, "toString", String, [], ?loc = r) |> Some
-    | ("Compare" | "CompareTo" | "Equals" | "GetHashCode"), _ -> valueTypes com ctx r t i thisArg args
+    | "Compare", [ left; right ] -> compare com ctx r left right |> Some
+    | ("CompareTo" | "Equals" | "GetHashCode"), _ -> valueTypes com ctx r t i thisArg args
     | _, _ -> None
 
 let bigints (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
@@ -2341,22 +2395,13 @@ let bigints (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: 
     | None, ".ctor" ->
         match i.SignatureArgTypes with
         | [ Array _ ] ->
-            Helper.LibCall(
-                com,
-                "BigInt",
-                "fromByteArray",
-                t,
-                args,
-                i.SignatureArgTypes,
-                genArgs = i.GenericArgs,
-                ?loc = r
-            )
+            Helper.LibCall(com, "BigInt", "fromByteArray", t, args, i.SignatureArgTypes, ?loc = r)
             |> Some
         | [ Number((Int64 | UInt64), _) ] ->
-            Helper.LibCall(com, "BigInt", "fromInt64", t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
+            Helper.LibCall(com, "BigInt", "fromInt64", t, args, i.SignatureArgTypes, ?loc = r)
             |> Some
         | _ ->
-            Helper.LibCall(com, "BigInt", "fromInt32", t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
+            Helper.LibCall(com, "BigInt", "fromInt32", t, args, i.SignatureArgTypes, ?loc = r)
             |> Some
     | None, "op_Explicit" ->
         match t with
@@ -2382,7 +2427,7 @@ let bigints (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: 
             | UNativeInt -> None
         | _ -> None
     | None, "DivRem" ->
-        Helper.LibCall(com, "BigInt", "divRem", t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
+        Helper.LibCall(com, "BigInt", "divRem", t, args, i.SignatureArgTypes, ?loc = r)
         |> Some
     | None, meth when meth.StartsWith("get_", StringComparison.Ordinal) ->
         Helper.LibValue(com, "BigInt", meth, t) |> Some
@@ -2392,16 +2437,13 @@ let bigints (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: 
             | None, _ -> args
             | Some c, _ -> c :: args
 
-        Helper.LibCall(
-            com,
-            "BigInt",
-            Naming.lowerFirst meth,
-            t,
-            args,
-            i.SignatureArgTypes,
-            genArgs = i.GenericArgs,
-            ?loc = r
-        )
+        let meth =
+            if meth = "Log2" then
+                "ilog2"
+            else
+                Naming.lowerFirst meth
+
+        Helper.LibCall(com, "BigInt", meth, t, args, i.SignatureArgTypes, ?loc = r)
         |> Some
 
 // Compile static strings to their constant values
