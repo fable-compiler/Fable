@@ -85,7 +85,7 @@ let defaultof (com: ICompiler) ctx r typ =
     match com.Options.Language with
     | Rust -> Rust.Replacements.getZero com ctx typ
     | Python -> Py.Replacements.defaultof com ctx r typ
-    | Dart -> Dart.Replacements.getZero com ctx typ
+    | Dart -> Dart.Replacements.defaultof com ctx r typ
     | Beam -> Beam.Replacements.defaultof com ctx r typ
     | _ -> JS.Replacements.defaultof com ctx r typ
 

@@ -1,9 +1,10 @@
 // ignore_for_file: file_names
 import 'dart:math' as dart_math;
+
 import 'System.dart' as system;
 
 Exception _nullArg(String paramName) =>
-  Exception('Value cannot be null. (Parameter $paramName)');
+    Exception('Value cannot be null. (Parameter $paramName)');
 
 class Random {
   final dart_math.Random _random;
@@ -14,14 +15,20 @@ class Random {
 
   int Next1(int maxValue) {
     if (maxValue < 0) {
-      throw system.ArgumentOutOfRangeException('maxValue', "maxValue ('$maxValue') must be a non-negative value.");
+      throw system.ArgumentOutOfRangeException(
+        'maxValue',
+        "maxValue ('$maxValue') must be a non-negative value.",
+      );
     }
     return Next2(0, maxValue);
   }
 
   int Next2(int minValue, int maxValue) {
     if (maxValue < minValue) {
-      throw system.ArgumentOutOfRangeException('minValue', "'minValue' cannot be greater than maxValue.");
+      throw system.ArgumentOutOfRangeException(
+        'minValue',
+        "'minValue' cannot be greater than maxValue.",
+      );
     }
 
     if (maxValue == minValue) {

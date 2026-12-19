@@ -6,7 +6,7 @@ let allTests =
         "Array", Array.tests
         "Async", Async.tests
         "Comparison", Comparison.tests
-        // "Convert", Convert.tests
+        "Convert", Convert.tests
         "CustomOperator", CustomOperator.tests
         "DateTime", DateTime.tests
         "Dictionary", Dictionary.tests

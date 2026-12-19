@@ -1,5 +1,6 @@
 // ignore_for_file: file_names, constant_identifier_names
 import 'dart:math' as math;
+
 import 'TimeSpan.dart' as timespan;
 import 'Types.dart' as types;
 import 'Util.dart' as util;
@@ -34,7 +35,8 @@ void _assertNonUnspecified(int kind) {
 }
 
 final _parseFormat = RegExp(
-    r'^\+?(?<date>(?<date1>\d+)[\/\-.](?<date2>\d+)(?:[\/\-.](?<date3>\d+))?(?:T|\s+))?(?<time>\d+:\d+(?::\d+(?:\.\d+)?)?)?\s*(?<ampm>[AaPp][Mm])?\s*(?<offset>Z|[+-](?<offsethours>[01]?\d):?(?<offsetminutes>[0-5]?\d)?)?$');
+  r'^\+?(?<date>(?<date1>\d+)[\/\-.](?<date2>\d+)(?:[\/\-.](?<date3>\d+))?(?:T|\s+))?(?<time>\d+:\d+(?::\d+(?:\.\d+)?)?)?\s*(?<ampm>[AaPp][Mm])?\s*(?<offset>Z|[+-](?<offsethours>[01]?\d):?(?<offsetminutes>[0-5]?\d)?)?$',
+);
 
 DateTime parse(String input) {
   input = input.trim();
@@ -107,7 +109,8 @@ DateTime parse(String input) {
     utc = true;
     if (offset.toUpperCase() != "Z") {
       final offsetMinutes = m.namedGroup("offsetminutes");
-      offsetTotalMinutes = int.parse(m.namedGroup("offsethours")!) * 60 +
+      offsetTotalMinutes =
+          int.parse(m.namedGroup("offsethours")!) * 60 +
           (offsetMinutes != null ? int.parse(offsetMinutes) : 0);
       if (offset.startsWith("-")) {
         offsetTotalMinutes = -offsetTotalMinutes;
@@ -117,7 +120,15 @@ DateTime parse(String input) {
 
   final parsedDate = utc
       ? DateTime.utc(
-          year, month, day, hours, minutes, secondsInt, 0, microSeconds)
+          year,
+          month,
+          day,
+          hours,
+          minutes,
+          secondsInt,
+          0,
+          microSeconds,
+        )
       : DateTime(year, month, day, hours, minutes, secondsInt, 0, microSeconds);
 
   // DateTime will be UTC in this case so it's safe to add time, see:
@@ -138,12 +149,16 @@ bool tryParse(String input, types.FSharpRef<DateTime> defaultValue) {
   }
 }
 
-DateTime create(int year, int month, int day,
-    [int hour = 0,
-    int min = 0,
-    int sec = 0,
-    int millisec = 0,
-    int kind = DateTimeKind.Local]) {
+DateTime create(
+  int year,
+  int month,
+  int day, [
+  int hour = 0,
+  int min = 0,
+  int sec = 0,
+  int millisec = 0,
+  int kind = DateTimeKind.Local,
+]) {
   _assertNonUnspecified(kind);
   return kind == DateTimeKind.Utc
       ? DateTime.utc(year, month, day, hour, min, sec, millisec)
@@ -157,11 +172,12 @@ DateTime specifyKind(DateTime d, int kind) {
 
 Duration timeOfDay(DateTime d) {
   return Duration(
-      hours: d.hour,
-      minutes: d.minute,
-      seconds: d.second,
-      milliseconds: d.millisecond,
-      microseconds: d.microsecond);
+    hours: d.hour,
+    minutes: d.minute,
+    seconds: d.second,
+    milliseconds: d.millisecond,
+    microseconds: d.microsecond,
+  );
 }
 
 DateTime date(DateTime d) {
@@ -197,10 +213,26 @@ DateTime addYears(DateTime d, int v) {
   final _daysInMonth = daysInMonth(newYear, newMonth);
   final newDay = math.min(_daysInMonth, d.day);
   return d.isUtc
-      ? DateTime.utc(newYear, newMonth, newDay, d.hour, d.minute, d.second,
-          d.millisecond, d.microsecond)
-      : DateTime(newYear, newMonth, newDay, d.hour, d.minute, d.second,
-          d.millisecond, d.microsecond);
+      ? DateTime.utc(
+          newYear,
+          newMonth,
+          newDay,
+          d.hour,
+          d.minute,
+          d.second,
+          d.millisecond,
+          d.microsecond,
+        )
+      : DateTime(
+          newYear,
+          newMonth,
+          newDay,
+          d.hour,
+          d.minute,
+          d.second,
+          d.millisecond,
+          d.microsecond,
+        );
 }
 
 DateTime addMonths(DateTime d, int v) {
@@ -222,10 +254,26 @@ DateTime addMonths(DateTime d, int v) {
   final _daysInMonth = daysInMonth(newYear, newMonth);
   final newDay = math.min(_daysInMonth, d.day);
   return d.isUtc
-      ? DateTime.utc(newYear, newMonth, newDay, d.hour, d.minute, d.second,
-          d.millisecond, d.microsecond)
-      : DateTime(newYear, newMonth, newDay, d.hour, d.minute, d.second,
-          d.millisecond, d.microsecond);
+      ? DateTime.utc(
+          newYear,
+          newMonth,
+          newDay,
+          d.hour,
+          d.minute,
+          d.second,
+          d.millisecond,
+          d.microsecond,
+        )
+      : DateTime(
+          newYear,
+          newMonth,
+          newDay,
+          d.hour,
+          d.minute,
+          d.second,
+          d.millisecond,
+          d.microsecond,
+        );
 }
 
 DateTime add(DateTime d, Duration ts) {
@@ -252,7 +300,8 @@ DateTime subtract(DateTime d, Duration ts) {
 
 Duration subtractDate(DateTime d1, DateTime d2) {
   return Duration(
-      microseconds: d1.microsecondsSinceEpoch - d2.microsecondsSinceEpoch);
+    microseconds: d1.microsecondsSinceEpoch - d2.microsecondsSinceEpoch,
+  );
 }
 
 int compare(DateTime dt1, DateTime dt2) {
@@ -289,8 +338,10 @@ int daysInMonth(int year, int month) => month == 2
 DateTime fromTicks(int ticks, [int kind = DateTimeKind.Local]) {
   _assertNonUnspecified(kind);
   final ms = ticksToUnixEpochMicroseconds(ticks);
-  return DateTime.fromMicrosecondsSinceEpoch(ms,
-      isUtc: kind == DateTimeKind.Utc);
+  return DateTime.fromMicrosecondsSinceEpoch(
+    ms,
+    isUtc: kind == DateTimeKind.Utc,
+  );
 }
 
 int getTicks(DateTime date) {
