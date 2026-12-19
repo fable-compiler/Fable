@@ -226,6 +226,22 @@ let tests =
       (session.Output "Page.fs").Contains "size = 6" |> equal true
       session.Edit [ "Page.fs", page ]
 
+    testInSession "A file that is new for a pattern of the project is compiled" <| fun () ->
+      System.IO.Directory.CreateDirectory(System.IO.Path.Join(session.ProjDir, "pages")) |> ignore
+      session.Edit [ "pages/First.fs", "module First\n"; session.ProjectFile("pages/*.fs" :: allFiles) ]
+      session.Errors |> equal []
+
+      session.Edit [ "pages/Second.fs", "module Second\n\nlet second = 2\n" ]
+      session.WaitFor("the new file", fun () -> (session.Output "pages/Second.fs").Contains "second = 2")
+      session.Errors |> equal []
+
+      session.Clear()
+      System.IO.File.Delete(System.IO.Path.Join(session.ProjDir, "pages/Second.fs"))
+      session.WaitForMessage "Watching "
+      session.Errors |> equal []
+      session.CompiledFiles |> equal (List.sort ("pages/First.fs" :: allFiles))
+      session.Edit [ session.ProjectFile allFiles ]
+
     testCase "Beam: two files with the same module name do not end the session" <| fun () ->
       let session = WatchSession("Beam", Beam)
       let allFiles = [ "Page.fs"; "Program.fs" ]
@@ -242,6 +258,22 @@ let tests =
         session.Edit [ session.ProjectFile allFiles ]
         session.Errors |> equal []
       )
+
+    testInSession "A change of Directory.Build.props compiles the whole project" <| fun () ->
+      let props = "Directory.Build.props"
+      let content constants = $"<Project><PropertyGroup><DefineConstants>{constants}</DefineConstants></PropertyGroup></Project>"
+      session.Edit [ "Page.fs", conditionalPage ]
+
+      // The file did not exist at the start of the session
+      session.Edit [ props, content "ODD" ]
+      (session.Output "Page.fs").Contains "size = 1" |> equal true
+      session.CompiledFiles |> equal (List.sort allFiles)
+
+      session.Edit [ props, content "EVEN" ]
+      (session.Output "Page.fs").Contains "size = 2" |> equal true
+
+      session.Edit [ props, "<Project />"; "Page.fs", page ]
+      session.Errors |> equal []
 
     testInRustSession "Rust: a new file is imported in the last file" <| fun () ->
       rustSession.Edit [

@@ -88,4 +88,8 @@ type ProjectCrackerResolver =
     abstract member GetProjectOptionsFromProjectFile:
         isMain: bool * options: CrackerOptions * projectFile: string -> ProjectOptionsResponse
 
+/// The files that a project imports: `Directory.Build.props` and similar files, and the `Import` elements
+/// with a path that does not need an evaluation of the project
+val getProjectImports: projFile: string -> string list
+
 val getFullProjectOpts: resolver: ProjectCrackerResolver -> opts: CrackerOptions -> CrackerResponse

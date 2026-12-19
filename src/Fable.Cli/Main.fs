@@ -3,6 +3,7 @@ module Fable.Cli.Main
 open System
 open System.Collections.Concurrent
 open System.Collections.Generic
+open System.Xml.Linq
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Diagnostics
 open FSharp.Compiler.SourceCodeServices
@@ -302,7 +303,7 @@ open FileWatcherUtil
 
 /// Calls `OnChange` with the path of a watched file that changed, or with None when the events are incomplete
 type FsWatcher() =
-    let globFilters = [ "*.fs"; "*.fsi"; "*.fsx"; "*.fsproj" ]
+    let globFilters = [ "*.fs"; "*.fsi"; "*.fsx"; "*.fsproj"; "*.props"; "*.targets" ]
 
     let createWatcher () =
         let usePolling =
@@ -328,16 +329,26 @@ type FsWatcher() =
 
     let watcher = createWatcher ()
 
+    let isNewSourceFile (path: string) =
+        (path.EndsWith(".fs", StringComparison.Ordinal)
+         || path.EndsWith(".fsi", StringComparison.Ordinal))
+        && not (Naming.isInFableModules path)
+        && not (path.Contains "/obj/")
+
     let mutable onChange: string option -> unit = ignore
     let mutable watchedFiles = HashSet<string>()
+    let mutable watchesNewFiles = false
     let mutable basePath = ""
 
     do
         // It may happen we get the same path with different case in case-insensitive file systems
         // https://github.com/fable-compiler/Fable/issues/2277#issuecomment-737748220
         watcher.OnFileChange.Add(fun path ->
-            match watchedFiles.TryGetValue(Path.normalizePath path) with
+            let path = Path.normalizePath path
+
+            match watchedFiles.TryGetValue path with
             | true, path -> onChange (Some path)
+            | false, _ when watchesNewFiles && isNewSourceFile path -> onChange (Some path)
             | false, _ -> ()
         )
 
@@ -351,8 +362,10 @@ type FsWatcher() =
     member _.OnChange
         with set (value) = onChange <- value
 
-    member _.Watch(files: string list) =
-        watchedFiles <- HashSet(files, StringComparer.OrdinalIgnoreCase)
+    /// The imports do not change the watched folder, because `Directory.Build.props` is often far above the project
+    member _.Watch(files: string list, imports: string list, hasSourceGlobs: bool) =
+        watchesNewFiles <- hasSourceGlobs
+        watchedFiles <- HashSet(files @ imports, StringComparer.OrdinalIgnoreCase)
         let newBasePath = getCommonBaseDir files
 
         // Do not restart for nothing, the events are lost until the watcher of the OS has started
@@ -1043,6 +1056,18 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
 
         checker.Compile(filePaths, sourceReader, outFile)
 
+let private hasSourceGlobs (projectFile: string) =
+    try
+        XDocument.Load(projectFile).Descendants()
+        |> Seq.filter (fun element -> element.Name.LocalName = "Compile")
+        |> Seq.exists (fun element ->
+            match element.Attribute(XName.Get "Include") with
+            | null -> false
+            | attribute -> attribute.Value.IndexOfAny [| '*'; '?' |] >= 0
+        )
+    with _ ->
+        false
+
 [<Struct>]
 type FileVersion =
     {
@@ -1081,6 +1106,8 @@ type Watcher =
         Watcher: FsWatcher
         Delay: int
         ProjectFiles: Set<string>
+        /// A project file has a pattern such as `src/*.fs`, so a new or a deleted file can change the project
+        HasSourceGlobs: bool
         /// The version of each watched file, taken before a cycle reads the file
         Versions: Map<string, FileVersion>
     }
@@ -1090,6 +1117,7 @@ type Watcher =
             Watcher = FsWatcher()
             Delay = watchDelay
             ProjectFiles = Set.singleton projectFile
+            HasSourceGlobs = false
             Versions = Map.empty
         }
 
@@ -1104,6 +1132,13 @@ type Watcher =
             |> Map.keys
             |> HashSet
 
+        if
+            this.HasSourceGlobs
+            && (Seq.exists (this.Versions.ContainsKey >> not) filesWithEvent
+                || Seq.exists (IO.File.Exists >> not) changes)
+        then
+            changes.UnionWith this.ProjectFiles
+
         changes :> ISet<string>, { this with Versions = versions }
 
     member this.Watch(projCracked: ProjectCracked, parseStart: DateTime) =
@@ -1115,13 +1150,45 @@ type Watcher =
             |> Array.toList
 
         let files = projectFiles @ sourceFiles
-        this.Watcher.Watch files
-
         // A script is also a source file. For performance reasons, don't parse it for every change
         let projectFiles =
             projectFiles
             |> List.filter (fun file -> file.EndsWith(".fsproj", StringComparison.Ordinal))
-            |> set
+
+        // MSBuild looks for these files in every folder above the project, so also watch the missing ones
+        let implicitImports =
+            projectFiles
+            |> List.collect (
+                IO.Path.GetDirectoryName
+                >> List.unfold (fun dir ->
+                    if String.IsNullOrEmpty dir then
+                        None
+                    else
+                        Some(dir, IO.Path.GetDirectoryName dir)
+                )
+            )
+            |> List.distinct
+            |> List.collect (fun dir ->
+                [
+                    "Directory.Build.props"
+                    "Directory.Build.targets"
+                    "Directory.Packages.props"
+                ]
+                |> List.map (fun name -> IO.Path.Combine(dir, name))
+            )
+
+        let imports =
+            projectFiles
+            |> List.collect getProjectImports
+            |> List.append implicitImports
+            |> List.map Path.normalizePath
+            |> List.distinct
+            // The parse itself can write these files
+            |> List.filter (fun file -> not (file.Contains "/obj/"))
+
+        let hasSourceGlobs = projectFiles @ imports |> List.exists hasSourceGlobs
+        this.Watcher.Watch(files, imports, hasSourceGlobs)
+        let projectFiles = set (projectFiles @ imports)
 
         let getVersion path =
             match Map.tryFind path this.Versions with
@@ -1137,7 +1204,8 @@ type Watcher =
 
         { this with
             ProjectFiles = projectFiles
-            Versions = files |> List.map (fun path -> path, getVersion path) |> Map
+            HasSourceGlobs = hasSourceGlobs
+            Versions = files @ imports |> List.map (fun path -> path, getVersion path) |> Map
         }
 
 type State =
@@ -1707,7 +1775,8 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                 | _ ->
                     let state =
                         match parsed with
-                        | Some(Ok _) -> { state with ProjectError = None }
+                        // The imported files can change without another effect
+                        | Some(Ok _) -> { state with ProjectError = None } |> watch projCracked
                         | Some(Error error) -> { state with ProjectError = Some error }
                         | None -> state
 
