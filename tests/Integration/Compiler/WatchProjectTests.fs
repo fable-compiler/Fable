@@ -136,6 +136,21 @@ let tests =
         session.HasMessage "code 239" |> equal true
       )
 
+    testInSession "A new fable-disable directive applies" <| fun () ->
+      let code = "\nlet starts = \"abc\".StartsWith(\"a\", true, System.Globalization.CultureInfo.InvariantCulture)"
+      session.Edit [ "User.fs", user + code ]
+      session.HasMessage "FABLE0100" |> equal true
+      session.Edit [ "User.fs", user + code + " // fable-disable-line FABLE0100" ]
+      session.HasMessage "FABLE" |> equal false
+      session.Edit [ "User.fs", user ]
+
+    testInSession "A signature change shows the warnings of the files that depend on it" <| fun () ->
+      session.Edit [ "Program.fs", program.Replace("Page.title", "Page.title.GetType()") ]
+      session.HasMessage "FABLE0111" |> equal false
+      session.Edit [ "Page.fs", page.Replace("title =", "title: obj =") ]
+      session.HasMessage "FABLE0111" |> equal true
+      session.Edit [ "Page.fs", page; "Program.fs", program ]
+
     testInRustSession "Rust: a new file is imported in the last file" <| fun () ->
       rustSession.Edit [
         "New.fs", "module New\n\nlet value = 2\n"

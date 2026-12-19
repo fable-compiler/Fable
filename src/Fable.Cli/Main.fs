@@ -565,7 +565,7 @@ type ReplyChannel = AsyncReplyChannel<Result< (* fsharpLogs *) LogEntry[] * Fabl
 type FableCompilerMsg =
     | GetFableProject of replyChannel: AsyncReplyChannel<Project>
     | StartCompilation of
-        sourceFiles: Fable.Compiler.File[] *
+        projCracked: ProjectCracked *
         filesToCompile: string[] *
         pathResolver: PathResolver *
         isSilent: bool *
@@ -583,7 +583,7 @@ type FableCompilerState =
         PathResolver: PathResolver
         IsSilent: bool
         TriggeredByDependency: string -> bool
-        SourceFiles: Fable.Compiler.File[]
+        ProjCracked: ProjectCracked
         GetSignatureDependents: string list * string list -> string[]
         /// Files whose public signature changed in this cycle, and the subset whose literal values changed
         SignatureChanges: string list
@@ -606,8 +606,8 @@ type FableCompilerState =
     static member Create
         (
             fableProj,
+            projCracked,
             filesToCompile: string[],
-            ?sourceFiles,
             ?pathResolver,
             ?isSilent,
             ?triggeredByDependency,
@@ -620,7 +620,7 @@ type FableCompilerState =
             PathResolver = defaultArg pathResolver PathResolver.Dummy
             IsSilent = defaultArg isSilent false
             TriggeredByDependency = defaultArg triggeredByDependency (fun _ -> false)
-            SourceFiles = defaultArg sourceFiles [||]
+            ProjCracked = projCracked
             GetSignatureDependents = defaultArg getSignatureDependents (fun _ -> [||])
             SignatureChanges = []
             LiteralChanges = []
@@ -717,7 +717,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                     (fun () ->
                         async {
                             let com =
-                                projCracked.MakeCompiler(
+                                state.ProjCracked.MakeCompiler(
                                     fileName,
                                     fableProj,
                                     triggeredByDependency = state.TriggeredByDependency(fileName)
@@ -754,7 +754,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                         channel.Reply(state.FableProj)
                         return! loop state
 
-                    | StartCompilation(sourceFiles,
+                    | StartCompilation(projCracked,
                                        filesToCompile,
                                        pathResolver,
                                        isSilent,
@@ -766,8 +766,8 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                         let state =
                             FableCompilerState.Create(
                                 state.FableProj,
+                                projCracked,
                                 filesToCompile,
-                                sourceFiles,
                                 pathResolver,
                                 isSilent,
                                 isTriggeredByDependency,
@@ -775,7 +775,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                                 replyChannel
                             )
 
-                        typeCheck sourceFiles (Array.last filesToCompile)
+                        typeCheck projCracked.SourceFiles (Array.last filesToCompile)
                         return! loop state
 
                     | FSharpFileTypeChecked file ->
@@ -884,7 +884,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                                     HasFSharpCompilationFinished = false
                                 }
 
-                            typeCheck state.SourceFiles (Array.last dependents)
+                            typeCheck state.ProjCracked.SourceFiles (Array.last dependents)
                             return! loop state
 
                     | FableFileCompiled(fileName, result) ->
@@ -956,7 +956,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                         return! loop state
                 }
 
-            FableCompilerState.Create(fableProj, [||]) |> loop
+            FableCompilerState.Create(fableProj, projCracked, [||]) |> loop
         )
 
     do
@@ -969,7 +969,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
         agent.PostAndAsyncReply(GetFableProject)
 
     member _.StartCompilation
-        (sourceFiles, filesToCompile, pathResolver, isSilent, isTriggeredByDependency, getSignatureDependents)
+        (projCracked, filesToCompile, pathResolver, isSilent, isTriggeredByDependency, getSignatureDependents)
         =
         async {
             if Array.isEmpty filesToCompile then
@@ -983,7 +983,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                     <| fun () ->
                         agent.PostAndAsyncReply(fun channel ->
                             StartCompilation(
-                                sourceFiles,
+                                projCracked,
                                 filesToCompile,
                                 pathResolver,
                                 isSilent,
@@ -1723,7 +1723,7 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     try
                         let! results =
                             fableCompiler.StartCompilation(
-                                projCracked.SourceFiles, // Make sure to pass the up-to-date source files (with cleared hashes for changed files)
+                                projCracked, // Make sure to pass the up-to-date source files (with cleared hashes for changed files)
                                 filesToCompile,
                                 state.GetPathResolver(?precompiledInfo = projCracked.PrecompiledInfo),
                                 state.SilentCompilation,
@@ -1775,6 +1775,17 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                            | Ok _ -> false
                        ))
 
+            // The files that depend on a changed signature are only known after the compilation
+            let filesToCompile =
+                fableResults
+                |> List.map (
+                    function
+                    | Ok res -> res.File
+                    | Error e -> e.File
+                )
+                |> Seq.append filesToCompile
+                |> set
+
             // Every file is compiled by now, so a directive that still hasn't suppressed anything
             // really is unused - checking earlier would flag directives that only ever fire for a
             // warning raised while some later file was being compiled.
@@ -1803,8 +1814,6 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     SignatureDependencies = signatureDependencies
                     SilentCompilation = false
                 }
-
-            let filesToCompile = set filesToCompile
 
             let errorLogs, otherLogs =
                 // Sometimes errors are duplicated
