@@ -1,6 +1,7 @@
 module Fable.Tests.TestApplicative
 
 open System
+open System.Text
 open Aether
 open Util.Testing
 open Fable.Tests.Util
@@ -1814,3 +1815,125 @@ module PartialActivePatternsCanReturnBool =
 let ``test Partial active patterns can return bool`` () =
     let result = PartialActivePatternsCanReturnBool.isFoo "FOO"
     equal true result
+
+let checkPartialCalls (expected: string) (f: (int -> int) -> string) =
+    let calls = ResizeArray<string>()
+
+    let trackArg (x: int) =
+        calls.Add(x.ToString())
+        x
+
+    let result = f trackArg
+    result + "|" + String.Join(" ", calls) |> equal expected
+
+let join2 (a: int) (b: int) = a.ToString() + b.ToString()
+
+let join3 (a: int) (b: int) (c: int) = a.ToString() + b.ToString() + c.ToString()
+
+type PartialCounter(start: int) =
+    member _.Join (a: int) (b: int) = join3 start a b
+
+type PartialRecord = { mutable Current: int }
+
+let joinName (a: int) (b: string) = a.ToString() + b
+
+[<Fact>]
+let ``test Partial application of a lambda evaluates its arguments first`` () =
+    checkPartialCalls "21|1 2" (fun trackArg ->
+        let f = fun a b -> join2 b a
+        let g = f (trackArg 1)
+        g (trackArg 2)
+    )
+
+[<Fact>]
+let ``test Partial application of a module function evaluates its arguments first`` () =
+    checkPartialCalls "123|1 2 3" (fun trackArg ->
+        let g = join3 (trackArg 1)
+        let h = g (trackArg 2)
+        h (trackArg 3)
+    )
+
+[<Fact>]
+let ``test Partial application of a module function to several arguments evaluates them in order`` () =
+    checkPartialCalls "123|1 2 3" (fun trackArg ->
+        let g = join3 (trackArg 1) (trackArg 2)
+        g (trackArg 3)
+    )
+
+[<Fact>]
+let ``test Partial application in several steps evaluates each step once`` () =
+    checkPartialCalls "none|1 2" (fun trackArg ->
+        let g = join3 (trackArg 1)
+        let h = g (trackArg 2)
+        ignore h
+        "none"
+    )
+
+    checkPartialCalls "123124|1 2 3 4" (fun trackArg ->
+        let g = join3 (trackArg 1)
+        let h = g (trackArg 2)
+        let first = h (trackArg 3)
+        let second = h (trackArg 4)
+        first + second
+    )
+
+[<Fact>]
+let ``test Partial application of methods evaluates its arguments first`` () =
+    checkPartialCalls "712|7 1 2" (fun trackArg ->
+        let g = PartialCounter(trackArg 7).Join(trackArg 1)
+        g (trackArg 2)
+    )
+
+[<Fact>]
+let ``test Partial application reads mutable values at once`` () =
+    checkPartialCalls "21|" (fun trackArg ->
+        let r = { Current = 1 }
+        let setCurrent value =
+            r.Current <- value
+            value
+        
+        let g = (fun a b -> join2 b a) r.Current
+        g (setCurrent 2)
+    )
+
+[<Fact>]
+let ``test Values bound before a returned closure are evaluated first`` () =
+    checkPartialCalls "12|1 2" (fun trackArg ->
+        let g =
+            let a = trackArg 1
+            fun b -> join2 a b
+        
+        g (trackArg 2)
+    )
+
+[<Fact>]
+let ``test Arguments of a lambda applied at once are evaluated in order`` () =
+    checkPartialCalls "21|1 2" (fun trackArg ->
+        (fun a b -> join2 b a) (trackArg 1) (trackArg 2)
+    )
+
+[<Fact>]
+let ``test Pipes evaluate the value before the function`` () =
+    checkPartialCalls "12|1 2" (fun trackArg ->
+        let g = join2 (trackArg 1)
+        trackArg 2 |> g
+    )
+
+[<Fact>]
+let ``test Composed functions are evaluated in order`` () =
+    checkPartialCalls "123|1 3 2" (fun trackArg ->
+        let f = join2 (trackArg 1) >> (let suffix = trackArg 3 in fun s -> s + suffix.ToString())
+        f (trackArg 2)
+    )
+
+    checkPartialCalls "123|3 1 2" (fun trackArg ->
+        let f = (let suffix = trackArg 3 in fun s -> s + suffix.ToString()) << join2 (trackArg 1)
+        f (trackArg 2)
+    )
+
+[<Fact>]
+let ``test Pipes read mutable state before the arguments of the function`` () =
+    checkPartialCalls "3ab|" (fun _ ->
+        let sb = StringBuilder("ab")
+        $"{sb}" |> joinName (sb.Append("c").Length)
+    )
