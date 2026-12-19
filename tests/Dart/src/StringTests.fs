@@ -488,9 +488,9 @@ let tests() =
     //     String.Format(CultureInfo.InvariantCulture, "{0:#}", 12343235354M) |> equal "12343235354"
     //     String.Format(CultureInfo.InvariantCulture, "{0:0}", 12343235354M) |> equal "12343235354"
 
-    // testCase "ToString formatted works with decimals" <| fun () -> // See #2276
-    //     let decimal = 78.6M
-    //     decimal.ToString("0.000").Replace(",", ".") |> equal "78.600"
+    testCase "ToString formatted works with decimals" <| fun () -> // See #2276
+        let decimal = 78.6M
+        decimal.ToString("0.000").Replace(",", ".") |> equal "78.600"
 
     // testCase "Printf works with generic argument" <| fun () ->
     //     spr "bar %s" "a" |> equal "bar a"
@@ -614,12 +614,12 @@ let tests() =
         equal 5.25 (float "5.25")
         (string 5.25).StartsWith("5.25") |> equal true
 
-    // testCase "Conversion string to decimal works" <| fun () ->
-    //     equal 5.m (decimal "5.0")
-    //     equal -5.m (decimal "-5.0")
-    //     (string 5.m).StartsWith("5") |> equal true
-    //     equal 5.25m (decimal "5.25")
-    //     (string 5.25m).StartsWith("5.25") |> equal true
+    testCase "Conversion string to decimal works" <| fun () ->
+        equal 5.m (decimal "5.0")
+        equal -5.m (decimal "-5.0")
+        (string 5.m).StartsWith("5") |> equal true
+        equal 5.25m (decimal "5.25")
+        (string 5.25m).StartsWith("5.25") |> equal true
 
     // System.String - constructors
 
@@ -980,12 +980,11 @@ let tests() =
         |> fun chars -> String.Join("", chars)
         |> equal "***********"
 
-    // // TODO: BigInts
-    // testCase "String.Join with big integers works" <| fun () ->
-    //     String.Join("--", [|3I; 5I|])
-    //     |> equal "3--5"
-    //     String.Join("--", 3I, 5I)
-    //     |> equal "3--5"
+    testCase "String.Join with big integers works" <| fun () ->
+        String.Join("--", [|3I; 5I|])
+        |> equal "3--5"
+        String.Join("--", 3I, 5I)
+        |> equal "3--5"
 
     testCase "String.Join with single argument works" <| fun () -> // See #1182
         String.Join(",", "abc") |> equal "abc"

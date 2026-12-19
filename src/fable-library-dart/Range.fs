@@ -136,8 +136,12 @@ let inline private integerRange (start: ^T) (step: ^T) (stop: ^T) : seq< ^T > =
         Seq.empty
 
 let rangeInt (start: int) (step: int) (stop: int) : seq<int> = integerRange start step stop
-//let rangeBigInt start step stop = integralRangeStep start step stop 0I (+) compare
-//let rangeDecimal start step stop = integralRangeStep start step stop 0m (+) compare
+
+let rangeBigInt (start: bigint) (step: bigint) (stop: bigint) : seq<bigint> =
+    integralRangeStep start step stop 0I (+) compare
+
+let rangeDecimal (start: decimal) (step: decimal) (stop: decimal) : seq<decimal> =
+    integralRangeStep start step stop 0m (+) compare
 
 let rangeChar (start: char) (stop: char) =
     let intStop = int stop

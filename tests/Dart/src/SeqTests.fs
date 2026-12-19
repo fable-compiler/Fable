@@ -558,8 +558,6 @@ let tests() =
         |> Seq.length
         |> equal 0
 
-// TODO range decimal/bigint
-(*
     testCase "Seq.range works with decimal" <| fun () ->
         seq{1M .. 50M}
         |> Seq.reduce (+)
@@ -579,7 +577,6 @@ let tests() =
         seq {1I .. 10000000000000I .. 20000000000000000I}
         |> Seq.reduce (+)
         |> equal 19990000000000002000I
-*)
     testCase "Seq.reduce works" <| fun () ->
         let xs = [1.; 2.]
         xs |> Seq.reduce (+)

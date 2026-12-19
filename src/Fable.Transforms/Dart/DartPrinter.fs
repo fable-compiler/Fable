@@ -445,7 +445,10 @@ module PrinterExtensions =
             let printType = defaultArg printType false
 
             if printType then
-                printer.PrintType(ident.Type)
+                match ident.Type with
+                | String -> printer.Print("dynamic")
+                | typ -> printer.PrintType(typ)
+
                 printer.Print(" ")
 
             match ident.ImportModule with

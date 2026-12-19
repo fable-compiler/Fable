@@ -387,7 +387,7 @@ let tests() =
 
     testCase "max works with primitives" <| fun () ->
         max 1 2 |> equal 2
-        // max 10m 2m |> equal 10m // TODO:
+        max 10m 2m |> equal 10m
         Math.Max(1, 2) |> equal 2
         max "a" "b" |> equal "b"
 
@@ -403,7 +403,7 @@ let tests() =
 
     testCase "min works with primitives" <| fun () ->
         min 1 2 |> equal 1
-        // min 10m 2m |> equal 2m // TODO:
+        min 10m 2m |> equal 2m
         Math.Min(1, 2) |> equal 1
         min "a" "b" |> equal "a"
 
@@ -589,7 +589,7 @@ let tests() =
         (1uL).Equals(1uL) |> equal true
         (1.f).Equals(1.f) |> equal true
         (1.).Equals(1.) |> equal true
-        // (1.m).Equals(1.m) |> equal true // TODO:
+        (1.m).Equals(1.m) |> equal true
         ("1").Equals("1") |> equal true
 
     testCase "CompareTo with primitives works" <| fun () ->
@@ -606,7 +606,7 @@ let tests() =
         (1uL).CompareTo(1uL) |> equal 0
         (1.f).CompareTo(1.f) |> equal 0
         (1.).CompareTo(1.) |> equal 0
-        // (1.m).CompareTo(1.m) |> equal 0 // TODO:
+        (1.m).CompareTo(1.m) |> equal 0
         ("1").CompareTo("1") |> equal 0
 
     // FIXME
@@ -799,7 +799,6 @@ let tests() =
         let distance: float<m> = LanguagePrimitives.FloatWithMeasure 1.0
         distance |> equal 1.0<m>
 
-    // TODO decimal
-    // testCase "LanguagePrimitives.DecimalWithMeasure works" <| fun () ->
-    //     let distance: decimal<m> = LanguagePrimitives.DecimalWithMeasure 1.0m
-    //     distance |> equal 1.0m<m>
+    testCase "LanguagePrimitives.DecimalWithMeasure works" <| fun () ->
+        let distance: decimal<m> = LanguagePrimitives.DecimalWithMeasure 1.0m
+        distance |> equal 1.0m<m>

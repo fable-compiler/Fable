@@ -1187,13 +1187,13 @@ let tests() =
 //         box 5L |> isLong |> equal true
 //         box 50 |> isLong |> equal false
 
-//     testCase "Type test with BigInt" <| fun () ->
-//         let isBigInt (x: obj) =
-//             match x with
-//             | :? bigint -> true
-//             | _ -> false
-//         box 5I |> isBigInt |> equal true
-//         box 50 |> isBigInt |> equal false
+    testCase "Type test with BigInt" <| fun () ->
+        let isBigInt (x: obj) =
+            match x with
+            | :? bigint -> true
+            | _ -> false
+        box 5I |> isBigInt |> equal true
+        box 50 |> isBigInt |> equal false
 
 //     testCase "Property names don't clash with built-in JS objects" <| fun () -> // See #168
 //         let gameState = {

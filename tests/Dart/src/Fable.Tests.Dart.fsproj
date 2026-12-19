@@ -12,9 +12,9 @@
     <Compile Include="Tests.Util.fs" />
     <Compile Include="ArithmeticTests.fs" />
     <Compile Include="AsyncTests.fs" />
-    <Compile Include="RandomTests.fs" />
     <Compile Include="ArrayTests.fs" />
     <Compile Include="ComparisonTests.fs" />
+    <Compile Include="ConvertTests.fs" />
     <Compile Include="CustomOperatorTests.fs" />
     <Compile Include="DateTimeTests.fs" />
     <Compile Include="DictionaryTests.fs" />
@@ -29,6 +29,7 @@
     <Compile Include="NullableTests.fs" />
     <Compile Include="OptionTests.fs" />
     <Compile Include="QuotationTests.fs" />
+    <Compile Include="RandomTests.fs" />
     <Compile Include="RecordTests.fs" />
     <Compile Include="RegexTests.fs" />
     <Compile Include="ResizeArrayTests.fs" />

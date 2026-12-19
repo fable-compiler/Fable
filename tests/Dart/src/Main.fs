@@ -3,10 +3,10 @@ module Fable.Tests.Dart.Main
 let allTests =
     [|
         "Arithmetic", Arithmetic.tests
-        "Async", Async.tests
-        "Random", RandomTests.tests
         "Array", Array.tests
+        "Async", Async.tests
         "Comparison", Comparison.tests
+        "Convert", Convert.tests
         "CustomOperator", CustomOperator.tests
         "DateTime", DateTime.tests
         "Dictionary", Dictionary.tests
@@ -18,8 +18,10 @@ let allTests =
         "Map", Map.tests
         "Misc", Misc.tests
         "Nullable", Nullable.tests
+        // "Nullness", Nullness.tests
         "Option", Option.tests
         "Quotation", Quotation.tests
+        "Random", RandomTests.tests
         "Record", Record.tests
         "Regex", Regex.tests
         "ResizeArray", ResizeArray.tests

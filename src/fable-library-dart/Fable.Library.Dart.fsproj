@@ -24,6 +24,7 @@
         <Compile Include="System.Text.fs" />
         <Content Include="Async.dart" />
         <Content Include="AsyncBuilder.dart" />
+        <Content Include="BigInt.dart" />
         <Content Include="Date.dart" />
         <Content Include="Random.dart" />
         <Content Include="RegExp.dart" />

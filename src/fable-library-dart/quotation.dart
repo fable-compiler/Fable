@@ -72,7 +72,7 @@ class ExprIfThenElse extends Expr {
   final Expr thenExpr;
   final Expr elseExpr;
   const ExprIfThenElse(this.guard, this.thenExpr, this.elseExpr)
-      : super('IfThenElse');
+    : super('IfThenElse');
 }
 
 class ExprCall extends Expr {
@@ -80,9 +80,12 @@ class ExprCall extends Expr {
   final String method;
   final List<dynamic> args;
   final String declaringType;
-  const ExprCall(this.instance, this.method, this.args,
-      [this.declaringType = ''])
-      : super('Call');
+  const ExprCall(
+    this.instance,
+    this.method,
+    this.args, [
+    this.declaringType = '',
+  ]) : super('Call');
 }
 
 class ExprSequential extends Expr {
@@ -101,7 +104,7 @@ class ExprNewUnion extends Expr {
   final int unionTag;
   final List<dynamic> fields;
   const ExprNewUnion(this.typeName, this.unionTag, this.fields)
-      : super('NewUnion');
+    : super('NewUnion');
 }
 
 class ExprNewRecord extends Expr {
@@ -163,15 +166,19 @@ ExprValue mkNull(String type) => ExprValue(null, type);
 
 ExprVarExpr mkVar(Var v) => ExprVarExpr(v);
 ExprLambda mkLambda(Var v, Expr body) => ExprLambda(v, body);
-ExprApplication mkApplication(Expr func, Expr arg) => ExprApplication(func, arg);
+ExprApplication mkApplication(Expr func, Expr arg) =>
+    ExprApplication(func, arg);
 ExprLet mkLet(Var v, Expr value, Expr body) => ExprLet(v, value, body);
 
 ExprIfThenElse mkIfThenElse(Expr guard, Expr thenExpr, Expr elseExpr) =>
     ExprIfThenElse(guard, thenExpr, elseExpr);
 
-ExprCall mkCall(Expr? instance, String method, List<dynamic> args,
-        [String declaringType = '']) =>
-    ExprCall(instance, method, args, declaringType);
+ExprCall mkCall(
+  Expr? instance,
+  String method,
+  List<dynamic> args, [
+  String declaringType = '',
+]) => ExprCall(instance, method, args, declaringType);
 
 ExprSequential mkSequential(Expr first, Expr second) =>
     ExprSequential(first, second);
@@ -226,7 +233,8 @@ String getType(Expr expr) {
 
 types.Some<types.Tuple2<dynamic, Type>>? isValue(Expr expr) => expr is ExprValue
     ? types.Some<types.Tuple2<dynamic, Type>>(
-        types.Tuple2<dynamic, Type>(expr.value, expr.value.runtimeType))
+        types.Tuple2<dynamic, Type>(expr.value, expr.value.runtimeType),
+      )
     : null;
 
 types.Some<dynamic>? isVar(Expr expr) =>
@@ -234,29 +242,39 @@ types.Some<dynamic>? isVar(Expr expr) =>
 
 types.Some<types.Tuple2<dynamic, dynamic>>? isLambda(Expr expr) =>
     expr is ExprLambda
-        ? types.Some<types.Tuple2<dynamic, dynamic>>(
-            types.Tuple2<dynamic, dynamic>(expr.variable, expr.body))
-        : null;
+    ? types.Some<types.Tuple2<dynamic, dynamic>>(
+        types.Tuple2<dynamic, dynamic>(expr.variable, expr.body),
+      )
+    : null;
 
 types.Some<types.Tuple2<dynamic, dynamic>>? isApplication(Expr expr) =>
     expr is ExprApplication
-        ? types.Some<types.Tuple2<dynamic, dynamic>>(
-            types.Tuple2<dynamic, dynamic>(expr.func, expr.arg))
-        : null;
+    ? types.Some<types.Tuple2<dynamic, dynamic>>(
+        types.Tuple2<dynamic, dynamic>(expr.func, expr.arg),
+      )
+    : null;
 
 types.Some<types.Tuple3<dynamic, dynamic, dynamic>>? isLet(Expr expr) =>
     expr is ExprLet
-        ? types.Some<types.Tuple3<dynamic, dynamic, dynamic>>(
-            types.Tuple3<dynamic, dynamic, dynamic>(
-                expr.variable, expr.value, expr.body))
-        : null;
+    ? types.Some<types.Tuple3<dynamic, dynamic, dynamic>>(
+        types.Tuple3<dynamic, dynamic, dynamic>(
+          expr.variable,
+          expr.value,
+          expr.body,
+        ),
+      )
+    : null;
 
 types.Some<types.Tuple3<dynamic, dynamic, dynamic>>? isIfThenElse(Expr expr) =>
     expr is ExprIfThenElse
-        ? types.Some<types.Tuple3<dynamic, dynamic, dynamic>>(
-            types.Tuple3<dynamic, dynamic, dynamic>(
-                expr.guard, expr.thenExpr, expr.elseExpr))
-        : null;
+    ? types.Some<types.Tuple3<dynamic, dynamic, dynamic>>(
+        types.Tuple3<dynamic, dynamic, dynamic>(
+          expr.guard,
+          expr.thenExpr,
+          expr.elseExpr,
+        ),
+      )
+    : null;
 
 types.Some<types.Tuple3<dynamic, dynamic, dynamic>>? isCall(Expr expr) {
   if (expr is ExprCall) {
@@ -264,11 +282,16 @@ types.Some<types.Tuple3<dynamic, dynamic, dynamic>>? isCall(Expr expr) {
     // its instance (see QuotationEmitter). "novalue" is distinct from a genuine
     // quoted null value ("null"). Expose it as null so Patterns.Call matches F#.
     final inst = expr.instance;
-    final normalized =
-        (inst is ExprValue && inst.type == 'novalue') ? null : inst;
+    final normalized = (inst is ExprValue && inst.type == 'novalue')
+        ? null
+        : inst;
     return types.Some<types.Tuple3<dynamic, dynamic, dynamic>>(
-        types.Tuple3<dynamic, dynamic, dynamic>(
-            normalized, expr.method, list.ofArray<dynamic>(expr.args)));
+      types.Tuple3<dynamic, dynamic, dynamic>(
+        normalized,
+        expr.method,
+        list.ofArray<dynamic>(expr.args),
+      ),
+    );
   }
   return null;
 }
@@ -278,38 +301,46 @@ String callDeclaringType(Expr expr) =>
 
 types.Some<types.Tuple2<dynamic, dynamic>>? isSequential(Expr expr) =>
     expr is ExprSequential
-        ? types.Some<types.Tuple2<dynamic, dynamic>>(
-            types.Tuple2<dynamic, dynamic>(expr.first, expr.second))
-        : null;
+    ? types.Some<types.Tuple2<dynamic, dynamic>>(
+        types.Tuple2<dynamic, dynamic>(expr.first, expr.second),
+      )
+    : null;
 
 types.Some<list.FSharpList<dynamic>>? isNewTuple(Expr expr) =>
     expr is ExprNewTuple
-        ? types.Some<list.FSharpList<dynamic>>(
-            list.ofArray<dynamic>(expr.elements))
-        : null;
+    ? types.Some<list.FSharpList<dynamic>>(list.ofArray<dynamic>(expr.elements))
+    : null;
 
 types.Some<types.Tuple2<dynamic, list.FSharpList<dynamic>>>? isNewUnionCase(
-        Expr expr) =>
-    expr is ExprNewUnion
-        ? types.Some<types.Tuple2<dynamic, list.FSharpList<dynamic>>>(
-            types.Tuple2<dynamic, list.FSharpList<dynamic>>(
-                expr.typeName, list.ofArray<dynamic>(expr.fields)))
-        : null;
+  Expr expr,
+) => expr is ExprNewUnion
+    ? types.Some<types.Tuple2<dynamic, list.FSharpList<dynamic>>>(
+        types.Tuple2<dynamic, list.FSharpList<dynamic>>(
+          expr.typeName,
+          list.ofArray<dynamic>(expr.fields),
+        ),
+      )
+    : null;
 
 // Patterns.NewRecord needs a real `System.Type` in slot 1 (Dart generics are invariant);
 // no real type name reaches this target, so `runtimeType` is just a valid placeholder.
-types.Some<types.Tuple2<Type, list.FSharpList<dynamic>>>? isNewRecord(Expr expr) =>
-    expr is ExprNewRecord
-        ? types.Some<types.Tuple2<Type, list.FSharpList<dynamic>>>(
-            types.Tuple2<Type, list.FSharpList<dynamic>>(
-                expr.runtimeType, list.ofArray<dynamic>(expr.values)))
-        : null;
+types.Some<types.Tuple2<Type, list.FSharpList<dynamic>>>? isNewRecord(
+  Expr expr,
+) => expr is ExprNewRecord
+    ? types.Some<types.Tuple2<Type, list.FSharpList<dynamic>>>(
+        types.Tuple2<Type, list.FSharpList<dynamic>>(
+          expr.runtimeType,
+          list.ofArray<dynamic>(expr.values),
+        ),
+      )
+    : null;
 
 types.Some<types.Tuple2<dynamic, dynamic>>? isTupleGet(Expr expr) =>
     expr is ExprTupleGet
-        ? types.Some<types.Tuple2<dynamic, dynamic>>(
-            types.Tuple2<dynamic, dynamic>(expr.expr, expr.index))
-        : null;
+    ? types.Some<types.Tuple2<dynamic, dynamic>>(
+        types.Tuple2<dynamic, dynamic>(expr.expr, expr.index),
+      )
+    : null;
 
 // Patterns.PropertyGet is `PropertyGet of Expr option * PropertyInfo * Expr list`,
 // so the three slots must line up with Fable's Dart encoding of those F# types:
@@ -317,8 +348,9 @@ types.Some<types.Tuple2<dynamic, dynamic>>? isTupleGet(Expr expr) =>
 // runtime exposes it as a plain field-name string) and `Expr list` -> FSharpList.
 // Dart generics are invariant, so this return type has to be spelled out exactly.
 types.Some<
-        types.Tuple3<types.Some<dynamic>?, dynamic, list.FSharpList<dynamic>>>?
-    isFieldGet(Expr expr) {
+  types.Tuple3<types.Some<dynamic>?, dynamic, list.FSharpList<dynamic>>
+>?
+isFieldGet(Expr expr) {
   if (expr is ExprFieldGet) {
     // A static property/field get carries the "novalue" no-instance sentinel
     // node as its target (see QuotationEmitter). "novalue" is distinct from a
@@ -329,10 +361,14 @@ types.Some<
         ? null
         : types.Some<dynamic>(target);
     return types.Some<
-            types.Tuple3<types.Some<dynamic>?, dynamic,
-                list.FSharpList<dynamic>>>(
-        types.Tuple3<types.Some<dynamic>?, dynamic, list.FSharpList<dynamic>>(
-            normalized, expr.fieldName, list.empty<dynamic>()));
+      types.Tuple3<types.Some<dynamic>?, dynamic, list.FSharpList<dynamic>>
+    >(
+      types.Tuple3<types.Some<dynamic>?, dynamic, list.FSharpList<dynamic>>(
+        normalized,
+        expr.fieldName,
+        list.empty<dynamic>(),
+      ),
+    );
   }
   return null;
 }
@@ -524,8 +560,7 @@ String exprToString(Expr expr) {
     if (sym != null && expr.args.length == 1) {
       return '$sym${exprToString(expr.args[0] as Expr)}';
     }
-    final argStrs =
-        expr.args.map((a) => exprToString(a as Expr)).join(', ');
+    final argStrs = expr.args.map((a) => exprToString(a as Expr)).join(', ');
     return '${expr.method}($argStrs)';
   }
   if (expr is ExprSequential) {
@@ -627,8 +662,12 @@ Expr substitute(Expr expr, dynamic fn) {
     }
     if (e is ExprCall) {
       final newInst = e.instance != null ? sub(e.instance!) : e.instance;
-      return ExprCall(newInst, e.method,
-          e.args.map((a) => sub(a as Expr)).toList(), e.declaringType);
+      return ExprCall(
+        newInst,
+        e.method,
+        e.args.map((a) => sub(a as Expr)).toList(),
+        e.declaringType,
+      );
     }
     if (e is ExprSequential) return ExprSequential(sub(e.first), sub(e.second));
     if (e is ExprNewTuple) {
@@ -637,11 +676,16 @@ Expr substitute(Expr expr, dynamic fn) {
     if (e is ExprTupleGet) return ExprTupleGet(sub(e.expr), e.index);
     if (e is ExprNewUnion) {
       return ExprNewUnion(
-          e.typeName, e.unionTag, e.fields.map((a) => sub(a as Expr)).toList());
+        e.typeName,
+        e.unionTag,
+        e.fields.map((a) => sub(a as Expr)).toList(),
+      );
     }
     if (e is ExprNewRecord) {
       return ExprNewRecord(
-          e.fieldNames, e.values.map((a) => sub(a as Expr)).toList());
+        e.fieldNames,
+        e.values.map((a) => sub(a as Expr)).toList(),
+      );
     }
     if (e is ExprNewList) return ExprNewList(sub(e.head), sub(e.tail));
     if (e is ExprUnionTag) return ExprUnionTag(sub(e.expr));
@@ -670,7 +714,8 @@ types.Some<types.Tuple2<dynamic, dynamic>>? isAndAlso(Expr expr) {
     final e = expr.elseExpr;
     if (e is ExprValue && e.value == false) {
       return types.Some<types.Tuple2<dynamic, dynamic>>(
-          types.Tuple2<dynamic, dynamic>(expr.guard, expr.thenExpr));
+        types.Tuple2<dynamic, dynamic>(expr.guard, expr.thenExpr),
+      );
     }
   }
   return null;
@@ -682,7 +727,8 @@ types.Some<types.Tuple2<dynamic, dynamic>>? isOrElse(Expr expr) {
     final t = expr.thenExpr;
     if (t is ExprValue && t.value == true) {
       return types.Some<types.Tuple2<dynamic, dynamic>>(
-          types.Tuple2<dynamic, dynamic>(expr.guard, expr.elseExpr));
+        types.Tuple2<dynamic, dynamic>(expr.guard, expr.elseExpr),
+      );
     }
   }
   return null;
@@ -702,8 +748,14 @@ ExprCall? _templateCall(Expr expr) {
 // currying is built by the replacement instead.
 // Dart checks the full generic shape at runtime, so this spells out the type the
 // F# signature declares: (Expr option * Type list * Expr list) option.
-types.Some<types.Tuple3<types.Some<dynamic>?, list.FSharpList<Type>, list.FSharpList<dynamic>>>?
-    isSpecificCall(Expr template, Expr expr) {
+types.Some<
+  types.Tuple3<
+    types.Some<dynamic>?,
+    list.FSharpList<Type>,
+    list.FSharpList<dynamic>
+  >
+>?
+isSpecificCall(Expr template, Expr expr) {
   final wanted = _templateCall(template);
   if (wanted == null || expr is! ExprCall) return null;
   if (expr.method != wanted.method ||
@@ -711,15 +763,27 @@ types.Some<types.Tuple3<types.Some<dynamic>?, list.FSharpList<Type>, list.FSharp
     return null;
   }
   final inst = expr.instance;
-  final normalized =
-      (inst is ExprValue && inst.type == 'novalue') ? null : inst;
+  final normalized = (inst is ExprValue && inst.type == 'novalue')
+      ? null
+      : inst;
   // The middle slot is F#'s generic-argument list. This runtime models types as
   // names rather than System.Type, so it is always empty; callers match it with
   // a wildcard.
   return types.Some<
-          types.Tuple3<types.Some<dynamic>?, list.FSharpList<Type>, list.FSharpList<dynamic>>>(
-      types.Tuple3<types.Some<dynamic>?, list.FSharpList<Type>, list.FSharpList<dynamic>>(
-          normalized == null ? null : types.Some<dynamic>(normalized),
-          list.ofArray<Type>(const []),
-          list.ofArray<dynamic>(expr.args)));
+    types.Tuple3<
+      types.Some<dynamic>?,
+      list.FSharpList<Type>,
+      list.FSharpList<dynamic>
+    >
+  >(
+    types.Tuple3<
+      types.Some<dynamic>?,
+      list.FSharpList<Type>,
+      list.FSharpList<dynamic>
+    >(
+      normalized == null ? null : types.Some<dynamic>(normalized),
+      list.ofArray<Type>(const []),
+      list.ofArray<dynamic>(expr.args),
+    ),
+  );
 }

@@ -64,13 +64,16 @@ RegExp create(String pattern, [int options = 0]) {
   // * NonBacktracking: 0x0400 (ignored)
   if ((options & ~(1 ^ 2 ^ 8 ^ 16 ^ 256 ^ 1024)) != 0) {
     throw Exception(
-        'RegexOptions only supports: IgnoreCase, Multiline, Compiled, Singleline, ECMAScript and NonBacktracking');
+      'RegexOptions only supports: IgnoreCase, Multiline, Compiled, Singleline, ECMAScript and NonBacktracking',
+    );
   }
-  return RegExp(pattern,
-      unicode: true,
-      multiLine: options & 2 > 0,
-      caseSensitive: options & 1 == 0,
-      dotAll: options & 16 > 0);
+  return RegExp(
+    pattern,
+    unicode: true,
+    multiLine: options & 2 > 0,
+    caseSensitive: options & 1 == 0,
+    dotAll: options & 16 > 0,
+  );
 }
 
 // From http://stackoverflow.com/questions/3446170/escape-string-for-use-in-javascript-regex
@@ -155,8 +158,11 @@ int options(RegExp reg) {
 }
 
 String _replaceWith(
-    Pattern pattern, String input, String Function(Match) replace,
-    [int? limit]) {
+  Pattern pattern,
+  String input,
+  String Function(Match) replace, [
+  int? limit,
+]) {
   var count = 0;
   pattern = pattern is String ? create(pattern) : pattern;
   return input.replaceAllMapped(pattern, (match) {
@@ -170,34 +176,48 @@ String _replaceWith(
 }
 
 String replaceWith(
-        Pattern pattern, String input, String Function(Match) replace,
-        [int? limit, int offset = 0]) =>
-    offset > 0
-        ? input.substring(0, offset) +
-            _replaceWith(pattern, input.substring(offset), replace, limit)
-        : _replaceWith(pattern, input, replace, limit);
+  Pattern pattern,
+  String input,
+  String Function(Match) replace, [
+  int? limit,
+  int offset = 0,
+]) => offset > 0
+    ? input.substring(0, offset) +
+          _replaceWith(pattern, input.substring(offset), replace, limit)
+    : _replaceWith(pattern, input, replace, limit);
 
 final _replaceMacros = RegExp(r'(?<!\$)\$(\d+|\{\w+\})');
 
-String replace(Pattern pattern, String input, String replace,
-    [int? limit, int offset = 0]) {
+String replace(
+  Pattern pattern,
+  String input,
+  String replace, [
+  int? limit,
+  int offset = 0,
+]) {
   if (_replaceMacros.hasMatch(replace)) {
-    return replaceWith(pattern, input, (match) {
-      return replace.replaceAllMapped(_replaceMacros, (rep) {
-        final index = rep.group(1)!;
-        if (index.startsWith('{')) {
-          final name = index.substring(1, index.length - 1);
-          return matchNamedGroup(match, name) ?? rep.group(0)!;
-        } else {
-          return match.group(int.parse(index)) ?? rep.group(0)!;
-        }
-      });
-    }, limit, offset);
+    return replaceWith(
+      pattern,
+      input,
+      (match) {
+        return replace.replaceAllMapped(_replaceMacros, (rep) {
+          final index = rep.group(1)!;
+          if (index.startsWith('{')) {
+            final name = index.substring(1, index.length - 1);
+            return matchNamedGroup(match, name) ?? rep.group(0)!;
+          } else {
+            return match.group(int.parse(index)) ?? rep.group(0)!;
+          }
+        });
+      },
+      limit,
+      offset,
+    );
   } else if (limit == null) {
     pattern = pattern is String ? create(pattern) : pattern;
     return offset > 0
         ? input.substring(0, offset) +
-            input.substring(offset).replaceAll(pattern, replace)
+              input.substring(offset).replaceAll(pattern, replace)
         : input.replaceAll(pattern, replace);
   } else {
     return replaceWith(pattern, input, (_) => replace, limit, offset);
