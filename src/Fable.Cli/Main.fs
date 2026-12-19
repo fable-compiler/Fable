@@ -465,6 +465,26 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
         )
         |> Array.ofSeq
 
+    /// True if a new compilation would have the same result as long as the source files do not change
+    member _.IsSameProject(other: ProjectCracked) =
+        // Compare the whole record, so that a field added later is not forgotten
+        let comparable (response: CrackerResponse) =
+            { response with
+                CanReuseCompiledFiles = false
+                // Its assembly is one of the references
+                PrecompiledInfo = None
+                ProjectOptions = { response.ProjectOptions with LoadTime = DateTime.MinValue }
+            }
+
+        let isReferenceUpToDate (option: string) =
+            not (option.StartsWith("-r:", StringComparison.Ordinal))
+            || IO.File.GetLastWriteTimeUtc(option[3..]) < crackerResponse.ProjectOptions.LoadTime
+
+        comparable crackerResponse = comparable other.CrackerResponse
+        && crackerResponse.ProjectOptions.OtherOptions |> Array.forall isReferenceUpToDate
+
+    member _.CrackerResponse = crackerResponse
+
     member _.MapSourceFiles(f) =
         ProjectCracked(cliArgs, crackerResponse, Array.map f sourceFiles)
 
@@ -1125,12 +1145,7 @@ type State =
             RecompileAllFiles = defaultArg recompileAllFiles false
         }
 
-let private getFilesToCompile
-    (state: State)
-    (changes: ISet<string>)
-    (oldFiles: IDictionary<string, Fable.Compiler.File> option)
-    (projCracked: ProjectCracked)
-    =
+let private getFilesToCompile (state: State) (changes: ISet<string>) (projCracked: ProjectCracked) =
     let pendingFiles = set state.PendingFiles
 
     // Clear the hash of files that have changed
@@ -1150,11 +1165,6 @@ let private getFilesToCompile
             changes.Contains path
             || pendingFiles.Contains path
             || state.TriggeredByDependency(path, changes)
-            || (
-                match oldFiles with
-                | Some oldFiles -> not (oldFiles.ContainsKey(path))
-                | None -> false
-            )
             || (
                 // If files have been deleted, we should likely recompile after first deletion
                 let outPath = getOutPath state.CliArgs pathResolver path
@@ -1579,7 +1589,19 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
     async {
         let cliArgs = state.CliArgs
 
-        let projCracked, fableCompiler, filesToCompile =
+        let state, projCracked, fableCompiler, filesToCompile =
+            // Nothing of another project is kept: the checker, the dependencies and the output names can all be wrong
+            let start (projCracked: ProjectCracked) =
+                { state with
+                    WatchDependencies = Map.empty
+                    SignatureDependencies = Map.empty
+                    PendingFiles = [||]
+                    DeduplicateDic = ConcurrentDictionary()
+                },
+                projCracked,
+                None,
+                projCracked.SourceFilePaths
+
             match state.ProjectCrackedAndFableCompiler with
             | None ->
                 // #if DEBUG
@@ -1587,54 +1609,33 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                 // #else
                 let evaluateOnly = false
                 // #endif
-                let projCracked = ProjectCracked.Init(cliArgs, evaluateOnly)
-
-                projCracked, None, projCracked.SourceFilePaths
+                ProjectCracked.Init(cliArgs, evaluateOnly) |> start
 
             | Some(projCracked, fableCompiler) ->
                 // For performance reasons, don't crack .fsx scripts for every change
                 let fsprojChanged =
                     changes |> Seq.exists (fun c -> c.EndsWith(".fsproj", StringComparison.Ordinal))
 
-                if fsprojChanged then
-                    let oldProjCracked = projCracked
-
-                    let newProjCracked =
+                let newProjCracked =
+                    if fsprojChanged then
                         ProjectCracked.Init({ cliArgs with NoCache = true }, evaluateOnly = true)
+                        |> Some
+                        |> Option.filter (projCracked.IsSameProject >> not)
+                    else
+                        None
 
-                    // If only source files have changed, keep the project checker to speed up recompilation
-                    let fableCompiler =
-                        if oldProjCracked.ProjectOptions.OtherOptions = newProjCracked.ProjectOptions.OtherOptions then
-                            Some fableCompiler
-                        else
-                            None
-
-                    let oldFiles =
-                        oldProjCracked.SourceFiles
-                        |> Array.map (fun f -> f.NormalizedFullPath, f)
-                        |> dict
-
-                    let newProjCracked =
-                        newProjCracked.MapSourceFiles(fun f ->
-                            match oldFiles.TryGetValue(f.NormalizedFullPath) with
-                            | true, f -> f
-                            | false, _ -> f
-                        )
-
-                    let newProjCracked, filesToCompile =
-                        getFilesToCompile state changes (Some oldFiles) newProjCracked
-
-                    newProjCracked, fableCompiler, filesToCompile
-                else
+                match newProjCracked with
+                | Some newProjCracked -> start newProjCracked
+                | None ->
                     let changes =
                         if state.RecompileAllFiles then
                             HashSet projCracked.SourceFilePaths :> ISet<_>
                         else
                             changes
 
-                    let projCracked, filesToCompile = getFilesToCompile state changes None projCracked
+                    let projCracked, filesToCompile = getFilesToCompile state changes projCracked
 
-                    projCracked, Some fableCompiler, filesToCompile
+                    state, projCracked, Some fableCompiler, filesToCompile
 
         // Update the watcher (it will restart if the fsproj has changed)
         // so changes while compiling get enqueued

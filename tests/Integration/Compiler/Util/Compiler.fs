@@ -1,6 +1,8 @@
 namespace Fable.Tests.Compiler.Util
 
 open System
+open System.Threading
+open Microsoft.Extensions.Logging
 open Fable
 open Fable.Cli.Main
 open Fable.Transforms.State
@@ -27,16 +29,22 @@ module Compiler =
   /// NOTE: NOT threadsafe
   ///       -> don't use `parallel`
   module Cached =
-    type private CachedProject(name: string, ?isWatch: bool, ?watchDelay: int, ?recompileAllFiles: bool) =
+    type CachedProject(name: string, ?isWatch: bool, ?watchDelay: int, ?recompileAllFiles: bool, ?language: Language, ?verbosity: Verbosity) =
         let projDir = IO.Path.Join(__SOURCE_DIRECTORY__, "../" + name) |> Path.normalizeFullPath
-        let projFile = IO.Path.Join(projDir, name + ".fsproj") |> Path.normalizeFullPath
+        let projFile = IO.Path.Join(projDir, IO.Path.GetFileName name + ".fsproj") |> Path.normalizeFullPath
+        let language = defaultArg language JavaScript
 
         let cliArgs =
             // The real CLI always defines these (Entry.fs), and code guarded by them is exactly where
             // Fable warnings - and the comments suppressing them - live.
-            let compilerOptions = CompilerOptionsHelper.Make(define = ["FABLE_COMPILER"; "FABLE_COMPILER_JAVASCRIPT"])
+            let compilerOptions =
+                CompilerOptionsHelper.Make(
+                    language = language,
+                    fileExtension = File.defaultFileExt false language,
+                    define = ["FABLE_COMPILER"; "FABLE_COMPILER_" + (string language).ToUpperInvariant()]
+                )
             { CliArgs.ProjectFile = projFile
-              FableLibraryPath = None
+              FableLibraryPath = (if language = JavaScript then None else Some(IO.Path.Join(projDir, "library")))
               RootDir = projDir
               Configuration = "Debug"
               OutDir = None
@@ -54,7 +62,7 @@ module Compiler =
               Replace = Map.empty
               RunProcess = None
               CompilerOptions = compilerOptions
-              Verbosity = Verbosity.Normal }
+              Verbosity = defaultArg verbosity Verbosity.Normal }
 
         let state = State.Create(cliArgs, ?watchDelay = watchDelay, recompileAllFiles = defaultArg recompileAllFiles true)
         let mutable watchDependencies = Map.empty
@@ -67,8 +75,9 @@ module Compiler =
             for (fileName, content) in files do
                 IO.File.WriteAllText(IO.Path.Join(projDir, fileName), content)
 
-        member _.ReadOutput(fileName: string) =
-            let path = IO.Path.Join(projDir, fileName + ".js")
+        member _.ReadOutput(fileName: string, ?extension: string) =
+            let extension = defaultArg extension ".fs.js"
+            let path = IO.Path.Join(projDir, IO.Path.ChangeExtension(fileName, extension))
             if IO.File.Exists path then IO.File.ReadAllText path else ""
 
         /// Never returns: the watcher keeps the session alive until the process exits.
@@ -197,6 +206,113 @@ module Compiler =
     let startWatchingLockedPending () = lockedPendingProject.StartWatching []
 
     let lockedPendingOutput (fileName: string) = lockedPendingProject.ReadOutput fileName
+
+  type LogRecorder() =
+    let messages = ResizeArray<string>()
+
+    member _.Clear() = lock messages (fun () -> messages.Clear())
+
+    member _.Messages = lock messages (fun () -> List.ofSeq messages)
+
+    interface ILogger with
+        member _.BeginScope _ = { new IDisposable with member _.Dispose() = () }
+        member _.IsEnabled _ = true
+        member _.Log(_, _, state, ex, formatter) =
+            let message = formatter.Invoke(state, ex)
+            lock messages (fun () -> messages.Add message)
+
+  /// Watches a project that the test writes. The session stays alive until the process exits.
+  type WatchSession(name: string, ?language: Language) =
+    let language = defaultArg language JavaScript
+    let recorder = LogRecorder()
+
+    let project =
+        Cached.CachedProject(
+            "WatchSessions/" + name,
+            isWatch = true,
+            watchDelay = 100,
+            recompileAllFiles = false,
+            language = language,
+            verbosity = Verbosity.Verbose
+        )
+
+    let extension = File.defaultFileExt false language
+
+    member _.ProjectFile(sourceFiles: string list, ?properties: string) =
+        let items = sourceFiles |> List.map (fun file -> $"""<Compile Include="{file}" />""") |> String.concat Environment.NewLine
+
+        name + ".fsproj",
+        $"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    {defaultArg properties ""}
+  </PropertyGroup>
+  <ItemGroup>
+    {items}
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../../src/Fable.Core/Fable.Core.fsproj" />
+  </ItemGroup>
+</Project>
+"""
+
+    member _.Clear() = recorder.Clear()
+
+    member _.HasMessage(text: string) =
+        recorder.Messages |> List.exists (fun message -> message.Contains text)
+
+    member _.Errors = recorder.Messages |> List.filter (fun message -> message.Contains ": error " || message.Contains ") error ")
+
+    /// The files that Fable transformed, without the ones it only type checked
+    member _.CompiledFiles =
+        recorder.Messages
+        |> List.filter (fun message -> message.StartsWith("Compiled ", StringComparison.Ordinal))
+        |> List.map (fun message -> message.Substring(message.IndexOf(": ", StringComparison.Ordinal) + 2))
+        |> List.sort
+
+    member _.Output(fileName: string) = project.ReadOutput(fileName, extension)
+
+    member _.WaitFor(description: string, condition: unit -> bool) =
+        let deadline = DateTime.UtcNow + TimeSpan.FromSeconds 30.0
+
+        while not (condition ()) && DateTime.UtcNow < deadline do
+            Thread.Sleep 20
+
+        if not (condition ()) then
+            let messages = String.concat Environment.NewLine recorder.Messages
+            failwith $"Timed out waiting for {description}, messages:{Environment.NewLine}{messages}"
+
+    member this.WaitForMessage(text: string) =
+        this.WaitFor($"'{text}'", fun () -> this.HasMessage text)
+
+    /// Runs `action` with the log of this session
+    member _.Record(action: unit -> unit) =
+        Log.setLogger Verbosity.Verbose recorder
+
+        try
+            action ()
+        finally
+            Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
+
+    member _.WriteFiles files = project.WriteFiles files
+
+    member this.Start files =
+        recorder.Clear()
+
+        if IO.Directory.Exists project.ProjDir then
+            IO.Directory.Delete(project.ProjDir, true)
+
+        IO.Directory.CreateDirectory(IO.Path.Join(project.ProjDir, "library")) |> ignore
+        project.StartWatching files
+        this.WaitForMessage "Watching "
+
+    /// Writes the files and waits for the end of the cycle
+    member this.Edit files =
+        recorder.Clear()
+        project.WriteFiles files
+        this.WaitForMessage "Watching "
 
   module Assert =
     open Util.Testing
