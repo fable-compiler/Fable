@@ -757,6 +757,9 @@ let tests =
         fst result |> List.sum |> equal -20.
         snd result |> equal -10.
 
+    testCase "List.mapFoldBack keeps the order of the list" <| fun () ->
+        List.mapFoldBack (fun x acc -> x, acc) [ 1; 2 ] 0 |> fst |> equal [ 1; 2 ]
+
     // TODO: Runtime uncurry to arity 2
     testCase "List.mapFold works II" <| fun () -> // See #842
         let f x y = x,y
