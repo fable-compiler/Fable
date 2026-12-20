@@ -4035,6 +4035,17 @@ let hashSets (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr op
     | _ -> None
 
 let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
+    // The fields are set on the instance, so `base.Message` must read `this.message`:
+    // `super.message` only looks in the parent class
+    let getExceptionField e fieldName =
+        let e =
+            match e with
+            | Value(BaseValue(Some boundThis, _), _) -> IdentExpr boundThis
+            | Value(BaseValue(None, typ), r) -> Value(ThisValue typ, r)
+            | e -> e
+
+        getFieldWith r t e fieldName |> Some
+
     match i.CompiledName, thisArg with
     | ".ctor", _ ->
         match i.DeclaringEntityFullName with
@@ -4074,9 +4085,11 @@ let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr 
         | _ ->
             Helper.LibCall(com, "Util", "Exception", Any, args, isConstructor = true)
             |> Some
-    | "get_Message", Some e -> getFieldWith r t e "message" |> Some
-    | "get_StackTrace", Some e -> getFieldWith r t e "stack" |> Some
-    | "get_InnerException", Some e -> getFieldWith r t e "innerException" |> Some
+    // `base.Message` reads the field, other calls run the override of Message if there is one
+    | "get_Message", Some(Value(BaseValue _, _) as e) -> getExceptionField e "message"
+    | "get_Message", Some e -> Helper.LibCall(com, "Util", "getExceptionMessage", t, [ e ], ?loc = r) |> Some
+    | "get_StackTrace", Some e -> getExceptionField e "stack"
+    | "get_InnerException", Some e -> getExceptionField e "innerException"
     | ("get_ParamName" | "get_ObjectName"), Some _ -> bclType com ctx r t i thisArg args
     | _ -> None
 
