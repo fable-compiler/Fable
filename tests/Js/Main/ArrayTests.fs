@@ -2637,4 +2637,30 @@ let tests =
         System.Double.IsNaN ys.[2] |> equal true
         ys.[..1] |> equal [|2.; -1.|]
 
+    testCase "Reading an array with a calculated index checks the bounds" <| fun () ->
+        let read (xs: int[]) i width = xs[i * width + 1]
+        let xs = [| 1..6 |]
+        read xs 1 2 |> equal 4
+        read xs 0 2 |> equal 2
+        throwsAnyError (fun () -> read xs 3 2)
+        throwsAnyError (fun () -> read xs -1 2)
+
+    testCase "Reading nested arrays checks the bounds" <| fun () ->
+        let read (xs: string[][]) i j = xs[i][j + 1]
+        let xs = [| [| "a"; "b" |]; [| "c"; null |] |]
+        read xs 0 0 |> equal "b"
+        read xs 1 0 |> equal null
+        throwsAnyError (fun () -> read xs 0 1)
+        throwsAnyError (fun () -> read xs 2 0)
+
+    testCase "The index of an array read is evaluated once" <| fun () ->
+        let mutable calls = 0
+
+        let next () =
+            calls <- calls + 1
+            calls
+
+        let xs: string[] = [| "a"; null; null; "d" |]
+        xs[next () + 1] |> equal null
+        calls |> equal 1
   ]

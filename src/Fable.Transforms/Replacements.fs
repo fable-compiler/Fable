@@ -1864,7 +1864,25 @@ let readAtCallSite (com: ICompiler) r t container idx (fallback: Expr) =
         | Get(e, FieldGet info, _, _) -> not info.CanHaveSideEffects && canRepeat e
         | _ -> false
 
-    if canRepeat container && canRepeat idx then
+    let rec canRepeatIndex e =
+        match e with
+        | Operation(Binary(_, left, right), _, Number _, _) -> canRepeatIndex left && canRepeatIndex right
+        | TypeCast(e, _) -> canRepeatIndex e
+        | Call(Get(IdentExpr { Name = "Math" }, FieldGet { Name = "imul" }, _, _), { Args = args }, _, _) ->
+            List.forall canRepeatIndex args
+        | e -> canRepeat e
+
+    let canRepeatContainer e =
+        match e with
+        | Emit({
+                   Macro = "$0 ?? $1"
+                   CallInfo = { Args = [ Get(container, ExprGet idx, _, _); _ ] }
+               },
+               _,
+               _) -> canRepeat container && canRepeat idx
+        | e -> canRepeat e
+
+    if canRepeatContainer container && canRepeatIndex idx then
         emitExpr r t [ getExpr None t container idx; fallback ] "$0 ?? $1"
     else
         fallback
