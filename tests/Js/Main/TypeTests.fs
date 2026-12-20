@@ -297,6 +297,22 @@ type MyEx2(f: float) =
   inherit exn(sprintf "Code: %i" (int f))
   member _.Code = f
 
+type MessageOverrideEx() =
+    inherit exn("base")
+    override _.Message = "override"
+
+type MessageFromBaseEx(msg: string, inner: exn) =
+    inherit exn(msg, inner)
+    override _.Message = base.Message + " (" + base.InnerException.Message + ")"
+    member _.BaseMessage = base.Message
+    member _.BaseInnerException = base.InnerException
+
+type MessageFromParentEx() =
+    inherit MessageFromBaseEx("child", exn "inner")
+
+exception MessageOverrideFsEx of string
+    with override this.Message = "F# " + this.Data0
+
 let failureMessage (error: exn) =
     match error with
     | Failure message -> Some message
@@ -1930,6 +1946,21 @@ let tests =
         | :? MyEx2 as ex -> (box ex :? Exception, ex.Message, ex.Code)
         | ex -> (false, "unknown", 0.)
         |> equal (true, "Code: 5", 5.5)
+
+    testCase "Overridden exception Message works" <| fun () -> // See #5470
+        let e = MessageOverrideEx()
+        e.Message |> equal "override"
+        (e :> exn).Message |> equal "override"
+        (try raise e with ex -> ex.Message) |> equal "override"
+        (e :> exn).ToString().Contains("override") |> equal true
+        MessageFromBaseEx("outer", exn "inner").Message |> equal "outer (inner)"
+        (MessageFromParentEx() :> exn).Message |> equal "child (inner)"
+        (try raise (MessageOverrideFsEx "error") with ex -> ex.Message) |> equal "F# error"
+
+    testCase "base exception properties can be read outside overrides" <| fun () ->
+        let e = MessageFromBaseEx("outer", exn "inner")
+        e.BaseMessage |> equal "outer"
+        e.BaseInnerException.Message |> equal "inner"
 
     testCase "Failure pattern matches exceptions of type System.Exception" <| fun () ->
         (try failwith "plain" with e -> e) |> failureMessage |> equal (Some "plain")
