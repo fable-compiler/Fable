@@ -1244,6 +1244,7 @@ module AST =
             match t with
             | Option(_, isStruct) -> Option(Any, isStruct)
             | Array(_, kind) -> Array(Any, kind)
+            | MultiArray(_, rank) -> MultiArray(Any, rank)
             | List _ -> List Any
             | Tuple(genArgs, isStruct) -> Tuple(genArgs |> List.map (fun _ -> Any), isStruct)
             | DeclaredType(ent, genArgs) ->
@@ -1630,6 +1631,9 @@ module AST =
                 | _ -> false
             ))
 
+    let getMultiArraySuffix rank =
+        "[" + String.replicate (rank - 1) "," + "]"
+
     /// When strict is false doesn't take generic params into account (e.g. when solving SRTP)
     let rec typeEquals strict typ1 typ2 =
         match typ1, typ2 with
@@ -1644,6 +1648,7 @@ module AST =
         | Nullable(t1, isStruct1), Nullable(t2, isStruct2) -> isStruct1 = isStruct2 && typeEquals strict t1 t2
         | Option(t1, isStruct1), Option(t2, isStruct2) -> isStruct1 = isStruct2 && typeEquals strict t1 t2
         | Array(t1, kind1), Array(t2, kind2) -> kind1 = kind2 && typeEquals strict t1 t2
+        | MultiArray(t1, rank1), MultiArray(t2, rank2) -> rank1 = rank2 && typeEquals strict t1 t2
         | List t1, List t2 -> typeEquals strict t1 t2
         | Tuple(ts1, isStruct1), Tuple(ts2, isStruct2) ->
             isStruct1 = isStruct2 && listEquals (typeEquals strict) ts1 ts2
@@ -1802,6 +1807,7 @@ module AST =
                 $"System.%s{isStruct}Tuple`%d{genArgsLength}[%s{genArgs}]"
         | Array(gen, _kind) -> // TODO: Check kind
             (getTypeFullName prettify gen) + "[]"
+        | MultiArray(gen, rank) -> getTypeFullName prettify gen + getMultiArraySuffix rank
 
         | Nullable(gen, isStruct) ->
             let gen = getTypeFullName prettify gen

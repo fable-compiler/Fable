@@ -1854,10 +1854,12 @@ module TypeHelpers =
 
     let makeTypeFromDef withConstraints ctxTypeArgs (genArgs: IList<FSharpType>) (tdef: FSharpEntity) =
         if tdef.IsArrayType then
-            Fable.Array(
-                makeTypeGenArgsWithConstraints withConstraints ctxTypeArgs genArgs |> List.head,
-                Fable.MutableArray
-            )
+            let genArg =
+                makeTypeGenArgsWithConstraints withConstraints ctxTypeArgs genArgs |> List.head
+
+            match tdef.ArrayRank with
+            | 1 -> Fable.Array(genArg, Fable.MutableArray)
+            | rank -> Fable.MultiArray(genArg, rank)
         elif tdef.IsDelegate then
             makeTypeFromDelegate withConstraints ctxTypeArgs genArgs tdef
         elif tdef.IsEnum then

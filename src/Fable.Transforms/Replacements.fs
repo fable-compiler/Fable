@@ -2956,6 +2956,21 @@ let arrayCopy (com: ICompiler) (ctx: Context) r t source sourceIndex target targ
 
     Helper.LibCall(com, "Array", "copyTo", t, args, ?loc = r) |> Some
 
+let array2D (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (meth: string) (args: Expr list) =
+    let args =
+        match meth, t with
+        | "zeroCreate", MultiArray(elemType, _) -> args @ [ getZero com ctx elemType ]
+        | _ -> args
+
+    let args =
+        match meth, t with
+        | ("zeroCreate" | "create" | "initialize" | "map" | "mapIndexed" | "ofRows"),
+          MultiArray(TypedArrayCompatible com MutableArray consName, _) -> args @ [ makeIdentExpr consName ]
+        | _ -> args
+
+    Helper.LibCall(com, "Array2D", meth, t, args, i.SignatureArgTypes, ?loc = r)
+    |> Some
+
 let arrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName, thisArg, args with
     | "get_Length", Some arg, _ -> getFieldWith r t arg "length" |> Some
@@ -5708,7 +5723,8 @@ let types (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
             | "get_Namespace" -> getTypeNamespace exprType |> returnString r
             | "get_IsArray" ->
                 match exprType with
-                | Array _ -> true
+                | Array _
+                | MultiArray _ -> true
                 | _ -> false
                 |> BoolConstant
                 |> makeValue r
@@ -5722,7 +5738,8 @@ let types (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
                 |> Some
             | "GetElementType" ->
                 match exprType with
-                | Array(t, _) -> makeTypeInfo (changeRangeToCallSite ctx.InlinePath r) t |> Some
+                | Array(t, _)
+                | MultiArray(t, _) -> makeTypeInfo (changeRangeToCallSite ctx.InlinePath r) t |> Some
                 | _ -> Null t |> makeValue r |> Some
             | "get_IsGenericType" -> List.isEmpty exprType.Generics |> not |> BoolConstant |> makeValue r |> Some
             | "get_GenericTypeArguments"
@@ -6082,6 +6099,7 @@ let private replacedModules =
 
 let tryCall (com: ICompiler) (ctx: Context) r t (info: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match info.DeclaringEntityFullName with
+    | Array2DCall info thisArg args (meth, args) -> array2D com ctx r t info meth args
     | Patterns.DicContains replacedModules replacement -> replacement com ctx r t info thisArg args
     | "Microsoft.FSharp.Core.LanguagePrimitives.ErrorStrings" -> errorStrings info.CompiledName
     | Types.printfModule

@@ -343,6 +343,12 @@ module Reflection =
         | Fable.Nullable(genArg, false) -> transformTypeInfoFor purpose com ctx r genMap genArg
         | Fable.Option(genArg, _) -> genericTypeInfo "option" [ genArg ]
         | Fable.Array(genArg, _) -> genericTypeInfo "array" [ genArg ]
+        | Fable.MultiArray(genArg, rank) ->
+            [
+                transformTypeInfoFor purpose com ctx r genMap genArg
+                Expression.numericLiteral (float rank)
+            ]
+            |> libReflectionCall com ctx None "multiArray"
         | Fable.List genArg -> genericTypeInfo "list" [ genArg ]
         | Fable.Regex -> nonGenericTypeInfo Types.regex
         | Fable.MetaType -> nonGenericTypeInfo Types.type_
@@ -518,6 +524,8 @@ module Reflection =
         | Fable.DelegateType _ -> jsTypeof "function" expr
         | Fable.Array _
         | Fable.Tuple _ -> libCall com ctx None "Util" "isArrayLike" [] [ com.TransformAsExpr(ctx, expr) ]
+        | Fable.MultiArray(_, 2) -> jsInstanceof (libValue com ctx "Array2D" "Array2D") expr
+        | Fable.MultiArray _ -> warnAndEvalToFalse "arrays with more than two dimensions"
         | Fable.List _ -> jsInstanceof (libValue com ctx "List" "FSharpList") expr
         | Fable.AnonymousRecordType _ -> warnAndEvalToFalse "anonymous records"
         | Fable.MetaType -> jsInstanceof (libValue com ctx "Reflection" "TypeInfo") expr
@@ -650,6 +658,8 @@ module Annotation =
         | Fable.Option(genArg, isStruct) -> makeOptionTypeAnnotation com ctx isStruct genArg
         | Fable.Tuple(genArgs, isStruct) -> makeTupleTypeAnnotation com ctx isStruct genArgs
         | Fable.Array(genArg, kind) -> makeArrayTypeAnnotation com ctx genArg kind
+        | Fable.MultiArray(genArg, 2) -> makeFableLibImportTypeAnnotation com ctx [ genArg ] "Array2D" "Array2D"
+        | Fable.MultiArray _ -> AnyTypeAnnotation
         | Fable.List genArg -> makeListTypeAnnotation com ctx genArg
         | Fable.GenericParam(name = name) -> makeAliasTypeAnnotation com ctx name
         | Fable.LambdaType(argType, returnType) -> makeFunctionTypeAnnotation com ctx typ [ argType ] returnType

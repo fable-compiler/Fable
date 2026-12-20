@@ -376,6 +376,11 @@ let toSeq com t (expr: Expr) =
     | IEnumerable -> expr
     | List _ -> libCall com None t "Seq" "ofList" [ expr ]
     | Array _ -> libCall com None t "Seq" "ofArray" [ expr ]
+    | MultiArray(elemType, _) ->
+        let ar =
+            libCall com None (Array(elemType, MutableArray)) "Array2D" "toArray" [ expr ]
+
+        libCall com None t "Seq" "ofArray" [ ar ]
     | Builtin(FSharpMap _) -> libCall com None t "Map" "toEnumerable" [ expr ]
     | Builtin(FSharpSet _) -> libCall com None t "Set" "toEnumerable" [ expr ]
     | String -> libCall com None t "String" "toSeq" [ expr ]
@@ -549,7 +554,8 @@ let getHashCode (com: ICompiler) ctx r t (arg: Expr) =
 
 let objectHash (com: ICompiler) ctx r t (arg: Expr) =
     match arg.Type with
-    | Array _ -> referenceHash com ctx r t arg
+    | Array _
+    | MultiArray _ -> referenceHash com ctx r t arg
     | _ -> getHashCode com ctx r t arg
 
 let private (|TextWriterExpr|_|) (expr: Expr) =
@@ -734,6 +740,8 @@ let rec getZero (com: ICompiler) (ctx: Context) (t: Type) =
     | Char -> CharConstant '\u0000' |> makeValue None
     | String -> Null t |> makeValue None
     | Array(typ, _) -> makeArray typ []
+    | MultiArray(typ, _) ->
+        libCall com None t "Array2D" "zeroCreate" [ makeIntConst 0; makeIntConst 0; getZero com ctx typ ]
     | List genArg -> NewList(None, genArg) |> makeValue None
     | Builtin BclDateTime -> libCall com None t "DateTime" "zero" []
     | Builtin BclDateTimeOffset -> libCall com None t "DateTimeOffset" "zero" []
@@ -1567,6 +1575,9 @@ let getEnumerator com r t i (expr: Expr) =
     // | IsEntity (Types.regexGroupCollection) _
     // | IsEntity (Types.regexCaptureCollection) _
     | Array _ -> libCall com r t "Seq" "Enumerable::ofArray" [ expr ]
+    | MultiArray _ ->
+        "Multidimensional arrays cannot be enumerated directly, use Seq.cast"
+        |> addErrorAndReturnNull com [] r
     | List _ -> libCall com r t "Seq" "Enumerable::ofList" [ expr ]
     | String ->
         let en = toSeq com Any expr
@@ -1922,6 +1933,8 @@ let seqModule (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg
     // | "ToArray", [arg] ->
     //     makeLibCall com r t i "Array" "ofSeq" args |> Some
     | "ToList", [ arg ] -> makeLibCall com r t i "List" "ofSeq" args |> Some
+    | "Cast", [ MaybeCasted(ExprType(MultiArray(elemType, _)) as arg) ] when elemType = genArg com ctx r 0 i.GenericArgs ->
+        toSeq com t arg |> Some
     | "CreateEvent", [ addHandler; removeHandler; createHandler ] ->
         makeLibCall com r t i "Event" "createEvent" [ addHandler; removeHandler ]
         |> Some
@@ -2054,6 +2067,22 @@ let copyToArray (com: ICompiler) r t (i: CallInfo) args =
         | _ -> args
 
     makeLibCall com r t i "Array" "copyTo" args |> Some
+
+let array2D (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (meth: string) (args: Expr list) =
+    let meth, args =
+        match meth, args, t with
+        | "zeroCreate", _, MultiArray(elemType, _) -> meth, args @ [ getZero com ctx elemType ]
+        | "ofRows", [ rows ], _ ->
+            let meth =
+                match i.GenericArgs with
+                | List _ :: _ -> "ofLists"
+                | Array _ :: _ -> "ofArrays"
+                | _ -> meth
+
+            meth, [ toSeq com Any rows ]
+        | _ -> meth, args
+
+    makeLibCall com r t i "Array2D" meth args |> Some
 
 let arrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName, thisArg, args with
@@ -3182,6 +3211,7 @@ let getArgsSuffix (thisArg: Expr option) (args: Expr list) =
         | Option _ -> 'o'
         | Tuple _ -> 't'
         | Array _ -> 'a'
+        | MultiArray _ -> 'm'
         | List _ -> 'l'
         | LambdaType _ -> 'f'
         | DelegateType _ -> 'f'
@@ -3548,7 +3578,8 @@ let types (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
             | "get_Namespace" -> getTypeNamespace exprType |> returnString r
             | "get_IsArray" ->
                 match exprType with
-                | Array _ -> true
+                | Array _
+                | MultiArray _ -> true
                 | _ -> false
                 |> BoolConstant
                 |> makeValue r
@@ -3562,7 +3593,8 @@ let types (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
                 |> Some
             | "GetElementType" ->
                 match exprType with
-                | Array(t, _) -> makeTypeInfo r t |> Some
+                | Array(t, _)
+                | MultiArray(t, _) -> makeTypeInfo r t |> Some
                 | _ -> Null t |> makeValue r |> Some
             | "get_IsGenericType" -> List.isEmpty exprType.Generics |> not |> BoolConstant |> makeValue r |> Some
             | "get_GenericTypeArguments"
@@ -3853,6 +3885,7 @@ let private replacedModules =
 
 let tryCall (com: ICompiler) (ctx: Context) r t (info: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match info.DeclaringEntityFullName with
+    | Array2DCall info thisArg args (meth, args) -> array2D com ctx r t info meth args
     | Patterns.DicContains replacedModules replacement -> replacement com ctx r t info thisArg args
     | "Microsoft.FSharp.Core.LanguagePrimitives.ErrorStrings" -> errorStrings info.CompiledName
     | Types.printfModule

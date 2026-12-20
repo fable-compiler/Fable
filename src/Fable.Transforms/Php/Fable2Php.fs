@@ -799,6 +799,7 @@ let rec convertTypeRef (com: IPhpCompiler) (t: Fable.Type) =
     | Fable.LambdaType _ -> ExType phpObj
     | Fable.GenericParam _ -> ExType phpObj
     | Fable.Array(t, _) -> ArrayRef(convertTypeRef com t)
+    | Fable.MultiArray _ -> ExType phpObj
     | Fable.List _ ->
         ExType
             {

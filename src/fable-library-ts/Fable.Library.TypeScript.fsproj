@@ -47,6 +47,7 @@
     <TypeScriptCompile Include="DateOnly.ts" />
     <TypeScriptCompile Include="Decimal.ts" />
     <TypeScriptCompile Include="Double.ts" />
+    <TypeScriptCompile Include="Array2D.ts" />
     <TypeScriptCompile Include="Encoding.ts" />
     <TypeScriptCompile Include="Event.ts" />
     <TypeScriptCompile Include="Guid.ts" />
