@@ -438,7 +438,7 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
     /// Problems with the `fable-disable` directives themselves (typo'd codes, directives that
     /// suppress nothing). Only valid once every file has been compiled, since a directive in one
     /// file can be what suppresses a warning raised while compiling another.
-    member _.DirectiveDiagnostics(files: string seq) =
+    member _.DirectiveDiagnostics(files: string seq, ?onUnreadFile: string -> exn -> LogEntry) =
         files
         |> Seq.collect (fun file ->
             try
@@ -459,6 +459,9 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
                     )
                 )
             with
+            | SourceFileReadError(_, ex)
+            | (:? IO.IOException | :? UnauthorizedAccessException as ex) when Option.isSome onUnreadFile ->
+                [ onUnreadFile.Value file ex ]
             | SourceFileReadError(_, ex)
             | (:? IO.IOException | :? UnauthorizedAccessException as ex) ->
                 [
@@ -1783,11 +1786,23 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
             // Every file is compiled by now, so a directive that still hasn't suppressed anything
             // really is unused - checking earlier would flag directives that only ever fire for a
             // warning raised while some later file was being compiled.
-            let logs =
+            let logs, sourceReadFailed =
                 if sourceReadFailed then
-                    logs
+                    logs, true
+                elif Option.isSome state.Watcher then
+                    let unread = ref false
+
+                    let directiveLogs =
+                        projCracked.DirectiveDiagnostics(
+                            filesToCompile,
+                            fun file ex ->
+                                unread.Value <- true
+                                unreadFileLog file ex
+                        )
+
+                    Array.append logs directiveLogs, unread.Value
                 else
-                    Array.append logs (projCracked.DirectiveDiagnostics filesToCompile)
+                    Array.append logs (projCracked.DirectiveDiagnostics filesToCompile), false
 
             let state =
                 { state with
@@ -2049,11 +2064,13 @@ let startCompilationAsync state =
                                             }
                                             |> Async.Start
 
+                                        // Only source files: the failed cycle has already cracked a changed project file
                                         let unreadChanges =
-                                            if compilationResult.SourceReadFailed then
-                                                changes
-                                            else
-                                                HashSet() :> ISet<_>
+                                            match compilationResult.State.ProjectCrackedAndFableCompiler with
+                                            | Some(projCracked, _) when compilationResult.SourceReadFailed ->
+                                                let sourceFiles = HashSet projCracked.SourceFilePaths
+                                                HashSet(changes |> Seq.filter sourceFiles.Contains) :> ISet<_>
+                                            | _ -> HashSet() :> ISet<_>
 
                                         return! loop compilationResult.State cycle unreadChanges
                                     | _ -> return! loop state cycle unreadChanges

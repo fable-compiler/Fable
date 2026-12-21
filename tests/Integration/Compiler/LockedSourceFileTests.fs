@@ -257,6 +257,34 @@ let tests =
       IO.File.WriteAllText(Compiler.Cached.lockedSourceFile, program 3)
       waitForValue 3
 
+    testCase "Watch does not parse the project again on each retry" <| fun _ ->
+      let projectFile =
+          IO.Path.Combine(IO.Path.GetDirectoryName Compiler.Cached.lockedSourceFile, "TestProjectLockedSource.fsproj")
+
+      let logger = RecordingLogger()
+      let retries () = logger.Count "Fable will try again to read this file"
+      let parsing () = logger.Count "Parsing "
+      Log.setLogger Verbosity.Normal logger
+
+      try
+          let fileLock = lockFile Compiler.Cached.lockedSourceFile
+          let bytes = Text.Encoding.UTF8.GetBytes(program 4)
+          fileLock.SetLength 0L
+          fileLock.Write(bytes, 0, bytes.Length)
+          fileLock.Flush()
+          IO.File.WriteAllText(projectFile, IO.File.ReadAllText projectFile)
+          waitFor "the project to be parsed again" (fun () -> parsing () > 0)
+          waitFor "a first retry" (fun () -> retries () > 1)
+
+          let parsingBefore = parsing ()
+          let retriesBefore = retries ()
+          waitFor "two more retries" (fun () -> retries () > retriesBefore + 1)
+          equal parsingBefore (parsing ())
+          fileLock.Dispose()
+          waitForValue 4
+      finally
+          Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
+
     testCase "Watch compiles a file again when its fable-disable directives cannot be read" <| fun _ ->
       let libraryFile = Compiler.Cached.lockedDirectivesFile "Library.fs"
       let programFile = Compiler.Cached.lockedDirectivesFile "Program.fs"
@@ -282,6 +310,21 @@ let tests =
           waitFor "Fable to try again to read Library.fs" (fun () -> retries () > retriesBefore)
           libraryLock.Dispose()
           waitFor "value = 2 in Program.fs.js" (hasValue 2)
+
+          // Program.fs is compiled again because it inlines Library.twice, but only the directive check reads it.
+          let unusedDirectives () = logger.Count "doesn't suppress anything"
+          IO.File.WriteAllText(libraryFile, library + "\nlet inline twice (x: int) = x * 2\n")
+          IO.File.WriteAllText(programFile, "module Program\n\nlet value = Library.twice 2\n// fable-disable-next-line\nlet unused = 0\n")
+          waitFor "the unused directive warning" (fun () -> unusedDirectives () > 0)
+          waitFor "the inline twice in Program.fs.js" (fun () -> Compiler.Cached.lockedDirectivesOutput().Contains "unused")
+
+          let retriesBefore = retries ()
+          let unusedBefore = unusedDirectives ()
+          use programLock = lockFile programFile
+          IO.File.WriteAllText(libraryFile, library + "\nlet inline twice (x: int) = x * 3\n")
+          waitFor "Fable to try again to read Program.fs" (fun () -> retries () > retriesBefore)
+          programLock.Dispose()
+          waitFor "the unused directive warning again" (fun () -> unusedDirectives () > unusedBefore)
       finally
           Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
 
