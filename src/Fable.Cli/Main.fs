@@ -458,7 +458,6 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
                         code = d.Code
                     )
                 )
-            // Without onUnreadFile (a build without watch), a file that cannot be read fails the build
             with
             | SourceFileReadError(_, ex)
             | (:? IO.IOException | :? UnauthorizedAccessException as ex) when Option.isSome onUnreadFile ->
@@ -2014,7 +2013,6 @@ let startCompilationAsync state =
                 | Some watcher ->
                     let agent =
                         MailboxProcessor<FileWatcherMsg>.Start(fun agent ->
-                            // unreadChanges: the changes of a cycle that could not read a file, compiled again with the next cycle
                             let rec loop (state: State) (cycle: int) (unreadChanges: ISet<string>) =
                                 async {
                                     let! msg = agent.Receive()
@@ -2056,7 +2054,7 @@ let startCompilationAsync state =
                                             }
                                             |> Async.Start
 
-                                        // Only source files: the failed cycle has already cracked a changed project file
+                                        // The failed cycle has already parsed a changed project file
                                         let unreadChanges =
                                             match compilationResult.State.ProjectCrackedAndFableCompiler with
                                             | Some(projCracked, _) when compilationResult.SourceReadFailed ->

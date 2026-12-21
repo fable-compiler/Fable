@@ -322,7 +322,6 @@ let tests =
           fileLock.Flush()
           waitFor "a failed read" (fun () -> retries () > retriesBefore)
 
-          // The new change starts a cycle before the 500 ms retry of the failed one is due
           fileLock.Dispose()
           IO.File.WriteAllText(Compiler.Cached.lockedSourceFile, program 6)
           waitForValue 6
@@ -345,7 +344,7 @@ let tests =
           IO.File.WriteAllText(libraryFile, library)
           IO.File.WriteAllText(programFile, program 1)
 
-          // The first cycle has to fail: when it succeeds, it reads the directives of Library.fs.
+          // A successful first cycle reads the directives of Library.fs
           use programLock = lockFile programFile
           Compiler.Cached.startWatchingLockedDirectives ()
           waitFor "the first cycle to fail" (fun () -> retries () > 0)
@@ -390,7 +389,7 @@ let tests =
           IO.File.WriteAllText(dependencyFile, inlineDependency "1")
           IO.File.WriteAllText(programFile, dependentProgram)
 
-          // The first cycle has to fail: when it succeeds, it reads the directives of Library.fs.
+          // A successful first cycle reads the directives of Library.fs
           use programLock = lockFile programFile
           Compiler.Cached.startWatchingLockedDependent ()
           waitFor "the first cycle to fail" (fun () -> retries () > 0)
@@ -404,7 +403,6 @@ let tests =
           libraryLock.Dispose()
           waitFor "the string overload in Program.fs.js" (hasOutput "startsWith")
           waitFor "a cycle to finish after the last read failure" (fun () -> logger.CountAfterLast("Fable will try again", "Watching") >= 2)
-          // Program.fs inlines A.value: compiled again after the retry, it is still triggered by the change in A.fs
           Expect.stringContains (Compiler.Cached.lockedDependentOutput ()) "triggered = true" "Program.fs is triggered by A.fs"
       finally
           Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
@@ -427,7 +425,7 @@ let tests =
           IO.File.WriteAllText(dependentFile, dependent "")
           IO.File.WriteAllText(programFile, typedProgram)
 
-          // The first cycle has to fail: when it succeeds, it reads the directives of Library.fs.
+          // A successful first cycle reads the directives of Library.fs
           use programLock = lockFile programFile
           Compiler.Cached.startWatchingLockedPending ()
           waitFor "the first cycle to fail" (fun () -> retries () > 0)
