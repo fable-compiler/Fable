@@ -293,6 +293,31 @@ let tests =
       finally
           Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
 
+    testCase "Watch drops the retry of a cycle that a newer change replaced" <| fun _ ->
+      let logger = RecordingLogger()
+      let retries () = logger.Count "Fable will try again to read this file"
+      Log.setLogger Verbosity.Verbose logger
+
+      try
+          let retriesBefore = retries ()
+          let fileLock = lockFile Compiler.Cached.lockedSourceFile
+          let bytes = Text.Encoding.UTF8.GetBytes(program 5)
+          fileLock.SetLength 0L
+          fileLock.Write(bytes, 0, bytes.Length)
+          fileLock.Flush()
+          waitFor "a failed read" (fun () -> retries () > retriesBefore)
+
+          // The new change starts a cycle before the 500 ms retry of the failed one is due
+          fileLock.Dispose()
+          IO.File.WriteAllText(Compiler.Cached.lockedSourceFile, program 6)
+          waitForValue 6
+          Thread.Sleep 1500
+
+          // A cycle started by a file event logs its changes first; a retry runs without changes
+          equal 1 (logger.CountAfterLast("Changes:", "Watching"))
+      finally
+          Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
+
     testCase "Watch compiles a file again when its fable-disable directives cannot be read" <| fun _ ->
       let libraryFile = Compiler.Cached.lockedDirectivesFile "Library.fs"
       let programFile = Compiler.Cached.lockedDirectivesFile "Program.fs"
