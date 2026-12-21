@@ -2262,18 +2262,21 @@ module Util =
         match fullName with
         | "FSharp.Core.FSharpResult`2.Ok" -> rawIdent "Ok" |> Some
         | "FSharp.Core.FSharpResult`2.Error" -> rawIdent "Err" |> Some
-        | _ ->
-            if fullName.StartsWith("FSharp.Core.FSharpChoice`", StringComparison.Ordinal) then
-                fullName |> Fable.Naming.replacePrefix "FSharp.Core.FSharp" "" |> Some
-            else
-                None
+        | _ -> None
 
     let getUnionCaseName com ctx entRef (unionCase: Fable.UnionCase) =
-        tryUseKnownUnionCaseNames unionCase.FullName
-        |> Option.defaultWith (fun () ->
+        match tryUseKnownUnionCaseNames unionCase.FullName with
+        | Some name -> name
+        | None when unionCase.FullName.StartsWith("FSharp.Core.FSharpChoice`", StringComparison.Ordinal) ->
+            let typeName =
+                unionCase.FullName
+                |> Fable.Naming.replacePrefix "FSharp.Core.FSharp" ""
+                |> Fable.Naming.replaceSuffix ("." + unionCase.Name) ""
+
+            getLibraryImportName com ctx "Choice" typeName + "::" + unionCase.Name
+        | None ->
             let entName = getEntityFullName com ctx entRef
             entName + "::" + unionCase.Name
-        )
 
     // let getUnionCaseFields com ctx name caseIndex (unionCase: Fable.UnionCase) =
     //     unionCase.UnionCaseFields

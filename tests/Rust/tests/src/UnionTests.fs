@@ -570,6 +570,13 @@ let ``Should correctly import union in other file and allow creation`` () =
     let expected = Common.Imports.MyUnion.createA 1
     r |> equal expected
 
+[<Fact>]
+let ``Choice cases can be created without naming the Choice type`` () =
+    [ 1; -2; 3 ]
+    |> List.map (fun x -> if x > 0 then Choice1Of2 x else Choice2Of2(string x))
+    |> List.length
+    |> equal 3
+
 #if FABLE_COMPILER
 open Fable.Core
 
