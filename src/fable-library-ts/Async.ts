@@ -146,7 +146,7 @@ function awaitChild<T>(p: Promise<T>) {
 
 export function awaitPromise<T>(p: Promise<T>) {
   return fromContinuations((conts: Continuations<T>) =>
-    p.then(conts[0]).catch((err) =>
+    Promise.resolve(p).then(conts[0], (err) =>
       (err instanceof OperationCanceledException
         ? conts[2] : conts[1])(err)));
 }

@@ -207,6 +207,31 @@ let asyncMap f a = async {
 let private fromGenericCallback (callback: ('T -> unit) -> (exn -> unit) -> (OperationCanceledException -> unit) -> unit) : Async<'T> =
     Async.FromContinuations(fun (ok, error, cancelled) -> callback ok error cancelled)
 
+#if FABLE_COMPILER
+open Fable.Core.JsInterop
+
+// Like the thenable of React's act(), its then returns undefined
+let private thenable (start: unit -> Fable.Core.JS.Promise<int>) : obj =
+    let thenFn = System.Func<obj, obj, unit>(fun resolve reject -> (start ())?``then``(resolve, reject) |> ignore)
+    createObj [ "then" ==> thenFn ]
+
+let resolvingThenable (value: int) =
+    thenable (fun () -> Fable.Core.JS.Constructors.Promise.resolve value)
+
+let twiceResolvingThenable (value: int) : obj =
+    let thenFn =
+        System.Func<obj, obj, unit>(fun resolve _ ->
+            let resolve = unbox<int -> unit> resolve
+            resolve value
+            resolve value
+        )
+
+    createObj [ "then" ==> thenFn ]
+
+let rejectingThenable (message: string) =
+    thenable (fun () -> Fable.Core.JS.Constructors.Promise.reject (exn message) |> unbox)
+#endif
+
 let tests =
   testList "Async" [
     testCase "TryCancelled preserves success and ordinary errors" <| fun () ->
@@ -914,6 +939,32 @@ let tests =
             |> Async.AwaitPromise
             |> Async.StartImmediate
             equal true !res
+        }
+
+    testCaseAsync "Async.AwaitPromise works with a thenable whose then returns undefined" <| fun () -> // See #5469
+        async {
+            let! x = resolvingThenable 42 |> unbox<JS.Promise<int>> |> Async.AwaitPromise
+            equal 42 x
+
+            let! res = rejectingThenable "boom" |> unbox<JS.Promise<int>> |> Async.AwaitPromise |> Async.Catch
+
+            match res with
+            | Choice2Of2 e -> equal "boom" e.Message
+            | Choice1Of2 _ -> failwith "The thenable was rejected"
+        }
+
+    testCaseAsync "Async.AwaitPromise resumes once when a thenable resolves twice" <| fun () ->
+        async {
+            let resumed = ref 0
+
+            async {
+                let! x = twiceResolvingThenable 1 |> unbox<JS.Promise<int>> |> Async.AwaitPromise
+                resumed.Value <- resumed.Value + x
+            }
+            |> Async.StartImmediate
+
+            do! Async.Sleep 20
+            equal 1 resumed.Value
         }
 
     testCaseAsync "Promises can be cancelled" <| fun () ->
