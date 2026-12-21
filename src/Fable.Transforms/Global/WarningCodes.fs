@@ -142,6 +142,9 @@ let subMillisecondPrecisionDropped (typeName: string) =
     "FABLE0122",
     $"%s{typeName} precision is limited to milliseconds, the sub-millisecond part is dropped. Use --test:js-temporal to keep it."
 
+/// `print`: the target cannot print without a line break.
+let printBehavesAsPrintn = "FABLE0124", "print will behave as printn"
+
 /// Every code the compiler can emit, both bands. A directive naming anything else is reported as
 /// a typo, so a new warning MUST be added to this list as well as defined above.
 let knownCodes =
@@ -173,6 +176,7 @@ let knownCodes =
         regexFlagUnsupported ""
         duplicateCompiledName "" "" "" ""
         subMillisecondPrecisionDropped ""
+        printBehavesAsPrintn
     ]
     |> List.map fst
     |> Set.ofList

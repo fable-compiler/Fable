@@ -32,6 +32,15 @@ System.Console.Write("x") // fable-disable-line FABLE0108
       |> Assert.Code.noWarning "FABLE0108"
       |> ignore
 
+    testCase "print is reported" <| fun _ ->
+      let source =
+        """
+print "x"
+"""
+      compile source
+      |> Assert.Code.warning "FABLE0124"
+      |> ignore
+
     testCase "Async.Start is reported" <| fun _ ->
       let source =
         """

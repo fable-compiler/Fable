@@ -2015,6 +2015,12 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
         | _ ->
             Helper.LibCall(com, "Option", "defaultArg", t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
             |> Some
+    | ("PrintValue" | "PrintValueLine" as meth), [ arg ] ->
+        if meth = "PrintValue" then
+            WarningCodes.printBehavesAsPrintn |> addWarningWithCode com ctx.InlinePath r
+
+        Helper.GlobalCall("console", t, [ stringOperator com ctx r [ arg ] ], memb = "log", ?loc = r)
+        |> Some
     | "DefaultAsyncBuilder", _ -> makeImportLib com t "singleton" "AsyncBuilder" |> Some
     // Erased operators.
     // KeyValuePair is already compiled as a tuple
