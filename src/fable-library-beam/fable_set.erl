@@ -8,6 +8,7 @@
     forall/2,
     iterate/2,
     partition/2,
+    partition_with/2,
     union_many/1,
     intersect_many/1,
     is_proper_subset/2,
@@ -22,6 +23,7 @@
 -spec forall(fun(), list()) -> boolean().
 -spec iterate(fun(), list()) -> ok.
 -spec partition(fun(), list()) -> {list(), list()}.
+-spec partition_with(fun(), list()) -> {list(), list()}.
 -spec union_many(list()) -> list().
 -spec intersect_many(list()) -> list().
 -spec is_proper_subset(list(), list()) -> boolean().
@@ -54,6 +56,19 @@ iterate(Fn, Set) ->
 
 partition(Fn, Set) ->
     lists:partition(Fn, Set).
+
+partition_with(Fn, Set) ->
+    {A, B} = lists:foldr(
+        fun(X, {Acc1, Acc2}) ->
+            case Fn(X) of
+                {choice1_of2, Y} -> {[Y | Acc1], Acc2};
+                {choice2_of2, Y} -> {Acc1, [Y | Acc2]}
+            end
+        end,
+        {[], []},
+        Set
+    ),
+    {ordsets:from_list(A), ordsets:from_list(B)}.
 
 union_many(Sets) ->
     lists:foldl(fun ordsets:union/2, [], Sets).

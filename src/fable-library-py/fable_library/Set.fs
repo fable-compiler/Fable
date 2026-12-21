@@ -447,6 +447,25 @@ module SetTree =
     let partition comparer f s =
         partitionAux comparer f s (empty, empty)
 
+    let partitionWith1 comparer1 comparer2 f k (acc1, acc2) =
+        match f k with
+        | Choice1Of2 x -> (add comparer1 x acc1, acc2)
+        | Choice2Of2 x -> (acc1, add comparer2 x acc2)
+
+    let rec partitionWithAux comparer1 comparer2 f (t: SetTree<'T>) acc =
+        match t with
+        | None -> acc
+        | Some t2 ->
+            match t2 with
+            | :? SetTreeNode<'T> as tn ->
+                let acc = partitionWithAux comparer1 comparer2 f tn.Right acc
+                let acc = partitionWith1 comparer1 comparer2 f tn.Key acc
+                partitionWithAux comparer1 comparer2 f tn.Left acc
+            | _ -> partitionWith1 comparer1 comparer2 f t2.Key acc
+
+    let partitionWith comparer1 comparer2 f s =
+        partitionWithAux comparer1 comparer2 f s (empty, empty)
+
     let rec minimumElementAux (t: SetTree<'T>) n =
         match t with
         | None -> n
@@ -988,6 +1007,16 @@ let filter predicate (set: Set<'T>) = set.Filter predicate
 
 // [<CompiledName("Partition")>]
 let partition predicate (set: Set<'T>) = set.Partition predicate
+
+let partitionWith
+    (partitioner: 'T -> Choice<'T1, 'T2>)
+    (set: Set<'T>)
+    (comparer1: IComparer<'T1>)
+    (comparer2: IComparer<'T2>)
+    : Set<'T1> * Set<'T2>
+    =
+    let t1, t2 = SetTree.partitionWith comparer1 comparer2 partitioner set.Tree
+    Set(comparer1, t1), Set(comparer2, t2)
 
 // [<CompiledName("Fold")>]
 let fold<'T, 'State when 'T: comparison> folder (state: 'State) (set: Set<'T>) = SetTree.fold folder state set.Tree

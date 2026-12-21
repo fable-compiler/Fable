@@ -154,6 +154,20 @@ let tests() =
         (ys.Count + zs.Count)
         |> equal 4
 
+    testCase "Set.partitionWith calls the partitioner from the largest element" <| fun () ->
+        let seen = ref []
+
+        let xs, ys =
+            set [ 1..5 ]
+            |> Set.partitionWith (fun x ->
+                seen.Value <- x :: seen.Value
+                if x % 2 = 0 then Choice1Of2 x else Choice2Of2(string x, 1)
+            )
+
+        seen.Value |> equal [ 1; 2; 3; 4; 5 ]
+        xs |> equal (set [ 2; 4 ])
+        ys |> equal (set [ "1", 1; "3", 1; "5", 1 ])
+
     testCase "Set.fold works" <| fun () ->
         let xs = set [1.; 2.; 3.; 4.]
         xs |> Set.fold (-) 0.
