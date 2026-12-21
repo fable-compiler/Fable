@@ -146,7 +146,10 @@ let private libraryWithOverloads =
 
 let private dependency (value: string) = $"module A\n\nlet value = {value}\n"
 
-let private dependentProgram = "module Program\n\nlet value = Library.L.Check A.value\n"
+let private inlineDependency (value: string) = $"module A\n\nlet inline value () = {value}\n"
+
+let private dependentProgram =
+    "module Program\n\nlet value = Library.L.Check(A.value ())\nlet triggered = Fable.Core.Compiler.triggeredByDependency\n"
 
 let private dependent (extra: string) = $"module B\n\nlet value = Library.L.Check A.value\n{extra}"
 
@@ -157,6 +160,12 @@ type private RecordingLogger() =
 
     member _.Count(text: string) =
         messages |> Seq.filter (fun message -> message.Contains text) |> Seq.length
+
+    /// A failed cycle logs its own "Watching" after the failure, so a second one comes from a later cycle
+    member _.CountAfterLast(last: string, text: string) =
+        let messages = Seq.toArray messages
+        let start = messages |> Array.tryFindIndexBack (fun message -> message.Contains last) |> Option.defaultValue -1
+        messages[start + 1 ..] |> Seq.filter (fun message -> message.Contains text) |> Seq.length
 
     interface ILogger with
         member _.BeginScope<'TState>(_state: 'TState) : IDisposable = null
@@ -287,7 +296,7 @@ let tests =
 
       try
           IO.File.WriteAllText(libraryFile, libraryWithOverloads)
-          IO.File.WriteAllText(dependencyFile, dependency "1")
+          IO.File.WriteAllText(dependencyFile, inlineDependency "1")
           IO.File.WriteAllText(programFile, dependentProgram)
 
           // The first cycle has to fail: when it succeeds, it reads the directives of Library.fs.
@@ -299,10 +308,13 @@ let tests =
 
           let retriesBefore = retries ()
           use libraryLock = lockFile libraryFile
-          IO.File.WriteAllText(dependencyFile, dependency "\"abc\"")
+          IO.File.WriteAllText(dependencyFile, inlineDependency "\"abc\"")
           waitFor "Fable to try again to read Library.fs" (fun () -> retries () > retriesBefore)
           libraryLock.Dispose()
           waitFor "the string overload in Program.fs.js" (hasOutput "startsWith")
+          waitFor "a cycle to finish after the last read failure" (fun () -> logger.CountAfterLast("Fable will try again", "Watching") >= 2)
+          // Program.fs inlines A.value: compiled again after the retry, it is still triggered by the change in A.fs
+          Expect.stringContains (Compiler.Cached.lockedDependentOutput ()) "triggered = true" "Program.fs is triggered by A.fs"
       finally
           Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
 

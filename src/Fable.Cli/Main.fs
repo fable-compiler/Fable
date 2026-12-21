@@ -2007,7 +2007,8 @@ let startCompilationAsync state =
                 | Some watcher ->
                     let agent =
                         MailboxProcessor<FileWatcherMsg>.Start(fun agent ->
-                            let rec loop (state: State) (cycle: int) =
+                            // unreadChanges: the changes of a cycle that could not read a file, compiled again with the next cycle
+                            let rec loop (state: State) (cycle: int) (unreadChanges: ISet<string>) =
                                 async {
                                     let! msg = agent.Receive()
 
@@ -2022,6 +2023,12 @@ let startCompilationAsync state =
 
                                     match changes, state.Watcher with
                                     | Some changes, Some w ->
+                                        let changes =
+                                            if unreadChanges.Count = 0 then
+                                                changes
+                                            else
+                                                HashSet(Seq.append unreadChanges changes) :> ISet<_>
+
                                         // TODO: Get all messages until QueueLength is 0 before starting the compilation cycle?
                                         if changes.Count > 0 then
                                             Log.verbose (
@@ -2042,14 +2049,20 @@ let startCompilationAsync state =
                                             }
                                             |> Async.Start
 
-                                        return! loop compilationResult.State cycle
-                                    | _ -> return! loop state cycle
+                                        let unreadChanges =
+                                            if compilationResult.SourceReadFailed then
+                                                changes
+                                            else
+                                                HashSet() :> ISet<_>
+
+                                        return! loop compilationResult.State cycle unreadChanges
+                                    | _ -> return! loop state cycle unreadChanges
                                 }
 
                             let onChange changes =
                                 Changes(DateTime.UtcNow, changes) |> agent.Post
 
-                            loop { state with Watcher = Some { watcher with OnChange = onChange } } 0
+                            loop { state with Watcher = Some { watcher with OnChange = onChange } } 0 (HashSet())
                         )
 
                     // The watcher will remain active so we don't really need the reply channel, but leave loop on fatal errors
