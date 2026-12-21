@@ -3009,6 +3009,14 @@ let arrayModule (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (_: Ex
         | _ -> false
 
     match i.CompiledName, args with
+    | "PartitionWith", _ ->
+        let cons t =
+            match t with
+            | TypedArrayCompatible com MutableArray consName -> makeIdentExpr consName
+            | _ -> Value(Null Any, None)
+
+        let args = args @ (i.GenericArgs |> List.skip 1 |> List.map cons)
+        Helper.LibCall(com, "Array", "partitionWith", t, args, ?loc = r) |> Some
     | "ToSeq", [ arg ] -> Some arg
     | "OfSeq", [ arg ] -> toArray r t arg |> Some
     | "OfList", args ->

@@ -703,6 +703,27 @@ let choose (chooser: 'T -> 'U option) (array: 'T[]) ([<OptionalArgument; Inject>
     | null -> res |> asArray // avoid extra copy
     | _ -> map id (res |> asArray) cons
 
+let partitionWith
+    (partitioner: 'T -> Choice<'T1, 'T2>)
+    (array: 'T[])
+    ([<OptionalArgument>] cons1: Cons<'T1>)
+    ([<OptionalArgument>] cons2: Cons<'T2>)
+    =
+    let res1 = ResizeArray<'T1>()
+    let res2 = ResizeArray<'T2>()
+
+    for i = 0 to array.Length - 1 do
+        match partitioner array.[i] with
+        | Choice1Of2 x -> pushImpl res1 x |> ignore
+        | Choice2Of2 x -> pushImpl res2 x |> ignore
+
+    let convert (res: ResizeArray<'U>) (cons: Cons<'U>) : 'U[] =
+        match box cons with
+        | null -> res |> asArray
+        | _ -> map id (res |> asArray) cons
+
+    convert res1 cons1, convert res2 cons2
+
 let foldIndexed<'T, 'State> folder (state: 'State) (array: 'T[]) =
     if isTypedArrayImpl array then
         let mutable acc = state

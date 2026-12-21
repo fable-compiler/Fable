@@ -2663,4 +2663,9 @@ let tests =
         let xs: string[] = [| "a"; null; null; "d" |]
         xs[next () + 1] |> equal null
         calls |> equal 1
+
+    testCase "Array.partitionWith works" <| fun () ->
+        let xs, ys = [| 1..5 |] |> Array.partitionWith (fun x -> if x % 2 = 0 then Choice1Of2 x else Choice2Of2(string x))
+        xs |> equal [| 2; 4 |]
+        ys |> equal [| "1"; "3"; "5" |]
   ]
