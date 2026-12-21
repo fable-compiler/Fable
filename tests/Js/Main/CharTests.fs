@@ -61,6 +61,127 @@ let tests =
             Char.GetUnicodeCategory(str,1) |> int |> equal 1 //UnicodeCategory.LowercaseLetter
             Char.GetUnicodeCategory(str,2) |> int |> equal 8 //UnicodeCategory.DecimalDigitNumber
 
+        testCase "Char.GetUnicodeCategory reads a surrogate pair as one code point" <| fun () ->
+            for _ in 1..2 do
+                Char.GetUnicodeCategory("\U0001F600", 0) |> equal UnicodeCategory.OtherSymbol
+                Char.GetUnicodeCategory("a\U00020000", 1) |> equal UnicodeCategory.OtherLetter
+                Char.GetUnicodeCategory("\U00020000", 1) |> equal UnicodeCategory.Surrogate
+
+        testCase "Char.GetUnicodeCategory works for every category" <| fun () ->
+            [
+                0x00C9, UnicodeCategory.UppercaseLetter
+                0x00DF, UnicodeCategory.LowercaseLetter
+                0x01C5, UnicodeCategory.TitlecaseLetter
+                0x02B0, UnicodeCategory.ModifierLetter
+                0x5BB6, UnicodeCategory.OtherLetter
+                0x0301, UnicodeCategory.NonSpacingMark
+                0x0903, UnicodeCategory.SpacingCombiningMark
+                0x20DD, UnicodeCategory.EnclosingMark
+                0x0663, UnicodeCategory.DecimalDigitNumber
+                0x2160, UnicodeCategory.LetterNumber
+                0x00BD, UnicodeCategory.OtherNumber
+                0x00A0, UnicodeCategory.SpaceSeparator
+                0x2028, UnicodeCategory.LineSeparator
+                0x2029, UnicodeCategory.ParagraphSeparator
+                0x0085, UnicodeCategory.Control
+                0x00AD, UnicodeCategory.Format
+                0xD800, UnicodeCategory.Surrogate
+                0xE000, UnicodeCategory.PrivateUse
+                0x005F, UnicodeCategory.ConnectorPunctuation
+                0x2014, UnicodeCategory.DashPunctuation
+                0x0028, UnicodeCategory.OpenPunctuation
+                0x0029, UnicodeCategory.ClosePunctuation
+                0x00AB, UnicodeCategory.InitialQuotePunctuation
+                0x00BB, UnicodeCategory.FinalQuotePunctuation
+                0x00A7, UnicodeCategory.OtherPunctuation
+                0x00D7, UnicodeCategory.MathSymbol
+                0x20AC, UnicodeCategory.CurrencySymbol
+                0x00B4, UnicodeCategory.ModifierSymbol
+                0x00A9, UnicodeCategory.OtherSymbol
+                0xFFFF, UnicodeCategory.OtherNotAssigned
+            ]
+            |> List.iter (fun (code, category) ->
+                Char.GetUnicodeCategory(char code) |> equal category
+                // The second call can read a cached value
+                Char.GetUnicodeCategory(string (char code), 0) |> equal category
+            )
+
+        testCase "Char predicates agree with the category of ASCII chars" <| fun () ->
+            for code in 0 .. 127 do
+                let c = char code
+                let category = Char.GetUnicodeCategory c
+
+                let isLetter =
+                    category = UnicodeCategory.UppercaseLetter
+                    || category = UnicodeCategory.LowercaseLetter
+
+                let isDigit = category = UnicodeCategory.DecimalDigitNumber
+
+                Char.IsLetter c |> equal isLetter
+                Char.IsDigit c |> equal isDigit
+                Char.IsNumber c |> equal isDigit
+                Char.IsLetterOrDigit c |> equal (isLetter || isDigit)
+                Char.IsUpper c |> equal (category = UnicodeCategory.UppercaseLetter)
+                Char.IsLower c |> equal (category = UnicodeCategory.LowercaseLetter)
+                Char.IsControl c |> equal (category = UnicodeCategory.Control)
+                Char.IsSeparator c |> equal (category = UnicodeCategory.SpaceSeparator)
+                Char.IsWhiteSpace c |> equal (code = 32 || (code >= 9 && code <= 13))
+
+        testCase "Char predicates work with ASCII punctuation and symbols" <| fun () ->
+            let select predicate =
+                [| for code in 0 .. 127 -> char code |] |> Array.filter predicate |> String
+
+            select Char.IsPunctuation |> equal "!\"#%&'()*,-./:;?@[\\]_{}"
+            select Char.IsSymbol |> equal "$+<=>^`|~"
+
+        testCase "Char predicates work outside ASCII" <| fun () ->
+            let chars =
+                [| 0x80; 0x85; 0xA0; 0xA9; 0xAB; 0xBD; 0xC9; 0xDF; 0x1C5; 0x301; 0x663; 0x2028; 0x2160; 0x20AC; 0x3000; 0x5BB6; 0xD800; 0xFEFF |]
+
+            let select predicate =
+                chars |> Array.filter (fun code -> predicate (char code)) |> Array.toList
+
+            select Char.IsControl |> equal [ 0x80; 0x85 ]
+            select Char.IsWhiteSpace |> equal [ 0x85; 0xA0; 0x2028; 0x3000 ]
+            select Char.IsSeparator |> equal [ 0xA0; 0x2028; 0x3000 ]
+            select Char.IsSymbol |> equal [ 0xA9; 0x20AC ]
+            select Char.IsPunctuation |> equal [ 0xAB ]
+            select Char.IsNumber |> equal [ 0xBD; 0x663; 0x2160 ]
+            select Char.IsDigit |> equal [ 0x663 ]
+            select Char.IsUpper |> equal [ 0xC9 ]
+            select Char.IsLower |> equal [ 0xDF ]
+            select Char.IsLetter |> equal [ 0xC9; 0xDF; 0x1C5; 0x5BB6 ]
+            select Char.IsLetterOrDigit |> equal [ 0xC9; 0xDF; 0x1C5; 0x663; 0x5BB6 ]
+
+        testCase "Char methods with two args read a surrogate pair as one code point" <| fun () ->
+            Char.IsLetter("a\U00020000", 1) |> equal true
+            Char.IsLetterOrDigit("\U00020000", 0) |> equal true
+            Char.IsUpper("\U0001D400", 0) |> equal true
+            Char.IsLower("\U0001D41A", 0) |> equal true
+            Char.IsDigit("\U0001D7D8", 0) |> equal true
+            Char.IsLetterOrDigit("\U0001D7D8", 0) |> equal true
+            Char.IsNumber("\U00010107", 0) |> equal true
+            Char.IsPunctuation("\U00010100", 0) |> equal true
+            Char.IsSymbol("\U0001F600", 0) |> equal true
+            Char.IsControl("\U0001F600", 0) |> equal false
+            Char.IsSeparator("\U0001F600", 0) |> equal false
+            Char.IsWhiteSpace("\U0001F600", 0) |> equal false
+            Char.GetUnicodeCategory("\U00020000", 0) |> equal UnicodeCategory.OtherLetter
+            Char.GetUnicodeCategory("\U0001F600", 0) |> equal UnicodeCategory.OtherSymbol
+
+        testCase "Char methods with two args read half a surrogate pair as a surrogate" <| fun () ->
+            let pair = "\U00020000"
+            Char.IsLetter(pair, 1) |> equal false
+            Char.GetUnicodeCategory(pair, 1) |> equal UnicodeCategory.Surrogate
+            Char.IsLetter(pair.Substring(0, 1), 0) |> equal false
+            Char.GetUnicodeCategory(pair.[0]) |> equal UnicodeCategory.Surrogate
+
+        testCase "Char methods with two args fail when the index is out of range" <| fun () ->
+            throwsAnyError (fun () -> Char.IsLetter("a", 1))
+            throwsAnyError (fun () -> Char.IsLetter("a", -1))
+            throwsAnyError (fun () -> Char.IsDigit("", 0))
+            throwsAnyError (fun () -> Char.GetUnicodeCategory("a", 1))
+
         testCase "Char.IsControl works" <| fun () ->
             Char.IsControl('a') |> equal false
             Char.IsControl('\u0000') |> equal true
