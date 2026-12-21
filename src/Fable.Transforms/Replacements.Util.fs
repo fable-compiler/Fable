@@ -919,7 +919,7 @@ let pipeRight (com: ICompiler) ctx r t (args: Expr list) f =
     if canFunctionDependOnOrder && List.exists canDependOnOrder args then
         let idents, body =
             match f with
-            // `x |> f a` is usually `let y = a in fun x -> ...`, so use the identifier of the lambda
+            // `x |> f a` usually comes as `let y = a in fun x -> ...`
             | NestedRevLets(bindings, lambda) ->
                 tryTakeLambdaArgs [] args.Length lambda
                 |> Option.map (fun (idents, body) ->
@@ -931,7 +931,6 @@ let pipeRight (com: ICompiler) ctx r t (args: Expr list) f =
                 idents, curriedApply r t f (List.map IdentExpr idents)
             )
 
-        // If possible, the bindings will be optimized away in FableTransforms
         (idents, args, body)
         |||> List.foldBack2 (fun ident arg body -> Let({ ident with IsCompilerGenerated = true }, arg, body))
     else
@@ -978,7 +977,6 @@ let compose com ctx r t f1 f2 = composeWith false com ctx r t f1 f2
 /// `f2 << f1` evaluates `f2` before `f1`
 let composeLeft com ctx r t f2 f1 = composeWith true com ctx r t f1 f2
 
-/// Evaluates the effects now, and not each time the function is called
 let private bindEffects (com: Compiler) bindings (e: Expr) =
     // See `emitRawString`
     let isRawString =

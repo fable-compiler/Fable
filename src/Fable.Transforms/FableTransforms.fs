@@ -199,7 +199,7 @@ let noSideEffectBeforeIdent identName expr =
     let rec findIdentOrSideEffect =
         function
         | Unresolved _ -> false
-        // Nothing runs after a throw, so moving an expression past it would drop its effects
+        // An expression moved past a throw never runs
         | Extended(Throw(e, _), _) ->
             if not (Option.exists findIdentOrSideEffect e) then
                 sideEffect <- true
@@ -468,7 +468,7 @@ module private Transforms =
                 let appliedArgs, restArgs = List.splitAt argsLen args
                 appliedArgs, restArgs, argExprs, []
 
-        // Start with the last argument: an argument can only move into the body if it doesn't jump over the next ones
+        // An argument can only move into the body if it does not jump over the next ones
         let body =
             (appliedArgs, appliedArgExprs, body)
             |||> List.foldBack2 (fun ident expr body ->
@@ -482,7 +482,7 @@ module private Transforms =
         | [], restArgExprs -> CurriedApply(body, restArgExprs, t, r)
         | restArgs, _ -> makeLambda restArgs body
 
-    /// Checks for functions created from a literal format, like `sprintf "%d %d"`. Creating them has no effects.
+    /// Creating a function from a literal format, like `sprintf "%d %d"`, has no effects
     let isLiteralPrinter (value: Expr) =
         let rec isPure =
             function
@@ -526,7 +526,7 @@ module private Transforms =
         | CurriedApply(applied, argExprs, t, r) ->
             let visit = visitFromOutsideIn (lambdaBetaReduction com)
 
-            // In `(f a) b` the effects of applying `f` to `a` come before `b`, so don't merge the applications
+            // In `(f a) b` the effects of applying `f` to `a` come before `b`
             let reduced =
                 match applied with
                 | CurriedApply _ -> lambdaBetaReduction com applied
@@ -1004,7 +1004,7 @@ module private Transforms =
         | Test(Extended(Curry(expr, _uncurriedArity), _), OptionTest isSome, r) ->
             let expr = visitFromOutsideIn (uncurryApplications com) expr
             Test(expr, OptionTest isSome, r) |> Some
-        // In `let x = value in f a x`, applying `f` to `a` has no effects if `f` is uncurried, so the binding is not needed
+        // In `let x = value in f a x`, applying an uncurried `f` to `a` has no effects
         | Let(ident,
               value,
               CurriedApply(CurriedApply(Extended(Curry(callee, arity), _) as f, args, t1, r1), [ IdentExpr arg ], t2, r2)) when
