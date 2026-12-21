@@ -259,6 +259,7 @@ module CodeServices =
         }
 
     let compileMultipleFilesToJavaScript
+        (sourceReader: SourceReader)
         (pathResolver: PathResolver)
         (cliArgs: CliArgs)
         (crackerResponse: CrackerResponse)
@@ -281,15 +282,18 @@ module CodeServices =
 
             let opts = cliArgs.CompilerOptions
 
+            let warningSuppression =
+                WarningSuppression.Resolver.FromCompilerOptions(
+                    crackerResponse.ProjectOptions.OtherOptions,
+                    sourceReader
+                )
+
             let! results =
                 inputFiles
                 |> Seq.map (fun currentFile ->
                     async {
                         let fableLibDir = Path.getRelativePath currentFile crackerResponse.FableLibDir
 
-                        // No `warningSuppression`: this overload is handed an already type-checked
-                        // project rather than a `SourceReader`, so there is no source to scan for
-                        // `// fable-disable` comments. Not a bug, just a limitation of the entry point.
                         let compiler: CompilerImpl =
                             CompilerImpl(
                                 currentFile,
@@ -297,7 +301,8 @@ module CodeServices =
                                 opts,
                                 fableLibDir,
                                 crackerResponse.OutputType,
-                                ?outDir = cliArgs.OutDir
+                                ?outDir = cliArgs.OutDir,
+                                warningSuppression = warningSuppression
                             )
 
                         let outputPath =
