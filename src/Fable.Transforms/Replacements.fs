@@ -4035,8 +4035,7 @@ let hashSets (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr op
     | _ -> None
 
 let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
-    // The fields are set on the instance, so `base.Message` must read `this.message`:
-    // `super.message` only looks in the parent class
+    // The fields are on the instance, and `super.message` only looks in the parent class
     let getExceptionField e fieldName =
         let e =
             match e with
@@ -4085,7 +4084,6 @@ let exceptions (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr 
         | _ ->
             Helper.LibCall(com, "Util", "Exception", Any, args, isConstructor = true)
             |> Some
-    // `base.Message` reads the field, other calls run the override of Message if there is one
     | "get_Message", Some(Value(BaseValue _, _) as e) -> getExceptionField e "message"
     | "get_Message", Some e -> Helper.LibCall(com, "Util", "getExceptionMessage", t, [ e ], ?loc = r) |> Some
     | "get_StackTrace", Some e -> getExceptionField e "stack"

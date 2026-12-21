@@ -1,4 +1,4 @@
-import { Exception, IComparable, IEquatable, IHashable, combineHashCode, combineHashCodes, compare, compareArrays, equalArrays, equals, numberHash, structuralHash } from "./Util.ts";
+import { Exception, IComparable, IEquatable, IHashable, combineHashCode, combineHashCodes, compare, compareArrays, equalArrays, equals, getExceptionMessage, numberHash, structuralHash } from "./Util.ts";
 
 // This type is only used internally for .ts files in the library
 // F# Result type is in Choice.fs
@@ -237,7 +237,11 @@ export class FSharpRef<T> {
 export abstract class FSharpException extends Exception
   implements IEquatable<FSharpException>, IComparable<FSharpException> {
   toJSON() { return recordToJSON(this); }
-  toString() { return recordToString(this); }
+  toString() {
+    return typeof (this as any)["System.Exception.get_Message"] === "function"
+      ? getExceptionMessage(this)
+      : recordToString(this);
+  }
   GetHashCode() { return recordGetHashCode(this); }
   Equals(other: FSharpException) { return recordEquals(this, other); }
   CompareTo(other: FSharpException) { return recordCompareTo(this, other); }

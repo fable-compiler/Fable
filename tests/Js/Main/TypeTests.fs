@@ -1956,6 +1956,8 @@ let tests =
         MessageFromBaseEx("outer", exn "inner").Message |> equal "outer (inner)"
         (MessageFromParentEx() :> exn).Message |> equal "child (inner)"
         (try raise (MessageOverrideFsEx "error") with ex -> ex.Message) |> equal "F# error"
+        (MessageOverrideFsEx "error").ToString().Contains("F# error") |> equal true
+        (string (MessageOverrideFsEx "error")).Contains("F# error") |> equal true
 
     testCase "base exception properties can be read outside overrides" <| fun () ->
         let e = MessageFromBaseEx("outer", exn "inner")
