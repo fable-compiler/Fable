@@ -458,19 +458,11 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
                         code = d.Code
                     )
                 )
+            // Without onUnreadFile (a build without watch), a file that cannot be read fails the build
             with
             | SourceFileReadError(_, ex)
             | (:? IO.IOException | :? UnauthorizedAccessException as ex) when Option.isSome onUnreadFile ->
                 [ onUnreadFile.Value file ex ]
-            | SourceFileReadError(_, ex)
-            | (:? IO.IOException | :? UnauthorizedAccessException as ex) ->
-                [
-                    LogEntry.Make(
-                        Severity.Warning,
-                        $"Could not check the fable-disable directives of this file: {ex.Message}",
-                        fileName = file
-                    )
-                ]
         )
         |> Array.ofSeq
 

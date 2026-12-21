@@ -228,17 +228,23 @@ let tests =
         Expect.stringContains ex.Message path "The error names the locked file"
         Expect.isGreaterThanOrEqual stopwatch.ElapsedMilliseconds 1500L "The read retries before giving up"
 
-    testCase "DirectiveDiagnostics reports a locked file and still checks the others" <| fun _ ->
+    testCase "DirectiveDiagnostics reports a locked file to its handler and still checks the others" <| fun _ ->
       withSourceFile <| fun path ->
         let other = IO.Path.Combine(IO.Path.GetDirectoryName path, "Other.fs")
         IO.File.WriteAllText(other, "module Other\n// fable-disable-next-line\nlet x = 1\n")
         use _fileLock = lockFile path
 
-        let logs = (projectCracked [| path; other |]).DirectiveDiagnostics [ path; other ]
+        let onUnreadFile (file: string) (_: exn) = Fable.Transforms.State.LogEntry.MakeError("unread", fileName = file)
+        let logs = (projectCracked [| path; other |]).DirectiveDiagnostics([ path; other ], onUnreadFile)
 
         logs |> Array.map _.FileName |> equal [| Some path; Some other |]
-        logs |> Array.iter (fun log -> equal Severity.Warning log.Severity)
-        Expect.stringContains logs[0].Message path "The warning names the locked file"
+        equal "unread" logs[0].Message
+        equal Severity.Warning logs[1].Severity
+
+    testCase "DirectiveDiagnostics raises for a locked file without a handler" <| fun _ ->
+      withSourceFile <| fun path ->
+        use _fileLock = lockFile path
+        Expect.throws (fun () -> (projectCracked [| path |]).DirectiveDiagnostics [ path ] |> ignore) "A build without watch fails"
 
     testCase "Watch compiles a file again when its lock outlasts the read retries" <| fun _ ->
       let logger = RecordingLogger()
