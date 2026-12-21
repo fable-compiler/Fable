@@ -622,6 +622,20 @@ let partition f (xs: 'T list) =
     node2.SetConsTail(empty ())
     root1.Tail, root2.Tail
 
+let partitionWith (partitioner: 'T -> Choice<'T1, 'T2>) (xs: 'T list) : 'T1 list * 'T2 list =
+    let root1, root2 = newRoot (), newRoot ()
+    let mutable node1 = root1
+    let mutable node2 = root2
+
+    for x in xs do
+        match partitioner x with
+        | Choice1Of2 x -> node1 <- node1.AppendConsNoTail x
+        | Choice2Of2 x -> node2 <- node2.AppendConsNoTail x
+
+    node1.SetConsTail(empty ())
+    node2.SetConsTail(empty ())
+    root1.Tail, root2.Tail
+
 let choose<'T, 'U> (f: 'T -> 'U option) (xs: 'T list) =
     let root = newRoot ()
 
