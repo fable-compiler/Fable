@@ -301,7 +301,6 @@ open Util
 open FileWatcher
 open FileWatcherUtil
 
-/// Calls `OnChange` with the path of a watched file that changed, or with None when the events are incomplete
 type FsWatcher() =
     let globFilters = [ "*.fs"; "*.fsi"; "*.fsx"; "*.fsproj"; "*.props"; "*.targets" ]
 
@@ -362,13 +361,13 @@ type FsWatcher() =
     member _.OnChange
         with set (value) = onChange <- value
 
-    /// The imports do not change the watched folder, because `Directory.Build.props` is often far above the project
     member _.Watch(files: string list, imports: string list, hasSourceGlobs: bool) =
         watchesNewFiles <- hasSourceGlobs
         watchedFiles <- HashSet(files @ imports, StringComparer.OrdinalIgnoreCase)
+        // `Directory.Build.props` is often far above the project
         let newBasePath = getCommonBaseDir files
 
-        // Do not restart for nothing, the events are lost until the watcher of the OS has started
+        // The events are lost until the watcher of the OS has started
         if newBasePath <> basePath then
             Log.verbose (lazy "Watcher started!")
             basePath <- newBasePath
@@ -483,9 +482,7 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
         )
         |> Array.ofSeq
 
-    /// True if a new compilation would have the same result as long as the source files do not change
     member _.IsSameProject(other: ProjectCracked) =
-        // Compare the whole record, so that a field added later is not forgotten
         let comparable (response: CrackerResponse) =
             { response with
                 CanReuseCompiledFiles = false
@@ -1081,7 +1078,6 @@ type FileVersion =
             Length = 0L
         }
 
-    /// Different from every version of a file
     static member Unknown =
         {
             LastWriteTime = DateTime.MaxValue
@@ -1099,16 +1095,13 @@ type FileVersion =
         else
             FileVersion.Missing
 
-/// The changes are the files with an event of the OS, and the files with another version than the one the last cycle has
-/// read, so a missing event does not lose a change.
 type Watcher =
     {
         Watcher: FsWatcher
         Delay: int
         ProjectFiles: Set<string>
-        /// A project file has a pattern such as `src/*.fs`, so a new or a deleted file can change the project
         HasSourceGlobs: bool
-        /// The version of each watched file, taken before a cycle reads the file
+        /// Taken before a cycle reads the file
         Versions: Map<string, FileVersion>
     }
 
@@ -1121,11 +1114,10 @@ type Watcher =
             Versions = Map.empty
         }
 
-    /// The changed files, and the watcher with their current version. A file with an event is always a change,
-    /// because an edit can keep the date and the size.
     member this.TakeChanges(filesWithEvent: Set<string>) =
         let versions = this.Versions |> Map.map (fun path _ -> FileVersion.Get path)
 
+        // An edit can keep the date and the size of a file
         let changes =
             versions
             |> Map.filter (fun path version -> version <> this.Versions[path] || filesWithEvent.Contains path)
@@ -1150,12 +1142,12 @@ type Watcher =
             |> Array.toList
 
         let files = projectFiles @ sourceFiles
-        // A script is also a source file. For performance reasons, don't parse it for every change
+        // A script is also a source file
         let projectFiles =
             projectFiles
             |> List.filter (fun file -> file.EndsWith(".fsproj", StringComparison.Ordinal))
 
-        // MSBuild looks for these files in every folder above the project, so also watch the missing ones
+        // MSBuild looks for these files in every folder above the project
         let implicitImports =
             projectFiles
             |> List.collect (
@@ -1215,7 +1207,6 @@ type State =
         WatchDependencies: Map<string, string[]>
         SignatureDependencies: Map<string, string[]>
         PendingFiles: string[]
-        /// The last parse of the project failed, so the cycles use the previous project
         ProjectError: string option
         DeduplicateDic: ConcurrentDictionary<string, string>
         Watcher: Watcher option
@@ -1720,12 +1711,10 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
         let cliArgs = state.CliArgs
         let parseStart = DateTime.UtcNow
 
-        // Update the files to watch, so changes while compiling get enqueued
         let watch projCracked (state: State) =
             { state with Watcher = state.Watcher |> Option.map (fun w -> w.Watch(projCracked, parseStart)) }
 
         let state, projCracked, fableCompiler, filesToCompile =
-            // Nothing of another project is kept: the checker, the dependencies and the output names can all be wrong
             let start (projCracked: ProjectCracked) =
                 { state with
                     WatchDependencies = Map.empty
@@ -2156,7 +2145,6 @@ type FileWatcherMsg =
 
 let private unreadFilesRetryDelayMs = 500
 
-/// Without an event, the files are compared after a delay that grows up to this one
 let private maxIdleDelay = 5000
 
 let private watchAsync (state: State) (watcher: Watcher) =

@@ -221,7 +221,7 @@ module Compiler =
             let message = formatter.Invoke(state, ex)
             lock messages (fun () -> messages.Add message)
 
-  /// Watches a project that the test writes. The session stays alive until the process exits.
+  /// The session stays alive until the process exits
   type WatchSession(name: string, ?language: Language) =
     let language = defaultArg language JavaScript
     let recorder = LogRecorder()
@@ -267,7 +267,7 @@ module Compiler =
 
     member _.Errors = recorder.Messages |> List.filter (fun message -> message.Contains ": error " || message.Contains ") error ")
 
-    /// The files that Fable transformed, without the ones it only type checked
+    /// Excludes the files that Fable only type checked
     member _.CompiledFiles =
         recorder.Messages
         |> List.filter (fun message -> message.StartsWith("Compiled ", StringComparison.Ordinal))
@@ -289,7 +289,6 @@ module Compiler =
     member this.WaitForMessage(text: string) =
         this.WaitFor($"'{text}'", fun () -> this.HasMessage text)
 
-    /// Runs `action` with the log of this session
     member _.Record(action: unit -> unit) =
         Log.setLogger Verbosity.Verbose recorder
 
@@ -310,7 +309,6 @@ module Compiler =
         project.StartWatching files
         this.WaitForMessage "Watching "
 
-    /// Writes the files and waits for the end of the cycle
     member this.Edit files =
         recorder.Clear()
         project.WriteFiles files

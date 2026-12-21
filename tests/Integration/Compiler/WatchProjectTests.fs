@@ -42,7 +42,6 @@ let private testInSession name test =
         test ()
       )
 
-/// Adds a file to the project, checks the result, then removes the file
 let private withNewFile (file: string * string) (projectFiles: string list) check =
     session.Edit [ file; session.ProjectFile projectFiles ]
     check ()
@@ -67,7 +66,6 @@ let private testInRustSession name test =
         test ()
       )
 
-/// Saves the project, then `secondSave` some time after the message, and waits for the result of both
 let private testSecondSave description message delays pageSource getFile expected =
     testInSession $"A {description} is not lost" <| fun () ->
       session.Edit [ "Page.fs", pageSource ]
