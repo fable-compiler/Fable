@@ -510,6 +510,17 @@ let partition (f: 'T -> bool) (source: 'T[]) =
 
     Native.asFixed res1, Native.asFixed res2
 
+let partitionWith (partitioner: 'T -> Choice<'T1, 'T2>) (source: 'T[]) : 'T1[] * 'T2[] =
+    let res1 = ResizeArray<'T1>()
+    let res2 = ResizeArray<'T2>()
+
+    for x in source do
+        match partitioner x with
+        | Choice1Of2 y -> res1.Add(y)
+        | Choice2Of2 y -> res2.Add(y)
+
+    Native.asFixed res1, Native.asFixed res2
+
 let find (predicate: 'T -> bool) (array: 'T[]) : 'T =
     match Native.indexWhere (array, predicate) with
     | -1 -> indexNotFound ()

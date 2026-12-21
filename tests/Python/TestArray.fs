@@ -1326,6 +1326,12 @@ let ``test Array.partition works`` () =
     equal zs [| 2.; 3. |]
 
 [<Fact>]
+let ``test Array.partitionWith works`` () =
+    let xs, ys = [| 1..5 |] |> Array.partitionWith (fun x -> if x % 2 = 0 then Choice1Of2 x else Choice2Of2(string x))
+    xs |> equal [| 2; 4 |]
+    ys |> equal [| "1"; "3"; "5" |]
+
+[<Fact>]
 let ``test Array.permute works`` () =
     let xs = [|1.; 2.|]
     let ys = xs |> Array.permute (fun i -> i + 1 - 2 * (i % 2))

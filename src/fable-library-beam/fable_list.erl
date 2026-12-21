@@ -23,6 +23,7 @@
     try_find_index_back/2,
     choose/2,
     collect/2,
+    partition_with/2,
     sum_by/2,
     min_by/2,
     min_by/3,
@@ -118,6 +119,7 @@
 -spec try_find_index_back(fun(), list()) -> non_neg_integer() | undefined.
 -spec choose(fun(), list()) -> list().
 -spec collect(fun(), list()) -> list().
+-spec partition_with(fun(), list()) -> {list(), list()}.
 -spec sum_by(fun(), list()) -> number().
 -spec min_by(fun(), list()) -> term().
 -spec max_by(fun(), list()) -> term().
@@ -288,6 +290,19 @@ choose(Fn, List) ->
 
 collect(Fn, List) ->
     lists:append(lists:map(Fn, List)).
+
+partition_with(Fn, List) ->
+    {Lefts, Rights} = lists:foldl(
+        fun(E, {L, R}) ->
+            case Fn(E) of
+                {choice1_of2, V} -> {[V | L], R};
+                {choice2_of2, V} -> {L, [V | R]}
+            end
+        end,
+        {[], []},
+        List
+    ),
+    {lists:reverse(Lefts), lists:reverse(Rights)}.
 
 sum_by(Fn, List) ->
     lists:sum(lists:map(Fn, List)).

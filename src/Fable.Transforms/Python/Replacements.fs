@@ -2115,6 +2115,16 @@ let arrayModule (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (_: Ex
             |> addErrorAndReturnNull com ctx.InlinePath r
 
     match i.CompiledName, args with
+    | "PartitionWith", _ ->
+        let cons t =
+            match t with
+            | TypedArrayCompatible com MutableArray consName -> makeImportLib com Any consName "array_"
+            | _ -> Value(NewOption(None, t, false), None)
+
+        let args = args @ (i.GenericArgs |> List.skip 1 |> List.map cons)
+
+        Helper.LibCall(com, "array", "partition_with", t, args, i.SignatureArgTypes, ?loc = r)
+        |> Some
     | "ToSeq", [ arg ] -> Some arg
     | ("OfSeq" | "OfList"), [ arg ] -> makeArrayFrom (getElementType t) arg |> Some
     | "ToList", args ->

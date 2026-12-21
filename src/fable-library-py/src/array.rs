@@ -2069,6 +2069,37 @@ impl FSharpArray {
         })
     }
 
+    #[pyo3(signature = (partitioner, cons1=None, cons2=None))]
+    pub fn partition_with(
+        &self,
+        py: Python<'_>,
+        partitioner: &Bound<'_, PyAny>,
+        cons1: Option<&Bound<'_, PyAny>>,
+        cons2: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<FSharpArray> {
+        let mut results1 = FSharpCons::extract(cons1, &ArrayType::Generic).create(0);
+        let mut results2 = FSharpCons::extract(cons2, &ArrayType::Generic).create(0);
+
+        for i in 0..self.storage.len() {
+            let item = self.get_item_at_index(i as isize, py)?;
+            let choice = partitioner.call1((item,))?;
+            // Choice1Of2 and Choice2Of2 are tagged_union dataclasses with tag 0 and 1 and a single `item` field
+            let value = choice.getattr(intern!(py, "item"))?;
+            if choice.getattr(intern!(py, "tag"))?.extract::<i32>()? == 0 {
+                results1.push_value(&value, py)?;
+            } else {
+                results2.push_value(&value, py)?;
+            }
+        }
+
+        let mut final_results = NativeArray::new(&ArrayType::Generic, Some(2));
+        final_results.push_value(Py::new(py, FSharpArray { storage: results1 })?.bind(py), py)?;
+        final_results.push_value(Py::new(py, FSharpArray { storage: results2 })?.bind(py), py)?;
+        Ok(FSharpArray {
+            storage: final_results,
+        })
+    }
+
     pub fn transpose(
         &self,
         py: Python<'_>,
@@ -4938,6 +4969,19 @@ pub fn partition(
 }
 
 #[pyfunction]
+#[pyo3(signature = (partitioner, array, cons1=None, cons2=None))]
+pub fn partition_with(
+    py: Python<'_>,
+    partitioner: &Bound<'_, PyAny>,
+    array: &Bound<'_, PyAny>,
+    cons1: Option<&Bound<'_, PyAny>>,
+    cons2: Option<&Bound<'_, PyAny>>,
+) -> PyResult<FSharpArray> {
+    let array = ensure_array(py, array)?;
+    array.partition_with(py, partitioner, cons1, cons2)
+}
+
+#[pyfunction]
 #[pyo3(signature = (arrays, cons=None))]
 pub fn concat(
     py: Python<'_>,
@@ -5876,6 +5920,7 @@ pub fn register_array_module(parent_module: &Bound<'_, PyModule>) -> PyResult<()
     m.add_function(wrap_pyfunction!(of_seq, &m)?)?;
     m.add_function(wrap_pyfunction!(pairwise, &m)?)?;
     m.add_function(wrap_pyfunction!(partition, &m)?)?;
+    m.add_function(wrap_pyfunction!(partition_with, &m)?)?;
     m.add_function(wrap_pyfunction!(permute, &m)?)?;
     m.add_function(wrap_pyfunction!(pick, &m)?)?;
     m.add_function(wrap_pyfunction!(reduce, &m)?)?;
