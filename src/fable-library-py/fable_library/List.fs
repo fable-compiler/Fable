@@ -602,6 +602,19 @@ let partition f (xs: 'T list) =
     node2.SetConsTail List.Empty
     root1.Tail, root2.Tail
 
+let partitionWith (partitioner: 'T -> Choice<'T1, 'T2>) (xs: 'T list) : 'T1 list * 'T2 list =
+    let root1, root2 = List.Empty, List.Empty
+
+    let folder (lacc: 'T1 list, racc: 'T2 list) x =
+        match partitioner x with
+        | Choice1Of2 y -> lacc.AppendConsNoTail y, racc
+        | Choice2Of2 y -> lacc, racc.AppendConsNoTail y
+
+    let node1, node2 = fold folder (root1, root2) xs
+    node1.SetConsTail List.Empty
+    node2.SetConsTail List.Empty
+    root1.Tail, root2.Tail
+
 let choose<'T, 'U> (f: 'T -> 'U option) (xs: 'T list) =
     let root = List.Empty
 

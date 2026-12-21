@@ -725,6 +725,10 @@ let tests() =
         equal 2 ys.[0]
         equal 5 zs.[2]
 
+    testCase "List.partitionWith works" <| fun () ->
+        let split x = if x % 2 = 0 then Choice1Of2 x else Choice2Of2(string x)
+        [ 1..5 ] |> List.partitionWith split |> equal ([ 2; 4 ], [ "1"; "3"; "5" ])
+
     testCase "List.pairwise works" <| fun () ->
        List.pairwise<int> [] |> equal []
        List.pairwise [1] |> equal []

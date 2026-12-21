@@ -540,6 +540,30 @@ let partition (predicate: 'T -> bool) (xs: 'T list) =
 
     root1 |> mkList, root2 |> mkList
 
+let partitionWith (partitioner: 'T -> Choice<'T1, 'T2>) (xs: 'T list) : 'T1 list * 'T2 list =
+    let mutable root1 = None
+    let mutable root2 = None
+    let mutable node1 = root1
+    let mutable node2 = root2
+    let mutable xs = xs
+
+    while not (isEmpty xs) do
+        match partitioner (head xs) with
+        | Choice1Of2 x ->
+            node1 <- node1 |> appendConsNoTail x
+
+            if root1.IsNone then
+                root1 <- node1
+        | Choice2Of2 x ->
+            node2 <- node2 |> appendConsNoTail x
+
+            if root2.IsNone then
+                root2 <- node2
+
+        xs <- tail xs
+
+    root1 |> mkList, root2 |> mkList
+
 let reduce reduction (xs: 'T list) =
     if isEmpty xs then
         invalidOp SR.inputListWasEmpty

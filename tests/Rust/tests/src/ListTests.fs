@@ -949,6 +949,11 @@ let ``List.partition works`` () =
     zs |> List.toArray |> equal [| 1; 3; 5 |]
 
 [<Fact>]
+let ``List.partitionWith works`` () =
+    let split x = if x % 2 = 0 then Choice1Of2 x else Choice2Of2(string x)
+    [ 1..5 ] |> List.partitionWith split |> equal ([ 2; 4 ], [ "1"; "3"; "5" ])
+
+[<Fact>]
 let ``List.pairwise works`` () =
     ([]: int list) |> List.pairwise |> List.isEmpty |> equal true
     [1] |> List.pairwise |> List.isEmpty |> equal true
