@@ -15,6 +15,7 @@ let allTests =
         Inflate.tests
         WatchDependency.tests
         LockedSourceFile.tests
+        WatchProject.tests
         RegexOptions.tests
     ]
 

@@ -982,7 +982,7 @@ let private getDllReferences (fsharpOptions: string array) =
 /// Transitive `<Import Project="..."/>` targets plus the implicit Directory.Build.props/targets
 /// and Directory.Packages.props found upwards. These can change the `<Compile Include>` list
 /// without touching any .fsproj timestamp, so the cache must invalidate on them too.
-let private getProjectImports (projFile: string) : string list =
+let getProjectImports (projFile: string) : string list =
     let imports = ResizeArray()
     let visited = HashSet<string>(StringComparer.OrdinalIgnoreCase)
 

@@ -3,6 +3,7 @@ module Fable.Cli.Main
 open System
 open System.Collections.Concurrent
 open System.Collections.Generic
+open System.Xml.Linq
 open FSharp.Compiler.CodeAnalysis
 open FSharp.Compiler.Diagnostics
 open FSharp.Compiler.SourceCodeServices
@@ -300,8 +301,8 @@ open Util
 open FileWatcher
 open FileWatcherUtil
 
-type FsWatcher(delayMs: int) =
-    let globFilters = [ "*.fs"; "*.fsi"; "*.fsx"; "*.fsproj" ]
+type FsWatcher() =
+    let globFilters = [ "*.fs"; "*.fsi"; "*.fsx"; "*.fsproj"; "*.props"; "*.targets" ]
 
     let createWatcher () =
         let usePolling =
@@ -327,36 +328,52 @@ type FsWatcher(delayMs: int) =
 
     let watcher = createWatcher ()
 
-    let observable =
-        Observable.SingleObservable(fun () -> watcher.EnableRaisingEvents <- false)
+    let isNewSourceFile (path: string) =
+        (path.EndsWith(".fs", StringComparison.Ordinal)
+         || path.EndsWith(".fsi", StringComparison.Ordinal))
+        && not (Naming.isInFableModules path)
+        && not (path.Contains "/obj/")
+
+    let mutable onChange: string option -> unit = ignore
+    let mutable watchedFiles = HashSet<string>()
+    let mutable watchesNewFiles = false
+    let mutable basePath = ""
 
     do
-        watcher.OnFileChange.Add(fun path -> observable.Trigger(path))
-
-        watcher.OnError.Add(fun ev -> Log.verbose (lazy $"[WATCHER] {ev.GetException().Message}"))
-
-    member _.BasePath = watcher.BasePath
-
-    member _.Observe(filesToWatch: string list) =
-        let commonBaseDir = getCommonBaseDir filesToWatch
-
         // It may happen we get the same path with different case in case-insensitive file systems
         // https://github.com/fable-compiler/Fable/issues/2277#issuecomment-737748220
-        let filePaths = caseInsensitiveSet filesToWatch
-        watcher.BasePath <- commonBaseDir
-        watcher.EnableRaisingEvents <- true
+        watcher.OnFileChange.Add(fun path ->
+            let path = Path.normalizePath path
 
-        observable
-        |> Observable.choose (fun fullPath ->
-            let fullPath = Path.normalizePath fullPath
-
-            if filePaths.Contains(fullPath) then
-                Some fullPath
-            else
-                None
+            match watchedFiles.TryGetValue path with
+            | true, path -> onChange (Some path)
+            | false, _ when watchesNewFiles && isNewSourceFile path -> onChange (Some path)
+            | false, _ -> ()
         )
-        |> Observable.throttle delayMs
-        |> Observable.map caseInsensitiveSet
+
+        watcher.OnError.Add(fun ev ->
+            Log.verbose (lazy $"[WATCHER] {ev.GetException().Message}")
+            onChange None
+        )
+
+    member _.BasePath = basePath
+
+    member _.OnChange
+        with set (value) = onChange <- value
+
+    member _.Watch(files: string list, imports: string list, hasSourceGlobs: bool) =
+        watchesNewFiles <- hasSourceGlobs
+        watchedFiles <- HashSet(files @ imports, StringComparer.OrdinalIgnoreCase)
+        // `Directory.Build.props` is often far above the project
+        let newBasePath = getCommonBaseDir files
+
+        // The events are lost until the watcher of the OS has started
+        if newBasePath <> basePath then
+            Log.verbose (lazy "Watcher started!")
+            basePath <- newBasePath
+            watcher.EnableRaisingEvents <- false
+            watcher.BasePath <- newBasePath
+            watcher.EnableRaisingEvents <- true
 
 exception SourceFileReadError of file: string * error: exn
 
@@ -465,6 +482,24 @@ type ProjectCracked(cliArgs: CliArgs, crackerResponse: CrackerResponse, sourceFi
         )
         |> Array.ofSeq
 
+    member _.IsSameProject(other: ProjectCracked) =
+        let comparable (response: CrackerResponse) =
+            { response with
+                CanReuseCompiledFiles = false
+                // Its assembly is one of the references
+                PrecompiledInfo = None
+                ProjectOptions = { response.ProjectOptions with LoadTime = DateTime.MinValue }
+            }
+
+        let isReferenceUpToDate (option: string) =
+            not (option.StartsWith("-r:", StringComparison.Ordinal))
+            || IO.File.GetLastWriteTimeUtc(option[3..]) < crackerResponse.ProjectOptions.LoadTime
+
+        comparable crackerResponse = comparable other.CrackerResponse
+        && crackerResponse.ProjectOptions.OtherOptions |> Array.forall isReferenceUpToDate
+
+    member _.CrackerResponse = crackerResponse
+
     member _.MapSourceFiles(f) =
         ProjectCracked(cliArgs, crackerResponse, Array.map f sourceFiles)
 
@@ -545,7 +580,7 @@ type ReplyChannel = AsyncReplyChannel<Result< (* fsharpLogs *) LogEntry[] * Fabl
 type FableCompilerMsg =
     | GetFableProject of replyChannel: AsyncReplyChannel<Project>
     | StartCompilation of
-        sourceFiles: Fable.Compiler.File[] *
+        projCracked: ProjectCracked *
         filesToCompile: string[] *
         pathResolver: PathResolver *
         isSilent: bool *
@@ -563,7 +598,7 @@ type FableCompilerState =
         PathResolver: PathResolver
         IsSilent: bool
         TriggeredByDependency: string -> bool
-        SourceFiles: Fable.Compiler.File[]
+        ProjCracked: ProjectCracked
         GetSignatureDependents: string list * string list -> string[]
         /// Files whose public signature changed in this cycle, and the subset whose literal values changed
         SignatureChanges: string list
@@ -586,8 +621,8 @@ type FableCompilerState =
     static member Create
         (
             fableProj,
+            projCracked,
             filesToCompile: string[],
-            ?sourceFiles,
             ?pathResolver,
             ?isSilent,
             ?triggeredByDependency,
@@ -600,7 +635,7 @@ type FableCompilerState =
             PathResolver = defaultArg pathResolver PathResolver.Dummy
             IsSilent = defaultArg isSilent false
             TriggeredByDependency = defaultArg triggeredByDependency (fun _ -> false)
-            SourceFiles = defaultArg sourceFiles [||]
+            ProjCracked = projCracked
             GetSignatureDependents = defaultArg getSignatureDependents (fun _ -> [||])
             SignatureChanges = []
             LiteralChanges = []
@@ -697,7 +732,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                     (fun () ->
                         async {
                             let com =
-                                projCracked.MakeCompiler(
+                                state.ProjCracked.MakeCompiler(
                                     fileName,
                                     fableProj,
                                     triggeredByDependency = state.TriggeredByDependency(fileName)
@@ -734,7 +769,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                         channel.Reply(state.FableProj)
                         return! loop state
 
-                    | StartCompilation(sourceFiles,
+                    | StartCompilation(projCracked,
                                        filesToCompile,
                                        pathResolver,
                                        isSilent,
@@ -746,8 +781,8 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                         let state =
                             FableCompilerState.Create(
                                 state.FableProj,
+                                projCracked,
                                 filesToCompile,
-                                sourceFiles,
                                 pathResolver,
                                 isSilent,
                                 isTriggeredByDependency,
@@ -755,7 +790,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                                 replyChannel
                             )
 
-                        typeCheck sourceFiles (Array.last filesToCompile)
+                        typeCheck projCracked.SourceFiles (Array.last filesToCompile)
                         return! loop state
 
                     | FSharpFileTypeChecked file ->
@@ -864,7 +899,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                                     HasFSharpCompilationFinished = false
                                 }
 
-                            typeCheck state.SourceFiles (Array.last dependents)
+                            typeCheck state.ProjCracked.SourceFiles (Array.last dependents)
                             return! loop state
 
                     | FableFileCompiled(fileName, result) ->
@@ -936,7 +971,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                         return! loop state
                 }
 
-            FableCompilerState.Create(fableProj, [||]) |> loop
+            FableCompilerState.Create(fableProj, projCracked, [||]) |> loop
         )
 
     do
@@ -949,7 +984,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
         agent.PostAndAsyncReply(GetFableProject)
 
     member _.StartCompilation
-        (sourceFiles, filesToCompile, pathResolver, isSilent, isTriggeredByDependency, getSignatureDependents)
+        (projCracked, filesToCompile, pathResolver, isSilent, isTriggeredByDependency, getSignatureDependents)
         =
         async {
             if Array.isEmpty filesToCompile then
@@ -963,7 +998,7 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
                     <| fun () ->
                         agent.PostAndAsyncReply(fun channel ->
                             StartCompilation(
-                                sourceFiles,
+                                projCracked,
                                 filesToCompile,
                                 pathResolver,
                                 isSilent,
@@ -1018,54 +1053,152 @@ and FableCompiler(checker: InteractiveChecker, projCracked: ProjectCracked, fabl
 
         checker.Compile(filePaths, sourceReader, outFile)
 
+let private hasSourceGlobs (projectFile: string) =
+    try
+        XDocument.Load(projectFile).Descendants()
+        |> Seq.filter (fun element -> element.Name.LocalName = "Compile")
+        |> Seq.exists (fun element ->
+            match element.Attribute(XName.Get "Include") with
+            | null -> false
+            | attribute -> attribute.Value.IndexOfAny [| '*'; '?' |] >= 0
+        )
+    with _ ->
+        false
+
+[<Struct>]
+type FileVersion =
+    {
+        LastWriteTime: DateTime
+        Length: int64
+    }
+
+    static member Missing =
+        {
+            LastWriteTime = DateTime.MinValue
+            Length = 0L
+        }
+
+    static member Unknown =
+        {
+            LastWriteTime = DateTime.MaxValue
+            Length = -1L
+        }
+
+    static member Get(path: string) =
+        let file = IO.FileInfo(path)
+
+        if file.Exists then
+            {
+                LastWriteTime = file.LastWriteTimeUtc
+                Length = file.Length
+            }
+        else
+            FileVersion.Missing
+
 type Watcher =
     {
         Watcher: FsWatcher
-        Subscription: IDisposable
-        StartedAt: DateTime
-        OnChange: ISet<string> -> unit
+        Delay: int
+        ProjectFiles: Set<string>
+        HasSourceGlobs: bool
+        /// Taken before a cycle reads the file
+        Versions: Map<string, FileVersion>
     }
 
-    static member Create(watchDelay) =
+    static member Create(watchDelay, projectFile) =
         {
-            Watcher = FsWatcher(watchDelay)
-            Subscription =
-                { new IDisposable with
-                    member _.Dispose() = ()
-                }
-            StartedAt = DateTime.MinValue
-            OnChange = ignore
+            Watcher = FsWatcher()
+            Delay = watchDelay
+            ProjectFiles = Set.singleton projectFile
+            HasSourceGlobs = false
+            Versions = Map.empty
         }
 
-    member this.Watch(projCracked: ProjectCracked) =
-        if this.StartedAt > projCracked.ProjectOptions.LoadTime then
-            this
-        else
-            Log.verbose (lazy "Watcher started!")
-            this.Subscription.Dispose()
+    member this.TakeChanges(filesWithEvent: Set<string>) =
+        let versions = this.Versions |> Map.map (fun path _ -> FileVersion.Get path)
 
-            let subs =
-                this.Watcher.Observe
-                    [
-                        projCracked.ProjectFile
-                        yield! projCracked.References
-                        yield!
-                            projCracked.SourceFiles
-                            |> Array.choose (fun f ->
-                                let path = f.NormalizedFullPath
+        // An edit can keep the date and the size of a file
+        let changes =
+            versions
+            |> Map.filter (fun path version -> version <> this.Versions[path] || filesWithEvent.Contains path)
+            |> Map.keys
+            |> HashSet
 
-                                if Naming.isInFableModules (path) then
-                                    None
-                                else
-                                    Some path
-                            )
-                    ]
-                |> Observable.subscribe this.OnChange
+        if
+            this.HasSourceGlobs
+            && (Seq.exists (this.Versions.ContainsKey >> not) filesWithEvent
+                || Seq.exists (IO.File.Exists >> not) changes)
+        then
+            changes.UnionWith this.ProjectFiles
 
-            { this with
-                Subscription = subs
-                StartedAt = DateTime.UtcNow
-            }
+        changes :> ISet<string>, { this with Versions = versions }
+
+    member this.Watch(projCracked: ProjectCracked, parseStart: DateTime) =
+        let projectFiles = projCracked.ProjectFile :: projCracked.References
+
+        let sourceFiles =
+            projCracked.SourceFilePaths
+            |> Array.filter (Naming.isInFableModules >> not)
+            |> Array.toList
+
+        let files = projectFiles @ sourceFiles
+        // A script is also a source file
+        let projectFiles =
+            projectFiles
+            |> List.filter (fun file -> file.EndsWith(".fsproj", StringComparison.Ordinal))
+
+        // MSBuild looks for these files in every folder above the project
+        let implicitImports =
+            projectFiles
+            |> List.collect (
+                IO.Path.GetDirectoryName
+                >> List.unfold (fun dir ->
+                    if String.IsNullOrEmpty dir then
+                        None
+                    else
+                        Some(dir, IO.Path.GetDirectoryName dir)
+                )
+            )
+            |> List.distinct
+            |> List.collect (fun dir ->
+                [
+                    "Directory.Build.props"
+                    "Directory.Build.targets"
+                    "Directory.Packages.props"
+                ]
+                |> List.map (fun name -> IO.Path.Combine(dir, name))
+            )
+
+        let imports =
+            projectFiles
+            |> List.collect getProjectImports
+            |> List.append implicitImports
+            |> List.map Path.normalizePath
+            |> List.distinct
+            // The parse itself can write these files
+            |> List.filter (fun file -> not (file.Contains "/obj/"))
+
+        let hasSourceGlobs = projectFiles @ imports |> List.exists hasSourceGlobs
+        this.Watcher.Watch(files, imports, hasSourceGlobs)
+        let projectFiles = set (projectFiles @ imports)
+
+        let getVersion path =
+            match Map.tryFind path this.Versions with
+            | Some version -> version
+            | None ->
+                let version = FileVersion.Get path
+
+                // The parse has perhaps read the previous version
+                if projectFiles.Contains path && version.LastWriteTime >= parseStart then
+                    FileVersion.Unknown
+                else
+                    version
+
+        { this with
+            ProjectFiles = projectFiles
+            HasSourceGlobs = hasSourceGlobs
+            Versions = files @ imports |> List.map (fun path -> path, getVersion path) |> Map
+        }
 
 type State =
     {
@@ -1074,6 +1207,7 @@ type State =
         WatchDependencies: Map<string, string[]>
         SignatureDependencies: Map<string, string[]>
         PendingFiles: string[]
+        ProjectError: string option
         DeduplicateDic: ConcurrentDictionary<string, string>
         Watcher: Watcher option
         SilentCompilation: bool
@@ -1118,19 +1252,17 @@ type State =
             ProjectCrackedAndFableCompiler = None
             WatchDependencies = Map.empty
             SignatureDependencies = Map.empty
-            Watcher = watchDelay |> Option.map Watcher.Create
+            Watcher =
+                watchDelay
+                |> Option.map (fun delay -> Watcher.Create(delay, cliArgs.ProjectFile))
             DeduplicateDic = ConcurrentDictionary()
             PendingFiles = [||]
+            ProjectError = None
             SilentCompilation = false
             RecompileAllFiles = defaultArg recompileAllFiles false
         }
 
-let private getFilesToCompile
-    (state: State)
-    (changes: ISet<string>)
-    (oldFiles: IDictionary<string, Fable.Compiler.File> option)
-    (projCracked: ProjectCracked)
-    =
+let private getFilesToCompile (state: State) (changes: ISet<string>) (projCracked: ProjectCracked) =
     let pendingFiles = set state.PendingFiles
 
     // Clear the hash of files that have changed
@@ -1150,11 +1282,6 @@ let private getFilesToCompile
             changes.Contains path
             || pendingFiles.Contains path
             || state.TriggeredByDependency(path, changes)
-            || (
-                match oldFiles with
-                | Some oldFiles -> not (oldFiles.ContainsKey(path))
-                | None -> false
-            )
             || (
                 // If files have been deleted, we should likely recompile after first deletion
                 let outPath = getOutPath state.CliArgs pathResolver path
@@ -1575,11 +1702,32 @@ let private checkRunProcess (state: State) (projCracked: ProjectCracked) (compil
 
             exitCode, state
 
+let private checkModuleNames (projCracked: ProjectCracked) =
+    if projCracked.CliArgs.CompilerOptions.Language = Beam then
+        checkBeamModuleNames projCracked.CliArgs projCracked.SourceFilePaths
+
 let private compilationCycle (state: State) (changes: ISet<string>) =
     async {
         let cliArgs = state.CliArgs
+        let parseStart = DateTime.UtcNow
 
-        let projCracked, fableCompiler, filesToCompile =
+        let watch projCracked (state: State) =
+            { state with Watcher = state.Watcher |> Option.map (fun w -> w.Watch(projCracked, parseStart)) }
+
+        let state, projCracked, fableCompiler, filesToCompile =
+            let start (projCracked: ProjectCracked) =
+                { state with
+                    WatchDependencies = Map.empty
+                    SignatureDependencies = Map.empty
+                    PendingFiles = [||]
+                    ProjectError = None
+                    DeduplicateDic = ConcurrentDictionary()
+                }
+                |> watch projCracked,
+                projCracked,
+                None,
+                projCracked.SourceFilePaths
+
             match state.ProjectCrackedAndFableCompiler with
             | None ->
                 // #if DEBUG
@@ -1587,59 +1735,49 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                 // #else
                 let evaluateOnly = false
                 // #endif
-                let projCracked = ProjectCracked.Init(cliArgs, evaluateOnly)
-
-                projCracked, None, projCracked.SourceFilePaths
+                ProjectCracked.Init(cliArgs, evaluateOnly) |> start
 
             | Some(projCracked, fableCompiler) ->
-                // For performance reasons, don't crack .fsx scripts for every change
-                let fsprojChanged =
-                    changes |> Seq.exists (fun c -> c.EndsWith(".fsproj", StringComparison.Ordinal))
+                let projectChanged =
+                    match state.Watcher with
+                    | Some watcher -> changes.Overlaps watcher.ProjectFiles
+                    | None -> false
 
-                if fsprojChanged then
-                    let oldProjCracked = projCracked
+                let parsed =
+                    if projectChanged then
+                        try
+                            let projCracked =
+                                ProjectCracked.Init({ cliArgs with NoCache = true }, evaluateOnly = true)
 
-                    let newProjCracked =
-                        ProjectCracked.Init({ cliArgs with NoCache = true }, evaluateOnly = true)
+                            checkModuleNames projCracked
+                            Some(Ok projCracked)
+                        with
+                        | Fable.FableError message -> Some(Error message)
+                        | e ->
+                            Log.verbose (lazy e.StackTrace)
+                            Some(Error e.Message)
+                    else
+                        None
 
-                    // If only source files have changed, keep the project checker to speed up recompilation
-                    let fableCompiler =
-                        if oldProjCracked.ProjectOptions.OtherOptions = newProjCracked.ProjectOptions.OtherOptions then
-                            Some fableCompiler
-                        else
-                            None
+                match parsed with
+                | Some(Ok newProjCracked) when not (projCracked.IsSameProject newProjCracked) -> start newProjCracked
+                | _ ->
+                    let state =
+                        match parsed with
+                        // The imported files can change without another effect
+                        | Some(Ok _) -> { state with ProjectError = None } |> watch projCracked
+                        | Some(Error error) -> { state with ProjectError = Some error }
+                        | None -> state
 
-                    let oldFiles =
-                        oldProjCracked.SourceFiles
-                        |> Array.map (fun f -> f.NormalizedFullPath, f)
-                        |> dict
-
-                    let newProjCracked =
-                        newProjCracked.MapSourceFiles(fun f ->
-                            match oldFiles.TryGetValue(f.NormalizedFullPath) with
-                            | true, f -> f
-                            | false, _ -> f
-                        )
-
-                    let newProjCracked, filesToCompile =
-                        getFilesToCompile state changes (Some oldFiles) newProjCracked
-
-                    newProjCracked, fableCompiler, filesToCompile
-                else
                     let changes =
                         if state.RecompileAllFiles then
                             HashSet projCracked.SourceFilePaths :> ISet<_>
                         else
                             changes
 
-                    let projCracked, filesToCompile = getFilesToCompile state changes None projCracked
+                    let projCracked, filesToCompile = getFilesToCompile state changes projCracked
 
-                    projCracked, Some fableCompiler, filesToCompile
-
-        // Update the watcher (it will restart if the fsproj has changed)
-        // so changes while compiling get enqueued
-        let state =
-            { state with Watcher = state.Watcher |> Option.map (fun w -> w.Watch(projCracked)) }
+                    state, projCracked, Some fableCompiler, filesToCompile
 
         // If not in watch mode and projCracked.CanReuseCompiledFiles, skip compilation if compiled files are up-to-date
         // NOTE: Don't skip Fable compilation in watch mode because we need to calculate watch dependencies
@@ -1678,10 +1816,7 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     cliArgs
                 | _ -> state, cliArgs
 
-            if cliArgs.CompilerOptions.Language = Beam then
-                projCracked.SourceFiles
-                |> Array.map (fun f -> f.NormalizedFullPath)
-                |> checkBeamModuleNames cliArgs
+            checkModuleNames projCracked
 
             let! fableCompiler =
                 match fableCompiler with
@@ -1722,7 +1857,7 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     try
                         let! results =
                             fableCompiler.StartCompilation(
-                                projCracked.SourceFiles, // Make sure to pass the up-to-date source files (with cleared hashes for changed files)
+                                projCracked, // Make sure to pass the up-to-date source files (with cleared hashes for changed files)
                                 filesToCompile,
                                 state.GetPathResolver(?precompiledInfo = projCracked.PrecompiledInfo),
                                 state.SilentCompilation,
@@ -1774,6 +1909,17 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                            | Ok _ -> false
                        ))
 
+            // The files that depend on a changed signature are only known after the compilation
+            let filesToCompile =
+                fableResults
+                |> List.map (
+                    function
+                    | Ok res -> res.File
+                    | Error e -> e.File
+                )
+                |> Seq.append filesToCompile
+                |> set
+
             // Every file is compiled by now, so a directive that still hasn't suppressed anything
             // really is unused - checking earlier would flag directives that only ever fire for a
             // warning raised while some later file was being compiled.
@@ -1795,6 +1941,11 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                 else
                     Array.append logs (projCracked.DirectiveDiagnostics filesToCompile), false
 
+            let logs =
+                match state.ProjectError with
+                | Some error -> Array.append logs [| LogEntry.MakeError(error, fileName = projCracked.ProjectFile) |]
+                | None -> logs
+
             let state =
                 { state with
                     PendingFiles = [||]
@@ -1802,8 +1953,6 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                     SignatureDependencies = signatureDependencies
                     SilentCompilation = false
                 }
-
-            let filesToCompile = set filesToCompile
 
             let errorLogs, otherLogs =
                 // Sometimes errors are duplicated
@@ -1991,10 +2140,113 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
     }
 
 type FileWatcherMsg =
-    | Changes of timeStamp: DateTime * changes: ISet<string>
+    | FileChanged of path: string option
     | RetryUnreadFiles of cycle: int
 
 let private unreadFilesRetryDelayMs = 500
+
+let private maxIdleDelay = 5000
+
+let private watchAsync (state: State) (watcher: Watcher) =
+    let run (agent: MailboxProcessor<FileWatcherMsg>) =
+        let addMessage cycle (filesWithEvent, retry) msg =
+            match msg with
+            | FileChanged event ->
+                (filesWithEvent, Option.toList event)
+                ||> List.fold (fun files file -> Set.add file files),
+                retry
+            | RetryUnreadFiles failedCycle -> filesWithEvent, retry || failedCycle = cycle
+
+        let rec waitForQuiet cycle events =
+            async {
+                match! agent.TryReceive watcher.Delay with
+                | Some msg -> return! waitForQuiet cycle (addMessage cycle events msg)
+                | None -> return events
+            }
+
+        let compile (state: State) (cycle: int) (unreadChanges: ISet<string>) (changes: ISet<string>) =
+            async {
+                let changes =
+                    if unreadChanges.Count = 0 then
+                        changes
+                    else
+                        HashSet(Seq.append unreadChanges changes) :> ISet<_>
+
+                let! result = compilationCycle state changes
+
+                result.State.Watcher
+                |> Option.iter (fun w -> Log.always $"Watching {File.relPathToCurDir w.Watcher.BasePath}")
+
+                let cycle = cycle + 1
+
+                if result.SourceReadFailed then
+                    async {
+                        do! Async.Sleep unreadFilesRetryDelayMs
+                        agent.Post(RetryUnreadFiles cycle)
+                    }
+                    |> Async.Start
+
+                // The failed cycle has already parsed a changed project file
+                let unreadChanges =
+                    match result.State.ProjectCrackedAndFableCompiler with
+                    | Some(projCracked, _) when result.SourceReadFailed ->
+                        let sourceFiles = HashSet projCracked.SourceFilePaths
+                        HashSet(changes |> Seq.filter sourceFiles.Contains) :> ISet<_>
+                    | _ -> HashSet() :> ISet<_>
+
+                return result.State, cycle, unreadChanges
+            }
+
+        let rec loop (state: State) (watcher: Watcher) cycle unreadChanges idleDelay =
+            async {
+                let! msg = agent.TryReceive(idleDelay: int)
+
+                let! filesWithEvent, retry =
+                    match msg with
+                    | Some(RetryUnreadFiles failedCycle) -> async.Return((Set.empty, failedCycle = cycle))
+                    | Some msg -> addMessage cycle (Set.empty, false) msg |> waitForQuiet cycle
+                    | None when (fst (watcher.TakeChanges Set.empty)).Count > 0 -> waitForQuiet cycle (Set.empty, false)
+                    | None -> async.Return(Set.empty, false)
+
+                let changes, newWatcher = watcher.TakeChanges filesWithEvent
+
+                if changes.Count = 0 && not retry then
+                    return! loop state watcher cycle unreadChanges (min maxIdleDelay (idleDelay * 2))
+                else
+                    if changes.Count > 0 then
+                        Log.verbose (
+                            lazy $"""Changes:{Log.newLine}    {changes |> String.concat $"{Log.newLine}    "}"""
+                        )
+
+                    let! state, cycle, unreadChanges =
+                        compile { state with Watcher = Some newWatcher } cycle unreadChanges changes
+
+                    return! start state cycle unreadChanges
+            }
+
+        and start (state: State) cycle unreadChanges =
+            match state.Watcher with
+            | Some watcher -> loop state watcher cycle unreadChanges 500
+            | None -> async.Zero()
+
+        async {
+            watcher.Watcher.OnChange <- FileChanged >> agent.Post
+            // The project file can change during the first parse
+            let _, watcher =
+                { watcher with Versions = Map [ state.CliArgs.ProjectFile, FileVersion.Unknown ] }.TakeChanges Set.empty
+
+            let! state, cycle, unreadChanges =
+                compile { state with Watcher = Some watcher } 0 (HashSet()) (HashSet())
+
+            return! start state cycle unreadChanges
+        }
+
+    // The watcher remains active, leave only on fatal errors
+    Async.FromContinuations(fun (_onSuccess, onError, _onCancel) ->
+        let agent = new MailboxProcessor<FileWatcherMsg>(run)
+        agent.Error.Add onError
+        agent.Start()
+    )
 
 let startCompilationAsync state =
     async {
@@ -2010,72 +2262,7 @@ let startCompilationAsync state =
             let! compilationResult =
                 match state.Watcher with
                 | None -> compilationCycle state changes
-                | Some watcher ->
-                    let agent =
-                        MailboxProcessor<FileWatcherMsg>.Start(fun agent ->
-                            let rec loop (state: State) (cycle: int) (unreadChanges: ISet<string>) =
-                                async {
-                                    let! msg = agent.Receive()
-
-                                    let changes =
-                                        match msg, state.Watcher with
-                                        // Discard changes that may have happened before we restarted the watcher
-                                        | Changes(timestamp, changes), Some w when w.StartedAt < timestamp ->
-                                            Some changes
-                                        | RetryUnreadFiles failedCycle, Some _ when failedCycle = cycle ->
-                                            Some(HashSet() :> ISet<_>)
-                                        | _ -> None
-
-                                    match changes, state.Watcher with
-                                    | Some changes, Some w ->
-                                        let changes =
-                                            if unreadChanges.Count = 0 then
-                                                changes
-                                            else
-                                                HashSet(Seq.append unreadChanges changes) :> ISet<_>
-
-                                        // TODO: Get all messages until QueueLength is 0 before starting the compilation cycle?
-                                        if changes.Count > 0 then
-                                            Log.verbose (
-                                                lazy
-                                                    $"""Changes:{Log.newLine}    {changes |> String.concat $"{Log.newLine}    "}"""
-                                            )
-
-                                        let! compilationResult = compilationCycle state changes
-
-                                        Log.always $"Watching {File.relPathToCurDir w.Watcher.BasePath}"
-
-                                        let cycle = cycle + 1
-
-                                        if compilationResult.SourceReadFailed then
-                                            async {
-                                                do! Async.Sleep unreadFilesRetryDelayMs
-                                                agent.Post(RetryUnreadFiles cycle)
-                                            }
-                                            |> Async.Start
-
-                                        // The failed cycle has already parsed a changed project file
-                                        let unreadChanges =
-                                            match compilationResult.State.ProjectCrackedAndFableCompiler with
-                                            | Some(projCracked, _) when compilationResult.SourceReadFailed ->
-                                                let sourceFiles = HashSet projCracked.SourceFilePaths
-                                                HashSet(changes |> Seq.filter sourceFiles.Contains) :> ISet<_>
-                                            | _ -> HashSet() :> ISet<_>
-
-                                        return! loop compilationResult.State cycle unreadChanges
-                                    | _ -> return! loop state cycle unreadChanges
-                                }
-
-                            let onChange changes =
-                                Changes(DateTime.UtcNow, changes) |> agent.Post
-
-                            loop { state with Watcher = Some { watcher with OnChange = onChange } } 0 (HashSet())
-                        )
-
-                    // The watcher will remain active so we don't really need the reply channel, but leave loop on fatal errors
-                    agent.PostAndAsyncReply(fun _ -> Changes(DateTime.UtcNow, changes)) |> ignore
-
-                    Async.FromContinuations(fun (_onSuccess, onError, _onCancel) -> agent.Error.Add(onError))
+                | Some watcher -> watchAsync state watcher
 
             // TODO: We should propably keep them separated and even use a DUs to represents
             // logs using one case per level
