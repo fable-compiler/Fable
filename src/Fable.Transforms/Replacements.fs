@@ -1298,13 +1298,16 @@ let rec private tryZeroValueTypeConstructor (com: ICompiler) (ctx: Context) (t: 
         tryConstructor com ent
         |> Option.map (fun e ->
             let args =
-                ent.FSharpFields
-                |> List.choose (fun f ->
-                    if f.IsStatic then
-                        None
-                    else
-                        getZero com ctx f.FieldType |> Some
-                )
+                if FSharp2Fable.Util.isReplacementCandidate ent.Ref then
+                    []
+                else
+                    ent.FSharpFields
+                    |> List.choose (fun f ->
+                        if f.IsStatic then
+                            None
+                        else
+                            getZero com ctx f.FieldType |> Some
+                    )
 
             Helper.ConstructorCall(e, t, args)
         )
@@ -1832,7 +1835,7 @@ let bclType (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
 
         let args =
             match thisArg with
-            | Some callee -> callee :: args
+            | Some callee -> callee :: FSharp2Fable.Util.dropUnitCallArg com args i.SignatureArgTypes None
             | _ -> args
 
         Helper.LibCall(com, moduleName, mangledName, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
