@@ -78,7 +78,15 @@ module Compiler =
         member _.ReadOutput(fileName: string, ?extension: string) =
             let extension = defaultArg extension ".fs.js"
             let path = IO.Path.Join(projDir, IO.Path.ChangeExtension(fileName, extension))
-            if IO.File.Exists path then IO.File.ReadAllText path else ""
+            if IO.File.Exists path then
+                // On Windows, a file that Fable is writing cannot be opened without FileShare.Write
+                use stream =
+                    new IO.FileStream(path, IO.FileMode.Open, IO.FileAccess.Read, IO.FileShare.ReadWrite ||| IO.FileShare.Delete)
+
+                use reader = new IO.StreamReader(stream)
+                reader.ReadToEnd()
+            else
+                ""
 
         /// Never returns: the watcher keeps the session alive until the process exits.
         member this.StartWatching(files: (string * string) list) =
@@ -271,7 +279,9 @@ module Compiler =
     member _.CompiledFiles =
         recorder.Messages
         |> List.filter (fun message -> message.StartsWith("Compiled ", StringComparison.Ordinal))
-        |> List.map (fun message -> message.Substring(message.IndexOf(": ", StringComparison.Ordinal) + 2))
+        |> List.map (fun message ->
+            message.Substring(message.IndexOf(": ", StringComparison.Ordinal) + 2).Replace('\\', '/')
+        )
         |> List.sort
 
     member _.Output(fileName: string) = project.ReadOutput(fileName, extension)
