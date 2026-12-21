@@ -67,6 +67,7 @@ module CodeServices =
     /// And compile multiple files of a project to JavaScript.
     /// The expected usage of this function is either every file in the project or only the user files.
     val compileMultipleFilesToJavaScript:
+        sourceReader: SourceReader ->
         pathResolver: PathResolver ->
         cliArgs: CliArgs ->
         crackerResponse: CrackerResponse ->

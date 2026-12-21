@@ -82,6 +82,7 @@ module private Fixture =
 
             return!
                 Fable.Compiler.CodeServices.compileMultipleFilesToJavaScript
+                    sourceReader
                     pathResolver
                     cliArgs
                     crackerResponse
@@ -115,10 +116,29 @@ let private fsharpTypeError =
 let wrong: int = "not an int"
 """
 
+let private suppressedWarning =
+    """module Program
+
+let one () = System.Console.Write "a" // fable-disable-line
+let two () = System.Console.Write "b"
+"""
+
 let tests =
     testList
         "CodeServices"
         [
+            testCase "fable-disable comments work when compiling several files" // See #5474
+            <| fun _ ->
+                let result = Fixture.compile suppressedWarning
+
+                let warnings =
+                    result.Logs
+                    |> Array.filter (fun log -> log.Severity = Severity.Warning && log.Tag = "FABLE")
+
+                Expect.equal (warnings |> Array.map _.Code) [| Some "FABLE0108" |] "Only the warning of `two` is left"
+                Expect.equal (warnings |> Array.map (fun log -> log.Range |> Option.map _.start.line)) [| Some 4 |] "The warning points at `two`"
+                Expect.isNonEmpty (Map.toList result.CompiledFiles) "The file is compiled"
+
             testCase "Fable errors are reported"
             <| fun _ ->
                 let result = Fixture.compile unsupportedByFable
