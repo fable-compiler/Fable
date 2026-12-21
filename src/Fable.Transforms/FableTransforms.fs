@@ -335,11 +335,10 @@ let private isIdentInLoop identName body =
         | _ -> false
     )
 
-// Covers the syntax of functions, closures and loops in all the target languages. A false positive is harmless.
+// A false positive is harmless
 let private emitMayRepeatCode =
     Regex(@"[{|]|=>|\b(for|while|lambda|fun|function)\b")
 
-/// Checks if an Emit macro can evaluate the argument containing the identifier more than once
 let private isIdentRepeatedInEmit identName body =
     let isArgRepeated (macro: string) argIndex =
         let mutable count = 0
@@ -366,7 +365,7 @@ let private isIdentRepeatedInEmit identName body =
         | _ -> false
     )
 
-/// JSX props and templates must be literals at compile time, so a reference in that position has to be inlined
+/// JSX props and templates must be literals at compile time
 let private isJsxLiteral identName body =
     let rec isLiteral =
         function
@@ -394,7 +393,6 @@ let rec private createsMutableValue expr =
     | Delegate _ -> false
     | e -> getSubExpressions e |> List.exists createsMutableValue
 
-/// Checks if replacing the identifier would create a mutable value more than once, instead of sharing one instance
 let duplicatesMutableValue identName value body =
     createsMutableValue value
     && (countReferencesUntil 2 identName body > 1
