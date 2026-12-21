@@ -1735,6 +1735,11 @@ module Util =
                         AsExpression(jsExpr, makeTypeAnnotation com ctx typ)
                     else
                         jsExpr
+                | Fable.Any
+                | Fable.AnonymousRecordType _ when com.IsTypeScript ->
+                    match jsExpr with
+                    | ObjectExpression _ -> AsExpression(jsExpr, makeTypeAnnotation com ctx typ)
+                    | _ -> jsExpr
                 | _ -> jsExpr
             )
         | Fable.Unit -> com.TransformAsExpr(ctx, e) |> Some |> undefined e.Range

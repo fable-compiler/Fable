@@ -209,6 +209,19 @@ let tests =
         opts.foo |> equal "foo"
         opts.bar |> equal 5
 
+    testCase "jsOptions works when only some properties are set" <| fun () ->
+        let opts = jsOptions<JsOptions>(fun o -> o.foo <- "bar")
+        opts.foo |> equal "bar"
+
+    testCase "createEmpty works with an interface with required properties" <| fun () ->
+        let opts = createEmpty<JsOptions>
+        opts.foo <- "bar"
+        opts.foo |> equal "bar"
+
+    testCase "Anonymous records can be cast to an interface with required properties" <| fun () ->
+        let opts: JsOptions = !!{| foo = "bar" |}
+        opts.foo |> equal "bar"
+
     testCase "[<Pojo>] generates interface and can be constructed" <| fun () ->
         let dog = PojoInterface.Dog("Buddy", "Labrador")
         dog.name |> equal "Buddy"
