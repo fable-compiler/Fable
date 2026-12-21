@@ -1,37 +1,6 @@
-import * as Unicode from "./Unicode.13.0.0.ts";
 import { Exception } from "./Util.ts";
 
 export type char = string;
-
-function getCategoryFunc() {
-  // unpack Unicode codepoint ranges (delta encoded) and general categories
-  const offset = 35; // offsets unprintable characters
-  const a1 = [...Unicode.rangeDeltas].map((ch) => (ch.codePointAt(0) ?? 0) - offset);
-  const a2 = [...Unicode.categories].map((ch) => (ch.codePointAt(0) ?? 0) - offset);
-  const codepoints = new Uint32Array(a1);
-  const categories = new Uint8Array(a2);
-  for (let i = 1; i < codepoints.length; ++i) {
-    codepoints[i] += codepoints[i - 1];
-  }
-  // binary search in unicode ranges
-  return (cp: number) => {
-    let hi = codepoints.length;
-    let lo = 0;
-    while (hi - lo > 1) {
-      const mid = Math.floor((hi + lo) / 2);
-      const test = codepoints[mid];
-      if (cp < test) {
-        hi = mid;
-      } else if (cp === test) {
-        hi = lo = mid;
-        break;
-      } else if (test < cp) {
-        lo = mid;
-      }
-    }
-    return categories[lo];
-  };
-}
 
 export const UnicodeCategory = {
   UppercaseLetter: 0,
@@ -68,44 +37,35 @@ export const UnicodeCategory = {
 
 export type UnicodeCategory = typeof UnicodeCategory[keyof typeof UnicodeCategory];
 
-const isControlMask = 1 << UnicodeCategory.Control;
-const isDigitMask = 1 << UnicodeCategory.DecimalDigitNumber;
-const isLetterMask = 0
-  | 1 << UnicodeCategory.UppercaseLetter
-  | 1 << UnicodeCategory.LowercaseLetter
-  | 1 << UnicodeCategory.TitlecaseLetter
-  | 1 << UnicodeCategory.ModifierLetter
-  | 1 << UnicodeCategory.OtherLetter;
-const isLetterOrDigitMask = isLetterMask | isDigitMask;
-const isUpperMask = 1 << UnicodeCategory.UppercaseLetter;
-const isLowerMask = 1 << UnicodeCategory.LowercaseLetter;
-const isNumberMask = 0
-  | 1 << UnicodeCategory.DecimalDigitNumber
-  | 1 << UnicodeCategory.LetterNumber
-  | 1 << UnicodeCategory.OtherNumber;
-const isPunctuationMask = 0
-  | 1 << UnicodeCategory.ConnectorPunctuation
-  | 1 << UnicodeCategory.DashPunctuation
-  | 1 << UnicodeCategory.OpenPunctuation
-  | 1 << UnicodeCategory.ClosePunctuation
-  | 1 << UnicodeCategory.InitialQuotePunctuation
-  | 1 << UnicodeCategory.FinalQuotePunctuation
-  | 1 << UnicodeCategory.OtherPunctuation;
-const isSeparatorMask = 0
-  | 1 << UnicodeCategory.SpaceSeparator
-  | 1 << UnicodeCategory.LineSeparator
-  | 1 << UnicodeCategory.ParagraphSeparator;
-const isSymbolMask = 0
-  | 1 << UnicodeCategory.MathSymbol
-  | 1 << UnicodeCategory.CurrencySymbol
-  | 1 << UnicodeCategory.ModifierSymbol
-  | 1 << UnicodeCategory.OtherSymbol;
-const isWhiteSpaceMask = 0
-  | 1 << UnicodeCategory.SpaceSeparator
-  | 1 << UnicodeCategory.LineSeparator
-  | 1 << UnicodeCategory.ParagraphSeparator;
+// Unicode categories in the order of the UnicodeCategory values, without OtherNotAssigned: findCategory returns the index of the group that matched
+const categoryNames = "Lu Ll Lt Lm Lo Mn Mc Me Nd Nl No Zs Zl Zp Cc Cf Cs Co Pc Pd Ps Pe Pi Pf Po Sm Sc Sk So";
 
-const unicodeCategoryFunc = getCategoryFunc();
+const astralStart = 0x10000;
+
+// Category of each code point below astralStart, or notComputed
+let bmpCategories: Uint8Array | undefined;
+
+// Category of each code point from astralStart, at index cp - astralStart
+const astralCategories: UnicodeCategory[] = [];
+
+// Value of bmpCategories for a code point whose category is not computed yet
+const notComputed = 255;
+
+let categoryRegex: RegExp | undefined;
+
+// Engines parse a regex literal with \p when the module loads, which is slow
+const regexes: { [charClass: string]: RegExp } = {};
+
+const isAscii = (cp: number) => cp < 0x80;
+const isAsciiDigit = (cp: number) => cp >= 0x30 && cp <= 0x39;
+const isAsciiUpper = (cp: number) => cp >= 0x41 && cp <= 0x5A;
+const isAsciiLower = (cp: number) => cp >= 0x61 && cp <= 0x7A;
+const isAsciiLetter = (cp: number) => isAsciiLower(cp | 0x20);
+
+function matches(charClass: string, cp: number) {
+  const regex = regexes[charClass] ??= new RegExp(charClass, "u");
+  return regex.test(String.fromCodePoint(cp));
+}
 
 function charCodeAt(s: string, index: number) {
   if (index >= 0 && index < s.length) {
@@ -113,6 +73,15 @@ function charCodeAt(s: string, index: number) {
   } else {
     throw new Exception("Index out of range.");
   }
+}
+
+// Like .NET, a surrogate pair at the index is one code point
+function codePointAt(s: string, index: number) {
+  const cp = s.codePointAt(index);
+  if (cp === undefined) {
+    throw new Exception("Index out of range.");
+  }
+  return cp;
 }
 
 export const getUnicodeCategory = (s: string) => getUnicodeCategory2(s, 0);
@@ -131,68 +100,76 @@ export const isHighSurrogate = (s: string) => isHighSurrogate2(s, 0);
 export const isLowSurrogate = (s: string) => isLowSurrogate2(s, 0);
 export const isSurrogate = (s: string) => isSurrogate2(s, 0);
 
-export function getUnicodeCategory2(s: string, index: number) {
-  const cp = charCodeAt(s, index);
-  return unicodeCategoryFunc(cp);
+export function getUnicodeCategory2(s: string, index: number): UnicodeCategory {
+  const cp = codePointAt(s, index);
+  if (cp >= astralStart) {
+    return astralCategories[cp - astralStart] ??= findCategory(cp);
+  }
+  const categories = bmpCategories ??= new Uint8Array(astralStart).fill(notComputed);
+  let category = categories[cp];
+  if (category === notComputed) {
+    category = categories[cp] = findCategory(cp);
+  }
+  return category as UnicodeCategory;
+}
+
+function findCategory(cp: number) {
+  categoryRegex ??= new RegExp(categoryNames.replace(/\w+/g, "(\\p{$&})").replace(/ /g, "|"), "u");
+  const groups = categoryRegex.exec(String.fromCodePoint(cp));
+  return (groups ? groups.indexOf(groups[0], 1) - 1 : UnicodeCategory.OtherNotAssigned) as UnicodeCategory;
 }
 
 export function isControl2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isControlMask) !== 0;
+  const cp = codePointAt(s, index);
+  return cp < 0x20 || (cp >= 0x7F && cp < 0xA0);
 }
 
 export function isDigit2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isDigitMask) !== 0;
+  const cp = codePointAt(s, index);
+  return isAscii(cp) ? isAsciiDigit(cp) : matches("\\p{Nd}", cp);
 }
 
 export function isLetter2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isLetterMask) !== 0;
+  const cp = codePointAt(s, index);
+  return isAscii(cp) ? isAsciiLetter(cp) : matches("\\p{L}", cp);
 }
 
 export function isLetterOrDigit2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isLetterOrDigitMask) !== 0;
+  const cp = codePointAt(s, index);
+  return isAscii(cp) ? isAsciiLetter(cp) || isAsciiDigit(cp) : matches("[\\p{L}\\p{Nd}]", cp);
 }
 
 export function isUpper2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isUpperMask) !== 0;
+  const cp = codePointAt(s, index);
+  return isAscii(cp) ? isAsciiUpper(cp) : matches("\\p{Lu}", cp);
 }
 
 export function isLower2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isLowerMask) !== 0;
+  const cp = codePointAt(s, index);
+  return isAscii(cp) ? isAsciiLower(cp) : matches("\\p{Ll}", cp);
 }
 
 export function isNumber2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isNumberMask) !== 0;
+  const cp = codePointAt(s, index);
+  return isAscii(cp) ? isAsciiDigit(cp) : matches("\\p{N}", cp);
 }
 
 export function isPunctuation2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isPunctuationMask) !== 0;
+  return matches("\\p{P}", codePointAt(s, index));
 }
 
 export function isSeparator2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isSeparatorMask) !== 0;
+  const cp = codePointAt(s, index);
+  return isAscii(cp) ? cp === 0x20 : matches("\\p{Z}", cp);
 }
 
 export function isSymbol2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  return (test & isSymbolMask) !== 0;
+  return matches("\\p{S}", codePointAt(s, index));
 }
 
 export function isWhiteSpace2(s: string, index: number) {
-  const test = 1 << getUnicodeCategory2(s, index);
-  if ((test & isWhiteSpaceMask) !== 0) {
-    return true;
-  }
-  const cp = charCodeAt(s, index);
-  return (0x09 <= cp && cp <= 0x0D) || cp === 0x85 || cp === 0xA0;
+  const cp = codePointAt(s, index);
+  return isAscii(cp) ? cp === 0x20 || (cp >= 0x09 && cp <= 0x0D) : matches("\\p{White_Space}", cp);
 }
 
 export function isHighSurrogate2(s: string, index: number) {
