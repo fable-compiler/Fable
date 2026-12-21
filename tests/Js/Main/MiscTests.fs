@@ -1985,4 +1985,7 @@ let tests =
         docCommentWithCommentEnd 'x' |> equal "x"
         { Value = 2 }.Value |> equal 2
         DocCommentClass().Get() |> equal 1
+
+    testCase "Unchecked.withNull works" <| fun () ->
+        Unchecked.withNull "a" |> equal "a"
   ]
