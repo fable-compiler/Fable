@@ -1040,6 +1040,14 @@ module PrinterExtensions =
                 | Some(Literal(NullLiteral _)) when kind = Var -> None
                 | Some v -> Some v
 
+            // F# strings are nullable but Dart's String is not; declare
+            // nullable string variables as dynamic so they can hold null
+            // and be used in contexts typed as String.
+            let printDeclType t =
+                match t with
+                | Nullable String -> printer.Print("dynamic")
+                | _ -> printer.PrintType(t)
+
             match value with
             | None ->
                 match isLate, ident.Type with
@@ -1053,7 +1061,7 @@ module PrinterExtensions =
                 | Final -> printer.Print("final ")
                 | _ -> ()
 
-                printer.PrintType(ident.Type)
+                printDeclType ident.Type
                 printer.Print(" " + ident.Name)
 
             | Some value ->
@@ -1072,7 +1080,7 @@ module PrinterExtensions =
                 | Var -> ()
 
                 if printType then
-                    printer.PrintType(ident.Type)
+                    printDeclType ident.Type
                     printer.Print(" ")
 
                 printer.Print(ident.Name + " = ")

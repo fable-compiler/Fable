@@ -5,7 +5,7 @@ import 'System.dart' as system;
 bool isLittleEndian() => true;
 
 List<int> getBytesBoolean(bool value) => [value ? 1 : 0];
-List<int> getBytesChar(int value) => getBytesInt16(value);
+List<int> getBytesChar(int value) => getBytesUInt16(value);
 
 List<int> getBytesInt16(int value) {
   final data = ByteData(2)..setInt16(0, value, Endian.little);

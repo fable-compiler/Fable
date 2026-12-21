@@ -3520,4 +3520,37 @@ let tests () =
         System.Text.Encoding.UTF8.GetString(bytes, 6, 6)
         |> equal "\u03B2\uD8FF\uDCFF"
 
+    testCase "Encoding.UTF8.GetBytes replaces lone surrogates with U+FFFD" <| fun () ->
+        System.Text.Encoding.UTF8.GetBytes [| char 0xD800 |] |> equal [| 0xEFuy; 0xBFuy; 0xBDuy |]
+        System.Text.Encoding.UTF8.GetBytes [| char 0xDC00 |] |> equal [| 0xEFuy; 0xBFuy; 0xBDuy |]
+
+    testCase "Encoding.UTF32 round trip works" <| fun () ->
+        let bytes = System.Text.Encoding.UTF32.GetBytes "Hi"
+        bytes.Length |> equal 8
+        System.Text.Encoding.UTF32.GetString bytes |> equal "Hi"
+
+    testCase "Int32.Parse respects asymmetric whitespace styles" <| fun () ->
+        Int32.Parse(" 42", NumberStyles.AllowLeadingWhite) |> equal 42
+        (fun () -> Int32.Parse("42 ", NumberStyles.AllowLeadingWhite)) |> throwsAnyError
+        Int32.Parse("42 ", NumberStyles.AllowTrailingWhite) |> equal 42
+        (fun () -> Int32.Parse(" 42", NumberStyles.AllowTrailingWhite)) |> throwsAnyError
+
+    testCase "Convert.ToInt64 from double overflows" <| fun () ->
+        (fun () -> Convert.ToInt64(9223372036854775808.0)) |> throwsAnyError
+        (fun () -> Convert.ToInt64(Double.NaN)) |> throwsAnyError
+        (fun () -> Convert.ToInt64(Double.PositiveInfinity)) |> throwsAnyError
+        (fun () -> Convert.ToInt64(Double.NegativeInfinity)) |> throwsAnyError
+        Convert.ToInt64(42.5) |> equal 42L
+        Convert.ToInt64(43.5) |> equal 44L
+
+    testCase "BitConverter.GetBytes works for chars >= 0x8000" <| fun () ->
+        BitConverter.GetBytes(char 0xD800) |> equal [| 0x00uy; 0xD8uy |]
+        BitConverter.GetBytes(char 0xFFFF) |> equal [| 0xFFuy; 0xFFuy |]
+
+    testCase "Guid.ToString accepts lowercase format specifiers" <| fun () ->
+        let g = Guid.Parse "00112233-4455-6677-8899-aabbccddeeff"
+        g.ToString "d" |> equal "00112233-4455-6677-8899-aabbccddeeff"
+        g.ToString "b" |> equal "{00112233-4455-6677-8899-aabbccddeeff}"
+        g.ToString "B" |> equal "{00112233-4455-6677-8899-aabbccddeeff}"
+
   ]

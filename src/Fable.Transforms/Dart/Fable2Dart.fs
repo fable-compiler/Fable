@@ -1613,14 +1613,8 @@ module Util =
 
         let ident =
             match value with
-            | Fable.Value(Fable.Null Fable.String, _) when not var.IsMutable ->
-                { ident with Type = Nullable ident.Type }
+            | Fable.Value(Fable.Null Fable.String, _) -> { ident with Type = Nullable ident.Type }
             | _ -> ident
-
-        let value =
-            match value with
-            | Fable.Value(Fable.Null Fable.String, r) when var.IsMutable -> Fable.Value(Fable.StringConstant "", r)
-            | _ -> value
 
         let valueStatements, value =
             match value with

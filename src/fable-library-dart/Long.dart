@@ -22,6 +22,22 @@ String _trimConvertWhite(String value) {
   return value.substring(start, end);
 }
 
+String _trimForStyle(String value, int style) {
+  var start = 0;
+  if ((style & 1) != 0) {
+    while (start < value.length && _isDotNetWhite(value.codeUnitAt(start))) {
+      start++;
+    }
+  }
+  var end = value.length;
+  if ((style & 2) != 0) {
+    while (end > start && _isDotNetWhite(value.codeUnitAt(end - 1))) {
+      end--;
+    }
+  }
+  return value.substring(start, end);
+}
+
 Never _format() {
   throw system.FormatException_$ctor_Z721C83C5(
     'Input string was not in a correct format.',
@@ -69,9 +85,7 @@ BigInt _parseText(String value, int style, bool unsigned) {
   _checkNumberStyle(style);
   final hexStyle = (style & 512) != 0;
   final binaryStyle = (style & 1024) != 0;
-  var text = hexStyle || binaryStyle || style == 0
-      ? value
-      : _trimConvertWhite(value);
+  var text = hexStyle || binaryStyle ? value : _trimForStyle(value, style);
   if (hexStyle || binaryStyle) {
     if ((style & 1) != 0) {
       var start = 0;

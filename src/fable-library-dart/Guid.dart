@@ -8,28 +8,17 @@ typedef Guid = String;
 String _normalize(String value) {
   var text = value.trim();
   if (text.startsWith('{0x') || text.startsWith('{0X')) {
-    if (!text.endsWith('}}') && !text.endsWith('}')) {
+    // X format: {0xHHHHHHHH,0xHHHH,0xHHHH,{0xHH,0xHH,0xHH,0xHH,0xHH,0xHH,0xHH,0xHH}}
+    final xMatch = RegExp(
+      r'^\{0[xX]([0-9A-Fa-f]{8}),0[xX]([0-9A-Fa-f]{4}),0[xX]([0-9A-Fa-f]{4}),\{(?:0[xX][0-9A-Fa-f]{2},){7}0[xX]([0-9A-Fa-f]{2})\}\}$',
+    ).firstMatch(text);
+    if (xMatch == null) {
       throw system.FormatException_$ctor_Z721C83C5(
         'Guid string was not in the correct format.',
       );
     }
-    final matches = RegExp(r'0[xX]([0-9A-Fa-f]+)').allMatches(text).toList();
-    if (matches.length != 11) {
-      throw system.FormatException_$ctor_Z721C83C5(
-        'Guid string was not in the correct format.',
-      );
-    }
-    final values = matches.map((match) => match.group(1)!).toList();
-    if (values[0].length != 8 ||
-        values[1].length != 4 ||
-        values[2].length != 4 ||
-        values.skip(3).any((value) => value.length != 2)) {
-      throw system.FormatException_$ctor_Z721C83C5(
-        'Guid string was not in the correct format.',
-      );
-    }
-    return '${values[0]}${values[1]}${values[2]}${values.skip(3).join()}'
-        .toLowerCase();
+    final values = RegExp(r'0[xX]([0-9A-Fa-f]+)').allMatches(text).map((match) => match.group(1)!).toList();
+    return values.join().toLowerCase();
   }
   if (text.startsWith('{') && text.endsWith('}')) {
     text = text.substring(1, text.length - 1);
@@ -48,7 +37,7 @@ String _normalize(String value) {
   return text.toLowerCase();
 }
 
-String parse(String value) {
+String parse(String? value) {
   if (value == null) {
     throw system.ArgumentNullException_$ctor_Z721C83C5('value');
   }
@@ -137,7 +126,11 @@ String arrayToGuid(List<int> bytes) {
 
 String toString(String value, [String? format]) {
   final text = _normalize(value).toLowerCase();
-  switch (format) {
+  switch (format?.toUpperCase()) {
+    case null:
+    case '':
+    case 'D':
+      return '${text.substring(0, 8)}-${text.substring(8, 12)}-${text.substring(12, 16)}-${text.substring(16, 20)}-${text.substring(20)}';
     case 'N':
       return text;
     case 'B':
@@ -151,6 +144,8 @@ String toString(String value, [String? format]) {
       ).join(',');
       return '{0x${text.substring(0, 8)},0x${text.substring(8, 12)},0x${text.substring(12, 16)},{$data4}}';
     default:
-      return '${text.substring(0, 8)}-${text.substring(8, 12)}-${text.substring(12, 16)}-${text.substring(16, 20)}-${text.substring(20)}';
+      throw system.FormatException_$ctor_Z721C83C5(
+        'Format string was invalid.',
+      );
   }
 }

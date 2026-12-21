@@ -43,11 +43,19 @@ int _checkRange(BigInt value, int bits, bool unsigned) {
 }
 
 String _trimForStyle(String value, int style) {
-  if (style == 0) return value;
-  if (style & 0x7 == 0x7 || style & 0x1FF == 0x1FF) {
-    return _trimConvertWhite(value);
+  var start = 0;
+  if ((style & 1) != 0) {
+    while (start < value.length && _isDotNetWhite(value.codeUnitAt(start))) {
+      start++;
+    }
   }
-  return value;
+  var end = value.length;
+  if ((style & 2) != 0) {
+    while (end > start && _isDotNetWhite(value.codeUnitAt(end - 1))) {
+      end--;
+    }
+  }
+  return value.substring(start, end);
 }
 
 bool _isDotNetWhite(int code) => code == 32 || (code >= 9 && code <= 13);
@@ -110,9 +118,9 @@ String _normalizeRadixNuls(String text, int style) {
 
 BigInt _parseText(String value, int style, int bits, bool unsigned) {
   _checkNumberStyle(style);
-  var text = _trimForStyle(value, style);
   final hexStyle = (style & 512) != 0;
   final binaryStyle = (style & 1024) != 0;
+  var text = hexStyle || binaryStyle ? value : _trimForStyle(value, style);
   if (hexStyle || binaryStyle) {
     text = _normalizeRadixNuls(text, style);
   }

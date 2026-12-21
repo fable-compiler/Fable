@@ -803,6 +803,15 @@ type ReturnTypeGenSlotLeaf() =
 
 let tests() =
 
+    testCase "Unchecked.defaultof<string> is null" <| fun () ->
+        (isNull (Unchecked.defaultof<string>)) |> equal true
+
+    testCase "mutable string initialized to null stays null" <| fun () ->
+        let mutable s: string = null
+        (isNull s) |> equal true
+        s <- "x"
+        s |> equal "x"
+
     testCase "Anonymous record types have a distinct name per shape" <| fun () ->
         System.String.IsNullOrEmpty typeof<{| a: int |}>.Name |> equal false
         typeof<{| a: int |}>.FullName = typeof<{| a: int |}>.FullName |> equal true

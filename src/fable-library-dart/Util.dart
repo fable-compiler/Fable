@@ -1836,6 +1836,11 @@ int convertToInt(dynamic value, int kind) {
       'Value was either too large or too small.',
     );
   final number = value.toDouble();
+  if (!number.isFinite) {
+    throw system.OverflowException_$ctor_Z721C83C5(
+      'Value was either too large or too small.',
+    );
+  }
   final floor = number.floorToDouble();
   final fraction = number - floor;
   var rounded = floor;
@@ -1844,7 +1849,10 @@ int convertToInt(dynamic value, int kind) {
   } else if (fraction == 0.5) {
     rounded = (floor.toInt() & 1) == 0 ? floor : floor + 1;
   }
-  final big = BigInt.from(rounded.toInt());
+  // Build the BigInt from the exact integer-valued double instead of
+  // narrowing through a Dart int, which saturates for values beyond
+  // the signed 64-bit range (e.g. uint64 results).
+  final big = BigInt.parse(rounded.toStringAsFixed(0));
 
   BigInt min;
   BigInt max;

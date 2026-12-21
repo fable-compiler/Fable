@@ -53,7 +53,7 @@ DateTime parse(String input) {
   int day = 0;
   int hours = 0;
   int minutes = 0;
-  double seconds = 0;
+  int secondsInt = 0;
   int microSeconds = 0;
 
   // Assume MDY by default
@@ -91,17 +91,21 @@ DateTime parse(String input) {
       minutes = int.parse(timeParts[1]);
     }
     if (timeParts.length > 2) {
-      seconds = double.parse(timeParts[2]);
+      final secondsParts = timeParts[2].split(".");
+      secondsInt = int.parse(secondsParts[0]);
+      if (secondsParts.length > 1) {
+        final fraction = (secondsParts[1] + "000000").substring(0, 6);
+        microSeconds = int.parse(fraction);
+      }
     }
     final amPm = m.namedGroup("ampm");
-    if (amPm != null && amPm.toLowerCase() == 'pm') {
-      hours += 12;
+    if (amPm != null) {
+      if (amPm.toLowerCase() == 'pm') {
+        hours = hours == 12 ? 12 : hours + 12;
+      } else if (hours == 12) {
+        hours = 0;
+      }
     }
-  }
-
-  int secondsInt = seconds.floor();
-  if (seconds > secondsInt) {
-    microSeconds = ((seconds - secondsInt) * 1000000).toInt();
   }
 
   final offset = m.namedGroup("offset");
@@ -118,7 +122,7 @@ DateTime parse(String input) {
     }
   }
 
-  final parsedDate = utc
+  var parsedDate = utc
       ? DateTime.utc(
           year,
           month,
@@ -134,7 +138,7 @@ DateTime parse(String input) {
   // DateTime will be UTC in this case so it's safe to add time, see:
   // https://medium.com/pinch-nl/datetime-and-daylight-saving-time-in-dart-9c9468633b5d
   if (offsetTotalMinutes != 0) {
-    parsedDate.add(Duration(minutes: offsetTotalMinutes));
+    parsedDate = parsedDate.add(Duration(minutes: -offsetTotalMinutes));
   }
   // .NET always parses as local, even if input is UTC
   return parsedDate.isUtc ? parsedDate.toLocal() : parsedDate;
@@ -405,8 +409,7 @@ String dateToStringWithCustomFormat(DateTime date, String format, [bool? utc]) {
         rep = date.hour;
         break;
       case "h":
-        final h = date.hour;
-        rep = h > 12 ? h % 12 : h;
+        rep = date.hour % 12 == 0 ? 12 : date.hour % 12;
         break;
       case "m":
         rep = date.minute;
@@ -415,8 +418,13 @@ String dateToStringWithCustomFormat(DateTime date, String format, [bool? utc]) {
         rep = date.second;
         break;
       case "f":
-        rep = date.millisecond;
-        break;
+      case "F":
+        final fracUs = date.millisecond * 1000 + date.microsecond;
+        final digits = (fracUs.toString().padLeft(6, "0") + "0000000")
+            .substring(0, matchValue.length);
+        return matchValue.substring(0, 1) == "F"
+            ? digits.replaceAll(RegExp(r'0+$'), "")
+            : digits;
     }
     if (rep == null) {
       return matchValue;

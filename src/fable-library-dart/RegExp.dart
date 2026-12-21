@@ -205,8 +205,10 @@ String replace(
           if (index.startsWith('{')) {
             final name = index.substring(1, index.length - 1);
             return matchNamedGroup(match, name) ?? rep.group(0)!;
-          } else {
+          } else if (index.codeUnitAt(0) >= 48 && index.codeUnitAt(0) <= 57) {
             return match.group(int.parse(index)) ?? rep.group(0)!;
+          } else {
+            return matchNamedGroup(match, index) ?? rep.group(0)!;
           }
         });
       },
