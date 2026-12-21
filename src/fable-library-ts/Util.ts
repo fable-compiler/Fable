@@ -96,7 +96,7 @@ export class Exception {
   }
 }
 
-// Calls the F# override of `Exception.Message` if there is one (JS errors only have the field)
+// JS errors have no override of Message, only the `message` field
 export function getExceptionMessage(ex: Error | Exception): string {
   if (typeof (ex as any)["System.Exception.get_Message"] === "function") {
     return (ex as any)["System.Exception.get_Message"]();
