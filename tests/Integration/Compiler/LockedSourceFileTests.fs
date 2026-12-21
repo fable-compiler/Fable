@@ -241,21 +241,29 @@ let tests =
         Expect.stringContains logs[0].Message path "The warning names the locked file"
 
     testCase "Watch compiles a file again when its lock outlasts the read retries" <| fun _ ->
-      Compiler.Cached.startWatchingLockedSource (program 1)
-      waitForValue 1
+      let logger = RecordingLogger()
+      let retries () = logger.Count "Fable will try again to read this file"
+      Log.setLogger Verbosity.Normal logger
 
-      let fileLock = lockFile Compiler.Cached.lockedSourceFile
-      let bytes = Text.Encoding.UTF8.GetBytes(program 2)
-      fileLock.SetLength 0L
-      fileLock.Write(bytes, 0, bytes.Length)
-      fileLock.Flush()
-      let release = fileLock |> releaseAfter 3000
+      try
+          Compiler.Cached.startWatchingLockedSource (program 1)
+          waitForValue 1
 
-      waitForValue 2
-      release.Join()
+          let fileLock = lockFile Compiler.Cached.lockedSourceFile
+          let bytes = Text.Encoding.UTF8.GetBytes(program 2)
+          fileLock.SetLength 0L
+          fileLock.Write(bytes, 0, bytes.Length)
+          fileLock.Flush()
 
-      IO.File.WriteAllText(Compiler.Cached.lockedSourceFile, program 3)
-      waitForValue 3
+          // No file event comes while the lock is held, so only the retry timer can read the file a second time
+          waitFor "a second failed read" (fun () -> retries () >= 2)
+          fileLock.Dispose()
+          waitForValue 2
+
+          IO.File.WriteAllText(Compiler.Cached.lockedSourceFile, program 3)
+          waitForValue 3
+      finally
+          Log.setLogger Verbosity.Normal Abstractions.NullLogger.Instance
 
     testCase "Watch does not parse the project again on each retry" <| fun _ ->
       let projectFile =
