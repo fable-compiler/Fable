@@ -246,7 +246,8 @@ let tests =
       Log.setLogger Verbosity.Normal logger
 
       try
-          Compiler.Cached.startWatchingLockedSource (program 1)
+          Compiler.Cached.ensureWatchingLockedSource ()
+          IO.File.WriteAllText(Compiler.Cached.lockedSourceFile, program 1)
           waitForValue 1
 
           let fileLock = lockFile Compiler.Cached.lockedSourceFile
@@ -275,6 +276,10 @@ let tests =
       Log.setLogger Verbosity.Normal logger
 
       try
+          Compiler.Cached.ensureWatchingLockedSource ()
+          IO.File.WriteAllText(Compiler.Cached.lockedSourceFile, program 10)
+          waitForValue 10
+
           let fileLock = lockFile Compiler.Cached.lockedSourceFile
           let bytes = Text.Encoding.UTF8.GetBytes(program 4)
           fileLock.SetLength 0L
@@ -299,6 +304,10 @@ let tests =
       Log.setLogger Verbosity.Verbose logger
 
       try
+          Compiler.Cached.ensureWatchingLockedSource ()
+          IO.File.WriteAllText(Compiler.Cached.lockedSourceFile, program 11)
+          waitForValue 11
+
           let retriesBefore = retries ()
           let fileLock = lockFile Compiler.Cached.lockedSourceFile
           let bytes = Text.Encoding.UTF8.GetBytes(program 5)

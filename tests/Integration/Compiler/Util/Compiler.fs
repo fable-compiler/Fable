@@ -167,8 +167,11 @@ module Compiler =
 
     let lockedSourceFile = IO.Path.Join(lockedSourceProject.ProjDir, "Program.fs")
 
-    let startWatchingLockedSource (source: string) =
-        lockedSourceProject.StartWatching [ "Program.fs", source ]
+    let private lockedSourceWatch =
+        lazy (lockedSourceProject.StartWatching [ "Program.fs", "module Program\n\nlet value = 0\n" ])
+
+    /// Starts the watch once, so each test that uses this project can run alone or after the others
+    let ensureWatchingLockedSource () = lockedSourceWatch.Force()
 
     let lockedSourceOutput () = lockedSourceProject.ReadOutput "Program.fs"
 
