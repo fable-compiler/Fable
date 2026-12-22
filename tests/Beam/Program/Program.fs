@@ -25,6 +25,9 @@ let main argv =
     System.Console.Write("char=")
     System.Console.WriteLine('✓')
 
+    print "print="
+    printn 1
+
     // ...and the return value has to become the process exit code, or a failing suite is
     // indistinguishable from a passing one.
     match argv with

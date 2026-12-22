@@ -87,6 +87,11 @@ let ``Console.WriteLine works with a char array`` () =
     Console.WriteLine()
 
 [<Fact>]
+let ``print and printn work`` () =
+    print "Hello "
+    printn "print"
+
+[<Fact>]
 let ``TextWriter.Write and Flush work`` () =
     Console.Error.Write("stderr ")
     Console.Error.Write(1)

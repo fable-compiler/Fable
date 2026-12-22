@@ -244,6 +244,7 @@ let private testEntryPointPrograms () =
     expectContains "Console.WriteLine encodes non-ASCII" "writeline=✓ ✗ · é" output
     expectContains "printfn encodes non-ASCII" "printfn=✓ ✗ · é" output
     expectContains "Console.WriteLine of a char" "char=✓" output
+    expectContains "print without a line break" "print=1" output
 
     // ...and its return value must become the exit code, or a failing suite looks like a passing one.
     let _, failExitCode = runErl buildDir paArgs "main:main([\\\"fail\\\"])"
