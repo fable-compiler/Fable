@@ -1336,3 +1336,7 @@ let ``test Compiler target flags eliminate dead branches`` () =
 #else
     equal "dotnet" target
 #endif
+
+[<Fact>]
+let ``test Unchecked.withNull works`` () =
+    Unchecked.withNull "a" |> equal "a"

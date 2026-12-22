@@ -341,3 +341,6 @@ let tests() =
 #else
         equal "dotnet" target
 #endif
+
+    testCase "Unchecked.withNull works" <| fun () ->
+        Unchecked.withNull "a" |> equal "a"

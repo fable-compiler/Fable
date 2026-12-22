@@ -1956,3 +1956,7 @@ let ``test A read of another file's mutable value is not moved past side effects
 [<Fact>]
 let ``test Environment.ProcessorCount is at least 1`` () =
     System.Environment.ProcessorCount >= 1 |> equal true
+
+[<Fact>]
+let ``test Unchecked.withNull works`` () =
+    Unchecked.withNull "a" |> equal "a"
