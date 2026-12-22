@@ -87,6 +87,11 @@ type ErasedWrapper =
     | ErasedSuccess of ErasedPayload
     | ErasedFailure of string
 
+[<Fable.Core.Erase; RequireQualifiedAccess>]
+type TextOrNumbers =
+    | Text of string
+    | Numbers of seq<int>
+
 type T1 = T1
 type T2 = T2
 type T3 = T3
@@ -334,6 +339,21 @@ let tests =
         | ErasedSuccess details -> details.Membership
         | ErasedFailure _ -> -1
         |> equal 2
+
+    testCase "Erased union cases of type seq can be tested" <| fun () ->
+        let describe (x: Fable.Core.U2<string, seq<int>>) =
+            match x with
+            | Fable.Core.U2.Case1 s -> "text:" + s
+            | Fable.Core.U2.Case2 xs -> "seq:" + string (Seq.sum xs)
+
+        let describeNumbers (x: TextOrNumbers) =
+            match x with
+            | TextOrNumbers.Numbers xs -> "seq:" + string (Seq.sum xs)
+            | TextOrNumbers.Text _ -> "text"
+
+        describe (Fable.Core.U2.Case2 [| 1; 2 |]) |> equal "seq:3"
+        describe (Fable.Core.U2.Case1 "ab") |> equal "text:ab"
+        describeNumbers (TextOrNumbers.Numbers [ 1; 2 ]) |> equal "seq:3"
 
     testCase "Equality works in filter" <| fun () ->
         let original = [| { Name = "1"; Case = MyUnion.Case1 }; { Name = "2"; Case = MyUnion.Case1 }; { Name = "3"; Case = MyUnion.Case2 }; { Name = "4"; Case = MyUnion.Case3 } |]
