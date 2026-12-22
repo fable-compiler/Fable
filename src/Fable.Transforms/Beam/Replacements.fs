@@ -1891,6 +1891,7 @@ let private listModule
     | "Choose", [ fn; list ] -> Helper.LibCall(com, "fable_list", "choose", t, [ fn; list ]) |> Some
     | "Collect", [ fn; list ] -> Helper.LibCall(com, "fable_list", "collect", t, [ fn; list ]) |> Some
     | "Partition", [ fn; list ] -> emitExpr r t [ fn; list ] "lists:partition($0, $1)" |> Some
+    | "PartitionWith", [ fn; list ] -> Helper.LibCall(com, "fable_list", "partition_with", t, [ fn; list ]) |> Some
     | "Zip", [ l1; l2 ] -> Helper.LibCall(com, "fable_list", "zip", t, [ l1; l2 ]) |> Some
     | "Unzip", [ list ] -> emitExpr r t [ list ] "lists:unzip($0)" |> Some
     | "Min", [ list ] ->

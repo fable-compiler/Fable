@@ -153,6 +153,11 @@ let ``test List.partition works`` () =
     no |> equal [1; 3; 5]
 
 [<Fact>]
+let ``test List.partitionWith works`` () =
+    let split x = if x % 2 = 0 then Choice1Of2 x else Choice2Of2(string x)
+    [ 1..5 ] |> List.partitionWith split |> equal ([ 2; 4 ], [ "1"; "3"; "5" ])
+
+[<Fact>]
 let ``test List.zip works`` () =
     let result = List.zip [1; 2; 3] ["a"; "b"; "c"]
     List.length result |> equal 3

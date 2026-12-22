@@ -1282,4 +1282,8 @@ let tests =
         List.removeManyAt 1 -1 xs |> equal [1; 2; 3]
         List.removeManyAt 0 0 empty |> equal []
         List.removeManyAt 1 2 xs |> equal [1]
+
+    testCase "List.partitionWith works" <| fun () ->
+        let split x = if x % 2 = 0 then Choice1Of2 x else Choice2Of2(string x)
+        [ 1..5 ] |> List.partitionWith split |> equal ([ 2; 4 ], [ "1"; "3"; "5" ])
   ]
