@@ -132,4 +132,10 @@ let tests =
         typeof<int[,]>.GetElementType() |> equal typeof<int>
         typeof<int[,]> = typeof<int[]> |> equal false
         typeof<int[,]>.Name |> equal "Int32[,]"
+
+    testCase "Dictionary compares Array2D keys by reference" <| fun () ->
+        let dic = System.Collections.Generic.Dictionary<int[,], int>()
+        dic.[array2D [ [1] ]] <- 1
+        dic.[array2D [ [1] ]] <- 2
+        dic.Count |> equal 2
   ]

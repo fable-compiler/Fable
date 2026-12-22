@@ -1165,7 +1165,8 @@ let makeEqualityComparer (com: ICompiler) ctx typArg =
 /// Matches EqualityComparer<T>.Default, which compares arrays and List<T> by reference in .NET
 let makeDefaultEqualityComparer (com: ICompiler) ctx typArg =
     match typArg with
-    | Array _ ->
+    | Array _
+    | MultiArray _ ->
         let x = makeUniqueIdent com ctx typArg "x"
         let y = makeUniqueIdent com ctx typArg "y"
 
