@@ -154,9 +154,8 @@ let tests() =
     testCase "Units of measure work with longs" <| fun () ->
         3L<km/h> + 2L<km/h> |> equal 5L<km/h>
 
-    // TODO: decimals
-    // testCase "Units of measure work with decimals" <| fun () ->
-    //     3M<km/h> + 2M<km/h> |> equal 5M<km/h>
+    testCase "Units of measure work with decimals" <| fun () ->
+        3M<km/h> + 2M<km/h> |> equal 5M<km/h>
 
     testCase "Abbreviated measures work" <| fun () -> // #2313
         let x = 5.<Measure1>

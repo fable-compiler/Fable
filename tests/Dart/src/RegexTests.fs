@@ -299,6 +299,11 @@ let tests() =
         let s = Regex.Replace("1234567890", ".{2}", "$0-")
         equal "12-34-56-78-90-" s
 
+    testCase "Regex.Replace supports ${name} group replacement" <| fun () ->
+        let r = System.Text.RegularExpressions.Regex "(?<word>hello) world"
+        r.Replace("hello world", "${word}!") |> equal "hello!"
+        r.Replace("hello world", "$word!") |> equal "$word!"
+
     // See #838
     testCase "Group values are correct and empty when not being matched" <| fun _ ->
         Regex.Matches("\n\n\n", @"(?:([^\n\r]+)|\r\n|\n\r|\n|\r)")

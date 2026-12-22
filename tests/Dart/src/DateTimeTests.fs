@@ -235,6 +235,20 @@ let tests() =
         let d = DateTime.Parse("1:5:34 PM", CultureInfo.InvariantCulture)
         d.Hour + d.Minute + d.Second |> equal 52
 
+    testCase "DateTime.Parse applies UTC offset" <| fun () ->
+        DateTime.Parse "2024-01-01T12:00:00+02:00" |> (fun d -> d.ToUniversalTime().Hour) |> equal 10
+        DateTime.Parse "2024-01-01T12:00:00-02:00" |> (fun d -> d.ToUniversalTime().Hour) |> equal 14
+
+    testCase "DateTime.Parse handles 12 AM and 12 PM" <| fun () ->
+        (DateTime.Parse "2024-01-01 12:00:00 AM").Hour |> equal 0
+        (DateTime.Parse "2024-01-01 12:00:00 PM").Hour |> equal 12
+        (DateTime.Parse "2024-01-01 1:00:00 PM").Hour |> equal 13
+        (DateTime.Parse "2024-01-01 1:00:00 AM").Hour |> equal 1
+
+    testCase "DateTime.Parse keeps fractional seconds precision" <| fun () ->
+        (DateTime.Parse "2024-01-01T00:00:00.1234567").Millisecond |> equal 123
+        (DateTime.Parse "2024-01-01T00:00:00.999999").Millisecond |> equal 999
+
     testCase "DateTime.TryParse works" <| fun () ->
         let f (d: string) =
             match DateTime.TryParse(d, CultureInfo.InvariantCulture, DateTimeStyles.None) with

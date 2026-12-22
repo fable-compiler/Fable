@@ -822,6 +822,15 @@ type ReturnTypeGenSlotLeaf() =
 
 let tests() =
 
+    testCase "Unchecked.defaultof<string> is null" <| fun () ->
+        (isNull (Unchecked.defaultof<string>)) |> equal true
+
+    testCase "mutable string initialized to null stays null" <| fun () ->
+        let mutable s: string = null
+        (isNull s) |> equal true
+        s <- "x"
+        s |> equal "x"
+
     testCase "Anonymous record types have a distinct name per shape" <| fun () ->
         System.String.IsNullOrEmpty typeof<{| a: int |}>.Name |> equal false
         typeof<{| a: int |}>.FullName = typeof<{| a: int |}>.FullName |> equal true
@@ -1209,13 +1218,13 @@ let tests() =
 //         box 5L |> isLong |> equal true
 //         box 50 |> isLong |> equal false
 
-//     testCase "Type test with BigInt" <| fun () ->
-//         let isBigInt (x: obj) =
-//             match x with
-//             | :? bigint -> true
-//             | _ -> false
-//         box 5I |> isBigInt |> equal true
-//         box 50 |> isBigInt |> equal false
+    testCase "Type test with BigInt" <| fun () ->
+        let isBigInt (x: obj) =
+            match x with
+            | :? bigint -> true
+            | _ -> false
+        box 5I |> isBigInt |> equal true
+        box 50 |> isBigInt |> equal false
 
 //     testCase "Property names don't clash with built-in JS objects" <| fun () -> // See #168
 //         let gameState = {

@@ -196,6 +196,12 @@ module Util =
 
     let transformTupleType com ctx genArgs =
         let tup = List.length genArgs |> getTupleTypeIdent com ctx
+
+        let genArgs =
+            match genArgs with
+            | [ String; (TypeReference(ident, _, _) as refType) ] when ident.Name = "FSharpRef" -> [ Dynamic; refType ]
+            | _ -> genArgs
+
         Type.reference (tup, genArgs)
 
     let transformNullableType com ctx isStruct genArg =
@@ -244,6 +250,7 @@ module Util =
         | Types.regexGroup, _ -> Nullable String
         | Types.regexMatch, _ -> makeTypeRefFromName "Match" []
         | Types.random, _ -> libTypeRef com ctx "Random" "Random" []
+        | Types.guid, _ -> libTypeRef com ctx "Guid" "Guid" []
         // We use `dynamic` for Exception because there is no single type that catches all errors in Dart
         // (except when inherited as base class, then it's getExceptionType, see transformInheritedClass)
         | Types.exception_, _ -> Dynamic // getExceptionType com ctx
@@ -565,7 +572,13 @@ module Util =
 
         let args =
             unnamedArgs @ (List.map snd namedArgs)
-            |> List.map (transformAndCaptureExpr com ctx)
+            |> List.map (fun arg ->
+                match arg with
+                | Fable.Value(Fable.Null _, _) ->
+                    let statements, expr = transformAndCaptureExpr com ctx arg
+                    statements, Expression.asExpression (expr, Dynamic)
+                | _ -> transformAndCaptureExpr com ctx arg
+            )
 
         let statements, args = combineStatementsAndExprs com ctx args
 
@@ -716,8 +729,8 @@ module Util =
             | Float16
             | Float32
             | Float64 -> Double
-            | Decimal
-            | BigInt
+            | BigInt -> Type.reference (makeImmutableIdent MetaType "BigInt")
+            | Decimal -> libTypeRef com ctx "Decimal" "Decimal" []
             | NativeInt
             | UNativeInt -> Dynamic // TODO
         | Fable.Nullable(genArg, isStruct) -> transformNullableType com ctx isStruct genArg
@@ -820,7 +833,7 @@ module Util =
                 true, List.map removeConst args
             else
                 false, args
-        // Generic arguments can be omitted from invocation expression
+
         Expression.invocationExpression (tup.Expr, args, t, isConst = isConst)
 
     let transformValue
@@ -842,6 +855,17 @@ module Util =
         | Fable.CharConstant v -> Expression.integerLiteral (int v) |> resolveExpr returnStrategy
         | Fable.StringConstant v -> Expression.stringLiteral v |> resolveExpr returnStrategy
         | Fable.StringTemplate(_tag, parts, values) ->
+            let values =
+                values
+                |> List.map (fun value ->
+                    match value.Type with
+                    | Fable.Number(Float32, _) ->
+                        Replacements.Util.Helper.LibCall(com, "Float", "toString32", Fable.String, [ value ])
+                    | Fable.Number(Float64, _) ->
+                        Replacements.Util.Helper.LibCall(com, "Float", "toString64", Fable.String, [ value ])
+                    | _ -> value
+                )
+
             transformExprsAndResolve
                 com
                 ctx
@@ -1586,6 +1610,11 @@ module Util =
 
     let transformBinding (com: IDartCompiler) ctx (var: Fable.Ident) (value: Fable.Expr) =
         let ident = transformIdent com ctx var
+
+        let ident =
+            match value with
+            | Fable.Value(Fable.Null Fable.String, _) -> { ident with Type = Nullable ident.Type }
+            | _ -> ident
 
         let valueStatements, value =
             match value with

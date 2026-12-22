@@ -8,9 +8,15 @@ int signedRound(double value) {
 // double getFractionalPart(double num) =>
 //   num.remainder(signedRound(num));
 
-Duration create(double days, double hours, double minutes, double seconds,
-    [double milliseconds = 0]) {
-  double totalMicroseconds = days * 86400000000.0 +
+Duration create(
+  double days,
+  double hours,
+  double minutes,
+  double seconds, [
+  double milliseconds = 0,
+]) {
+  double totalMicroseconds =
+      days * 86400000000.0 +
       hours * 3600000000.0 +
       minutes * 60000000.0 +
       seconds * 1000000.0 +

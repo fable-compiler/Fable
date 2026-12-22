@@ -1,9 +1,12 @@
 // ignore_for_file: file_names, non_constant_identifier_names
 
 import 'dart:collection';
+
 import 'Util.dart' as util;
 
-final Expando<Object> _setComparerExpando = Expando<Object>('fable.setComparer');
+final Expando<Object> _setComparerExpando = Expando<Object>(
+  'fable.setComparer',
+);
 
 class ExceptionBase implements Exception {
   final String message;
@@ -16,8 +19,8 @@ class ExceptionBase implements Exception {
 
 Some<String>? failurePattern(Object? e) =>
     e is ExceptionBase && e.runtimeType == ExceptionBase
-        ? Some(e.message)
-        : null;
+    ? Some(e.message)
+    : null;
 
 T value<T>(Some<T>? option) => option!.value;
 
@@ -49,17 +52,22 @@ class Some<T> implements Comparable<Some<T>> {
 
 Map<K, V> mapFromTuples<K, V>(Iterable<Tuple2<K, V>> tuples) {
   return Map.fromEntries(
-      tuples.map((tuple) => MapEntry(tuple.item1, tuple.item2)));
+    tuples.map((tuple) => MapEntry(tuple.item1, tuple.item2)),
+  );
 }
 
 Tuple2<K, V> mapEntryToTuple<K, V>(MapEntry<K, V> kv) {
   return Tuple2(kv.key, kv.value);
 }
 
-Map<K, V> mapWith<K, V>(IEqualityComparer<K> comparer,
-    [Map<K, V>? initialValues]) {
+Map<K, V> mapWith<K, V>(
+  IEqualityComparer<K> comparer, [
+  Map<K, V>? initialValues,
+]) {
   final map = LinkedHashMap<K, V>(
-      equals: comparer.Equals, hashCode: comparer.GetHashCode);
+    equals: comparer.Equals,
+    hashCode: comparer.GetHashCode,
+  );
   if (initialValues != null) {
     map.addAll(initialValues);
   }
@@ -85,7 +93,8 @@ V? getValueNullable<K, V>(Map<K, V?> map, K key) {
 void addKeyValue<K, V>(Map<K, V> map, K key, V value) {
   if (map.containsKey(key)) {
     throw Exception(
-        "An item with the same key has already been added. Key: $key");
+      "An item with the same key has already been added. Key: $key",
+    );
   }
   map[key] = value;
 }
@@ -118,8 +127,10 @@ dynamic divRem(int x, int y, [FSharpRef<int>? remainder]) {
 }
 
 Set<T> setWith<T>(IEqualityComparer<T> comparer, [Iterable<T>? initialValues]) {
-  final set =
-      LinkedHashSet<T>(equals: comparer.Equals, hashCode: comparer.GetHashCode);
+  final set = LinkedHashSet<T>(
+    equals: comparer.Equals,
+    hashCode: comparer.GetHashCode,
+  );
   _setComparerExpando[set] = comparer;
   if (initialValues != null) {
     set.addAll(initialValues);
@@ -520,8 +531,12 @@ class Tuple4<T1, T2, T3, T4> implements Comparable<Tuple4<T1, T2, T3, T4>> {
       util.equalsDynamic(other.item4, item4);
 
   @override
-  int get hashCode => util.combineHashCodes(
-      [item1.hashCode, item2.hashCode, item3.hashCode, item4.hashCode]);
+  int get hashCode => util.combineHashCodes([
+    item1.hashCode,
+    item2.hashCode,
+    item3.hashCode,
+    item4.hashCode,
+  ]);
 
   @override
   int compareTo(Tuple4<T1, T2, T3, T4> other) {
@@ -562,12 +577,12 @@ class Tuple5<T1, T2, T3, T4, T5>
 
   @override
   int get hashCode => util.combineHashCodes([
-        item1.hashCode,
-        item2.hashCode,
-        item3.hashCode,
-        item4.hashCode,
-        item5.hashCode
-      ]);
+    item1.hashCode,
+    item2.hashCode,
+    item3.hashCode,
+    item4.hashCode,
+    item5.hashCode,
+  ]);
 
   @override
   int compareTo(Tuple5<T1, T2, T3, T4, T5> other) {
@@ -595,7 +610,13 @@ class Tuple6<T1, T2, T3, T4, T5, T6>
   final T6 item6;
 
   const Tuple6(
-      this.item1, this.item2, this.item3, this.item4, this.item5, this.item6);
+    this.item1,
+    this.item2,
+    this.item3,
+    this.item4,
+    this.item5,
+    this.item6,
+  );
 
   @override
   String toString() => '($item1, $item2, $item3, $item4, $item5, $item6)';
@@ -613,13 +634,13 @@ class Tuple6<T1, T2, T3, T4, T5, T6>
 
   @override
   int get hashCode => util.combineHashCodes([
-        item1.hashCode,
-        item2.hashCode,
-        item3.hashCode,
-        item4.hashCode,
-        item5.hashCode,
-        item6.hashCode
-      ]);
+    item1.hashCode,
+    item2.hashCode,
+    item3.hashCode,
+    item4.hashCode,
+    item5.hashCode,
+    item6.hashCode,
+  ]);
 
   @override
   int compareTo(Tuple6<T1, T2, T3, T4, T5, T6> other) {
@@ -649,8 +670,15 @@ class Tuple7<T1, T2, T3, T4, T5, T6, T7>
   final T6 item6;
   final T7 item7;
 
-  const Tuple7(this.item1, this.item2, this.item3, this.item4, this.item5,
-      this.item6, this.item7);
+  const Tuple7(
+    this.item1,
+    this.item2,
+    this.item3,
+    this.item4,
+    this.item5,
+    this.item6,
+    this.item7,
+  );
 
   @override
   String toString() =>
@@ -670,14 +698,14 @@ class Tuple7<T1, T2, T3, T4, T5, T6, T7>
 
   @override
   int get hashCode => util.combineHashCodes([
-        item1.hashCode,
-        item2.hashCode,
-        item3.hashCode,
-        item4.hashCode,
-        item5.hashCode,
-        item6.hashCode,
-        item7.hashCode
-      ]);
+    item1.hashCode,
+    item2.hashCode,
+    item3.hashCode,
+    item4.hashCode,
+    item5.hashCode,
+    item6.hashCode,
+    item7.hashCode,
+  ]);
 
   @override
   int compareTo(Tuple7<T1, T2, T3, T4, T5, T6, T7> other) {

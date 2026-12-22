@@ -79,7 +79,7 @@ type Person =
     { First: string
       Last: string }
 
-let tests =
+let tests () =
     testList
         "Nullable"
         [
