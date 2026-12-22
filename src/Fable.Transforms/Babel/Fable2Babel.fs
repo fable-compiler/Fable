@@ -535,6 +535,7 @@ module Reflection =
                 | _ ->
                     [ com.TransformAsExpr(ctx, expr) ]
                     |> libCall com ctx range "Util" "isDisposable" []
+            | Types.ienumerableGeneric
             | Types.ienumerable ->
                 [ com.TransformAsExpr(ctx, expr) ]
                 |> libCall com ctx range "Util" "isIterable" []

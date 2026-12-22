@@ -135,7 +135,9 @@ export function isMutableArray<T>(x: T | ArrayLike<T> | Iterable<T>): x is Mutab
   return Array.isArray(x) || ArrayBuffer.isView(x);
 }
 
-export function isIterable<T>(x: T | ArrayLike<T> | Iterable<T>): x is Iterable<T> {
+export function isIterable<T>(x: T | ArrayLike<T> | Iterable<T>): x is Iterable<T>;
+export function isIterable(x: unknown): x is object & Iterable<unknown>;
+export function isIterable(x: any): boolean {
   return x != null && typeof x === "object" && Symbol.iterator in x;
 }
 

@@ -3930,6 +3930,10 @@ module Util =
             Display: string
         }
 
+    let private isIEnumerable (entRef: Fable.EntityRef) =
+        entRef.FullName = Types.ienumerableGeneric
+        || entRef.FullName = Types.ienumerable
+
     /// Keep in sync with Fable2Babel.Reflection.transformTypeTest: equal keys are the same runtime test, None is untestable
     let rec private tryRuntimeTypeTestKey (com: Compiler) (typ: Fable.Type) : string option =
         match typ with
@@ -3949,6 +3953,7 @@ module Util =
         | Fable.DeclaredType(entRef, _) ->
             match com.TryGetEntity entRef with
             | None -> None
+            | Some _ when isIEnumerable entRef -> Some "iterable"
             | Some _ when isReplacementCandidate entRef -> None
             | Some ent when hasAttribute Atts.stringEnum ent -> Some "string"
             | Some ent when hasAttribute Atts.erase ent && ent.IsFSharpUnion ->
@@ -3983,6 +3988,7 @@ module Util =
     let private passesTestOf (com: Compiler) (super: Fable.Type) (sub: Fable.Type) =
         match super, sub with
         | Fable.DeclaredType(superRef, _), Fable.DeclaredType(subRef, _) -> isSubtypeOf com superRef.FullName subRef
+        | Fable.DeclaredType(superRef, _), (Fable.Array _ | Fable.Tuple _ | Fable.List _) -> isIEnumerable superRef
         | _ -> false
 
     /// A required field that only one side has
