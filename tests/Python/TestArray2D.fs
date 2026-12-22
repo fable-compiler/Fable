@@ -152,3 +152,7 @@ let ``test Array2D reflection works`` () =
 [<Fact>]
 let ``test Array2D.Equals compares by reference`` () =
     (array2D [ [1] ]).Equals(array2D [ [1] ]) |> equal false
+
+[<Fact>]
+let ``test Array2D is not equal to an array`` () =
+    box [| 1 |] = box (array2D [ [1] ]) |> equal false

@@ -210,7 +210,7 @@ def equals(a: Any, b: Any) -> bool:
         case (_, None):
             return False
         case (a, b) if isinstance(a, Array):
-            return equal_arrays(a, b)
+            return isinstance(b, Array | Sequence) and equal_arrays(a, b)
         case (a, b) if hasattr(a, "Equals") and callable(a.Equals):
             # Call Equals method for classes with override Equals (F# style)
             return bool(a.Equals(b))
