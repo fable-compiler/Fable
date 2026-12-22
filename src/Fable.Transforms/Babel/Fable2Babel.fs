@@ -5426,7 +5426,8 @@ but thanks to the optimisation done below we get
         let members =
             ent.MembersFunctionsAndValues
             |> Seq.filter (fun memb ->
-                not (memb.IsProperty)
+                memb.IsInstance
+                && not (memb.IsProperty)
                 // TODO: Deal with other emit attributes like EmitMethod or EmitConstructor
                 && not (hasAttribute Atts.emitAttr memb.Attributes)
             )
