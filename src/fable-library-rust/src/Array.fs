@@ -362,6 +362,17 @@ let partition (predicate: 'T -> bool) (source: 'T[]) : 'T[] * 'T[] =
 
     res1 |> asArray, res2 |> asArray
 
+let partitionWith (partitioner: 'T -> Choice<'T1, 'T2>) (source: 'T[]) : 'T1[] * 'T2[] =
+    let res1 = ResizeArray<_>()
+    let res2 = ResizeArray<_>()
+
+    for i = 0 to source.Length - 1 do
+        match partitioner source[i] with
+        | Choice1Of2 x -> res1.Add(x)
+        | Choice2Of2 x -> res2.Add(x)
+
+    res1 |> asArray, res2 |> asArray
+
 let reduce reduction (source: 'T[]) : 'T =
     if isEmpty source then
         invalidOp SR.arrayWasEmpty

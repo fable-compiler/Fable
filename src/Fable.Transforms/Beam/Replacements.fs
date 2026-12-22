@@ -2861,6 +2861,15 @@ let private arrayModule
             [ fn; arr ]
             "(fun() -> {Pt_a, Pt_b} = lists:partition($0, $1), {fable_utils:new_ref(Pt_a), fable_utils:new_ref(Pt_b)} end)()"
         |> Some
+    | "PartitionWith", [ fn; arr ] ->
+        let arr = derefArr r arr
+
+        emitExpr
+            r
+            t
+            [ fn; arr ]
+            "(fun() -> {Pt_a, Pt_b} = fable_list:partition_with($0, $1), {fable_utils:new_ref(Pt_a), fable_utils:new_ref(Pt_b)} end)()"
+        |> Some
     | "Permute", [ fn; arr ] ->
         let arr = derefArr r arr
 
