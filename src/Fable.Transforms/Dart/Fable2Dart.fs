@@ -2510,7 +2510,7 @@ module Util =
 
         let methods =
             ent.MembersFunctionsAndValues
-            |> Seq.filter (fun memb -> not memb.IsProperty)
+            |> Seq.filter (fun memb -> memb.IsInstance && not memb.IsProperty)
             |> Seq.mapToList (transformAbstractMember com ctx)
 
         [
@@ -2895,7 +2895,7 @@ module Util =
                 kind = kind,
                 genParams = genParams,
                 isStatic = isStatic,
-                isOverride = info.IsOverrideOrExplicitInterfaceImplementation
+                isOverride = (not isStatic && info.IsOverrideOrExplicitInterfaceImplementation)
             )
             |> Some
 

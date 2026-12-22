@@ -1358,6 +1358,17 @@ let (|CustomOp|_|) (com: ICompiler) (ctx: Context) r t opName (argExprs: Expr li
                 let ent = com.GetEntity(ent)
 
                 FSharp2Fable.TypeHelpers.tryFindMember ent ctx.GenericArgs opName false argTypes
+                |> Option.orElseWith (fun () ->
+                    if FSharp2Fable.TypeHelpers.resolvesStaticInterfaceCalls com.Options.Language then
+                        FSharp2Fable.TypeHelpers.tryFindStaticInterfaceImplName
+                            ent
+                            (fun _ slotName -> slotName = opName)
+                        |> Option.bind (fun implName ->
+                            FSharp2Fable.TypeHelpers.tryFindMember ent ctx.GenericArgs implName false argTypes
+                        )
+                    else
+                        None
+                )
             | _ -> None
         )
         |> Option.map (FSharp2Fable.Util.makeCallFrom com ctx r t [] None argExprs)

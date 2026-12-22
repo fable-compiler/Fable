@@ -904,6 +904,9 @@ module PrinterExtensions =
                             p.Print("@override")
                             p.PrintNewLine()
 
+                        if m.IsStatic then
+                            p.Print("static ")
+
                         match m.Kind with
                         | IsGetter ->
                             p.PrintType(m.ReturnType)

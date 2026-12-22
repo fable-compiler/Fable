@@ -846,6 +846,13 @@ module Helpers =
                         | None -> entName, Naming.StaticMemberPart(memb.CompiledName, overloadSuffix)
             | None -> memb.CompiledName, Naming.NoMemberPart
 
+    // FCS reports no accessor flags on a static interface implementation found through its entity
+    let private implementsStaticAccessor (memb: FSharpMemberOrFunctionOrValue) =
+        not memb.IsInstanceMember
+        && memb.IsOverrideOrExplicitInterfaceImplementation
+        && memb.ImplementedAbstractSignatures
+           |> Seq.exists (fun s -> s.Name.StartsWith("get_") || s.Name.StartsWith("set_"))
+
     /// Returns the sanitized name for the member declaration and whether it has an overload suffix
     let getMemberDeclarationName (com: Compiler) (memb: FSharpMemberOrFunctionOrValue) =
         let name, part = getMemberMangledName (TrimRootModule com) memb
@@ -889,7 +896,12 @@ module Helpers =
                 |> Fable.Py.Naming.toPythonNaming
             | Rust -> Naming.buildNameWithoutSanitation name part
             | Dart -> Naming.sanitizeDartIdent (fun _ -> false) name part
-            | Beam when memb.IsProperty || memb.IsPropertyGetterMethod || memb.IsPropertySetterMethod ->
+            | Beam when
+                memb.IsProperty
+                || memb.IsPropertyGetterMethod
+                || memb.IsPropertySetterMethod
+                || implementsStaticAccessor memb
+                ->
                 // decision: BEAM accessors carry a kind marker because snake_case merges `set_Foo` with `SetFoo` (and `get_Foo` with `GetFoo`).
                 // invariant: A CLI event's property symbol and its getter method receive the same marker.
                 // invariant: Declarations and local, cross-file, and referenced-library calls derive the accessor marker from the same member metadata.
@@ -2029,6 +2041,24 @@ module TypeHelpers =
         | :? FsEnt as entity -> entity.TryFindMember(compiledName, isInstance, List.toArray argTypes, genArgs) //, searchHierarchy=true)
         | _ -> None
 
+    let resolvesStaticInterfaceCalls (language: Language) = language <> Rust
+
+    let tryFindStaticInterfaceImplName (ent: Fable.Entity) (isSlot: string -> string -> bool) =
+        match ent with
+        | :? FsEnt as ent ->
+            ent.FSharpEntity.MembersFunctionsAndValues
+            |> Seq.tryFind (fun m ->
+                not m.IsInstanceMember
+                && m.IsOverrideOrExplicitInterfaceImplementation
+                && m.ImplementedAbstractSignatures
+                   |> Seq.exists (fun s ->
+                       let t = nonAbbreviatedType s.DeclaringType
+                       t.HasTypeDefinition && isSlot t.TypeDefinition.FullName s.Name
+                   )
+            )
+            |> Option.map _.CompiledName
+        | _ -> None
+
     let tryFindAbstractMember
         (com: IFableCompiler)
         (ent: FSharpEntity)
@@ -2051,6 +2081,26 @@ module TypeHelpers =
                     ?returnType = returnType
                 )
             | _ -> None
+        )
+
+    let tryFindImplementedStaticSlot (com: IFableCompiler) (memb: FSharpMemberOrFunctionOrValue) =
+        memb.ImplementedAbstractSignatures
+        |> Seq.tryHead
+        |> Option.bind (fun sign ->
+            tryDefinition sign.DeclaringType
+            |> Option.bind (fun (slotEntity, _) ->
+                let paramTypes =
+                    if sign.AbstractArguments.Count = 1 then
+                        sign.AbstractArguments[0]
+                        |> Seq.map (fun p -> makeType Map.empty p.Type)
+                        |> Seq.toArray
+                        |> Some
+                    else
+                        None
+
+                tryFindAbstractMember com slotEntity sign.Name false paramTypes None
+                |> Option.map (fun slot -> slotEntity, slot)
+            )
         )
 
     let tryFindWitness (ctx: Context) argTypes isInstance traitName =
@@ -3152,6 +3202,30 @@ module Util =
             )
         )
 
+    let private tryFindStaticCallGenParams
+        (ent: FSharpEntity)
+        (ownerGenArgs: Fable.Type list)
+        (membOpt: FSharpMemberOrFunctionOrValue option)
+        =
+        let isOwner (t: FSharpType) =
+            t.HasTypeDefinition
+            && t.TypeDefinition = ent
+            && t.GenericArguments
+               |> Seq.mapToList (makeType Map.empty)
+               |> listEquals (typeEquals true) ownerGenArgs
+
+        let isConstrainedToOwner (c: FSharpGenericParameterConstraint) =
+            c.IsCoercesToConstraint
+            && (isOwner c.CoercesToTarget
+                || c.CoercesToTarget.AllInterfaces |> Seq.exists isOwner)
+
+        match membOpt with
+        | Some m ->
+            m.GenericParameters
+            |> Seq.filter (fun p -> p.Constraints |> Seq.exists isConstrainedToOwner)
+            |> Seq.toList
+        | None -> []
+
     let callAttachedMember
         (com: Compiler)
         (ctx: Context)
@@ -3174,11 +3248,29 @@ module Util =
                 let memberName = genParam.FullName + "." + memberName
                 let callee = makeIdentExpr memberName
                 makeCall r typ callInfo callee
+            | _ when resolvesStaticInterfaceCalls com.Options.Language && memb.IsDispatchSlot ->
+                let ownerGenArgs = List.truncate entity.GenericParameters.Count callInfo.GenericArgs
+
+                match ctx.PrecompilingInlineFunction |> tryFindStaticCallGenParams entity ownerGenArgs with
+                | [ genParam ] ->
+                    let sourceType = resolveGenParam false Map.empty genParam
+                    let argTypes = callInfo.Args |> List.map _.Type
+
+                    let traitName = entity.FullName + "." + memb.CompiledName
+
+                    let e =
+                        Fable.UnresolvedTraitCall([ sourceType ], traitName, false, argTypes, callInfo.Args)
+
+                    Fable.Unresolved(e, typ, r)
+                | [] ->
+                    $"Static abstract member %s{memb.FullName} can only be called through a type parameter of an inline function"
+                    |> addErrorAndReturnNull com ctx.InlinePath r
+                | _ ->
+                    $"Cannot tell which type parameter static abstract member %s{memb.FullName} is called through"
+                    |> addErrorAndReturnNull com ctx.InlinePath r
             | _ ->
-                // TODO: add support for static interface calls in other languages
                 $"Unexpected static interface/override call: %s{memb.FullName}"
-                |> attachRange r
-                |> failwith
+                |> addErrorAndReturnNull com ctx.InlinePath r
 
         | Some callee ->
             let callInfo = { callInfo with ThisArg = None }
@@ -3615,6 +3707,29 @@ module Util =
                 funcExpr
             else
                 makeCall r typ callInfo funcExpr
+
+        | _, Some _ when
+            com.Options.Language = Beam
+            && memb.IsOverrideOrExplicitInterfaceImplementation
+            && not memb.IsInstanceMember
+            && Option.isNone callInfo.ThisArg
+            ->
+            let membTyp = makeType ctx.GenericArgs memb.FullType
+            memberIdent com ctx r membTyp memb membRef |> makeCall r typ callInfo
+
+        | _, Some entity when
+            resolvesStaticInterfaceCalls com.Options.Language
+            && memb.IsOverrideOrExplicitInterfaceImplementation
+            && not memb.IsInstanceMember
+            && Option.isNone callInfo.ThisArg
+            ->
+            match tryFindImplementedStaticSlot com memb with
+            | Some(slotEntity, slot) ->
+                let classExpr = FsEnt.Ref entity |> entityIdent com
+                callAttachedMember com ctx r typ { callInfo with ThisArg = Some classExpr } slotEntity slot
+            | None ->
+                $"Cannot find the static abstract member implemented by %s{memb.FullName}"
+                |> addErrorAndReturnNull com ctx.InlinePath r
 
         | _, Some entity when entity.IsDelegate ->
             match callInfo.ThisArg, memb.DisplayName with

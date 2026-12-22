@@ -4785,7 +4785,8 @@ let transformInterface (com: IPythonCompiler) ctx (classEnt: Fable.Entity) (_cla
     let members =
         classEnt.MembersFunctionsAndValues
         |> Seq.filter (fun memb ->
-            not memb.IsProperty
+            memb.IsInstance
+            && not memb.IsProperty
             // Filter out methods with emit attributes (like EmitMethod, EmitConstructor, etc.)
             // These should be handled as emit expressions, not as interface methods
             && not (hasAnyEmitAttribute memb.Attributes)
@@ -5009,6 +5010,11 @@ let getInitialValue
 
 
 // Process a single static property and return (property assignment, extra statements, external field declarations)
+let private getAttachedMemberInfo (com: IPythonCompiler) (memb: Fable.MemberDecl) =
+    memb.ImplementedSignatureRef
+    |> Option.map com.GetMember
+    |> Option.defaultWith (fun () -> com.GetMember(memb.MemberRef))
+
 let transformStaticProperty
     (com: IPythonCompiler)
     (ctx: Context)
@@ -5018,10 +5024,10 @@ let transformStaticProperty
     (members: Fable.MemberDecl list)
     =
     let getter =
-        members |> List.tryFind (fun m -> (com.GetMember(m.MemberRef)).IsGetter)
+        members |> List.tryFind (fun m -> (getAttachedMemberInfo com m).IsGetter)
 
     let setter =
-        members |> List.tryFind (fun m -> (com.GetMember(m.MemberRef)).IsSetter)
+        members |> List.tryFind (fun m -> (getAttachedMemberInfo com m).IsSetter)
 
     // printfn "transformStaticProperty: %A" propName
     let propertyName =
@@ -5185,7 +5191,7 @@ let transformStaticProperties (com: IPythonCompiler) (ctx: Context) (decl: Fable
     let staticPropMembers =
         decl.AttachedMembers
         |> List.filter (fun memb ->
-            let info = com.GetMember(memb.MemberRef)
+            let info = getAttachedMemberInfo com memb
             not info.IsInstance && (info.IsGetter || info.IsSetter) && not memb.IsMangled
         )
 

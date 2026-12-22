@@ -321,6 +321,14 @@ let private transformTraitCall
                     )
                 else
                     resolveMemberCall entity entGenArgs traitName isInstance argTypes thisArg args
+                    |> Option.orElseWith (fun () ->
+                        tryFindStaticInterfaceImplName
+                            entity
+                            (fun ifcName slotName -> ifcName + "." + slotName = traitName)
+                        |> Option.bind (fun implName ->
+                            resolveMemberCall entity entGenArgs implName isInstance argTypes thisArg args
+                        )
+                    )
             | Fable.AnonymousRecordType(sortedFieldNames, entGenArgs, _isStruct) when
                 isInstance && List.isEmpty args && Option.isSome thisArg
                 ->
@@ -2602,7 +2610,10 @@ let private transformMemberDecl
     // to check the declaring entity, https://github.com/fable-compiler/Fable/issues/3948
     then
         []
-    elif memb.IsOverrideOrExplicitInterfaceImplementation then
+    elif
+        memb.IsOverrideOrExplicitInterfaceImplementation
+        && (memb.IsInstanceMember || (com :> Compiler).Options.Language <> Beam)
+    then
         if not memb.IsCompilerGenerated then
             match memb.DeclaringEntity with
             | Some ent ->
