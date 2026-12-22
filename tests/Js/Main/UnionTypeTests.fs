@@ -92,6 +92,10 @@ type TextOrNumbers =
     | Text of string
     | Numbers of seq<int>
 
+#if FABLE_COMPILER
+let applyToErasedUnion (f: bool -> U2<int, string>) b = f b
+#endif
+
 type T1 = T1
 type T2 = T2
 type T3 = T3
@@ -437,6 +441,10 @@ let tests =
         strify 42 |> equal "i: 42"
         strify "foo" |> equal "s: foo"
         strify true |> equal "b: yes"
+
+    testCase "Lambdas returning different erased union cases keep the value" <| fun () ->
+        applyToErasedUnion (fun b -> if b then U2.Case1 1 else U2.Case2 "a") false |> equal (U2.Case2 "a")
+        applyToErasedUnion (fun b -> if b then !^ 1 else !^ "a") false |> equal (U2.Case2 "a")
     #endif
 
     testCase "Verify that union cases can have `-` in their names" <| fun () ->
