@@ -356,11 +356,27 @@ let private isIdentRepeatedInEmit identName body =
     |> deepExists (
         function
         | Emit(info, _, _) as e ->
-            getSubExpressions e
+            let args = getSubExpressions e
+            let lastIndex = List.length args - 1
+
+            // Targets expand a literal ParamArray in place of the last argument
+            let isSpreadArgRepeated argIndex arg =
+                match arg with
+                | Replacements.Util.ArrayOrListLiteral(values, _) when argIndex = lastIndex ->
+                    values
+                    |> List.indexed
+                    |> List.exists (fun (j, value) ->
+                        isIdentUsed identName value && isArgRepeated info.Macro (argIndex + j)
+                    )
+                | _ -> false
+
+            args
             |> List.indexed
             |> List.exists (fun (i, arg) ->
                 isIdentUsed identName arg
-                && (emitMayRepeatCode.IsMatch(info.Macro) || isArgRepeated info.Macro i)
+                && (emitMayRepeatCode.IsMatch(info.Macro)
+                    || isArgRepeated info.Macro i
+                    || isSpreadArgRepeated i arg)
             )
         | _ -> false
     )

@@ -180,6 +180,10 @@ type TextStyle =
     [<Emit("$1($2...)")>]
     abstract Apply: f: obj * [<ParamArray>] args: obj[] -> obj
 
+type ParamArrayEmitter =
+    [<Emit("($1.push($0), $1.length)")>]
+    static member PushCount([<ParamArray>] args: obj[]) : int = jsNative
+
 type InnerInnerRecord = {
     Bar: string
 }
@@ -1033,6 +1037,10 @@ let tests =
         let xs = ResizeArray<int>()
         let counts: int[] = emitJsExpr xs "[1, 2, 3].map((x) => $0.push(x))"
         Array.last counts |> equal 3
+
+    testCase "Emit macro can repeat a ParamArray argument that creates a mutable value" <| fun () ->
+        let xs = ResizeArray<int>()
+        ParamArrayEmitter.PushCount(5, xs) |> equal 1
 
     testCase "ResizeArray used once in a loop after a debugger statement is created once" <| fun () ->
         let addAndCount (xs: ResizeArray<int>) x =
