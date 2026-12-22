@@ -1,5 +1,7 @@
 module Fable.Tests.LiteTsInterop
 
+#nowarn "3535" "3536"
+
 open System
 open Util.Testing
 open Fable.Core
@@ -84,6 +86,27 @@ module MangleAbstractClasses =
     let useAttached (x: AttachedBase) = x.Run 1
 #endif
 
+// tsc checks that implementing types match interfaces with static members, see #3829
+module StaticInterfaceMembers =
+    [<Interface>]
+    type IParseable<'T when 'T :> IParseable<'T>> =
+        static abstract Parse: string -> 'T
+        static abstract Zero: 'T
+        static abstract (+): 'T * 'T -> 'T
+        static member Helper(x: int) = x + 1
+        abstract Describe: unit -> string
+
+    type Id(v: string) =
+        member _.V = v
+
+        interface IParseable<Id> with
+            static member Parse s = Id s
+            static member Zero = Id "0"
+            static member (+)(a: Id, b: Id) = Id(a.V + b.V)
+            member _.Describe() = "Id " + v
+
+    let describe (x: IParseable<'T>) = x.Describe()
+
 type GenericNameRecord<'a> =
     { Value: 'a }
 
@@ -94,6 +117,9 @@ let tests =
     testCase "Compiler-generated generic names do not clash with the type's own" <| fun () ->
         GenericNameRecord<string>.Stringify 456 |> equal "456"
         { Value = "x" }.Value |> equal "x"
+
+    testCase "Types implementing interfaces with static members match their declarations" <| fun () ->
+        StaticInterfaceMembers.describe (StaticInterfaceMembers.Id "x") |> equal "Id x"
 
     #if FABLE_COMPILER
     testCase "emitJsExpr can be used with interpolation" <| fun () ->
