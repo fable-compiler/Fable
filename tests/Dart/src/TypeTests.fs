@@ -1,5 +1,7 @@
 module Fable.Tests.Dart.Type
 
+#nowarn "3535"
+
 open System
 // open System.Runtime.InteropServices
 open Fable.Core
@@ -509,20 +511,37 @@ open Util
 // type ITesting =
 //     static member Testing x = x
 
-// type IOne =
-//     static abstract member GetSum: int * int -> int
-//     static abstract member GetOne: unit -> int
-//     static abstract member Two: int
+type IOne =
+    static abstract member GetSum: int * int -> int
+    static abstract member GetOne: unit -> int
+    static abstract member Two: int
 
-// type I32() =
-//     interface IOne with
-//         static member GetSum(x, y) = x + y
-//         static member GetOne() = 1
-//         static member Two = 2
+type IAddable<'T when 'T :> IAddable<'T>> =
+    static abstract (+): 'T * 'T -> 'T
 
-// let getSum<'T when 'T :> IOne>() = 'T.GetSum(1, 2)
-// let getOne<'T when 'T :> IOne>() = 'T.GetOne()
-// let getTwo<'T when 'T :> IOne>() = 'T.Two
+type IOneChild =
+    inherit IOne
+
+type I32() =
+    interface IOneChild
+
+    interface IOne with
+        static member GetSum(x, y) = x + y
+        static member GetOne() = 1
+        static member Two = 2
+
+type Num =
+    { V: int }
+
+    interface IAddable<Num> with
+        static member (+)(a: Num, b: Num) = { V = a.V + b.V }
+
+let inline getSum<'T when 'T :> IOne>() = 'T.GetSum(1, 2)
+let inline getOne<'T when 'T :> IOne>() = 'T.GetOne()
+let inline getTwo<'T when 'T :> IOne>() = 'T.Two
+let inline add<'T when 'T :> IAddable<'T>> (a: 'T) (b: 'T) = a + b
+let inline getOneOfChild<'T when 'T :> IOneChild>() = 'T.GetOne()
+let inline addAndGetOne<'T, 'U when 'T :> IAddable<'T> and 'U :> IOne> (a: 'T) (b: 'T) = a + b, 'U.GetOne()
 
 // type TypeWithByRefMember() =
 //     static member DoubleIntByRef (x: byref<int>) : unit = x <- 2 * x
@@ -1103,10 +1122,13 @@ let tests() =
 //         let a = ITesting.Testing 5
 //         a |> equal 5
 
-//     testCase "Static interface calls work" <| fun () ->
-//         getOne<I32>() |> equal 1
-//         getTwo<I32>() |> equal 2
-//         getSum<I32>() |> equal 3
+    testCase "Static interface calls work" <| fun () ->
+        getOne<I32>() |> equal 1
+        getTwo<I32>() |> equal 2
+        getSum<I32>() |> equal 3
+        add { V = 1 } { V = 2 } |> equal { V = 3 }
+        getOneOfChild<I32>() |> equal 1
+        addAndGetOne<Num, I32> { V = 1 } { V = 2 } |> equal ({ V = 3 }, 1)
 
 //     testCase "Types can instantiate their parent in the constructor" <| fun () ->
 //         let t = TestType9()

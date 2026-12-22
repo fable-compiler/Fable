@@ -1,5 +1,7 @@
 module Fable.Tests.TypeTests
 
+#nowarn "3535"
+
 open System
 open Util.Testing
 open Xunit
@@ -299,6 +301,38 @@ type SimpleType4() =
     member _.Value2 = "Bye"
 
 type ST4 = SimpleType4
+
+type IOne =
+    static abstract member GetSum: int * int -> int
+    static abstract member GetOne: unit -> int
+    static abstract member Two: int
+
+type IAddable<'T when 'T :> IAddable<'T>> =
+    static abstract (+): 'T * 'T -> 'T
+
+type IOneChild =
+    inherit IOne
+
+type I32() =
+    interface IOneChild
+
+    interface IOne with
+        static member GetSum(x, y) = x + y
+        static member GetOne() = 1
+        static member Two = 2
+
+type Num =
+    { V: int }
+
+    interface IAddable<Num> with
+        static member (+)(a: Num, b: Num) = { V = a.V + b.V }
+
+let inline getSum<'T when 'T :> IOne>() = 'T.GetSum(1, 2)
+let inline getOne<'T when 'T :> IOne>() = 'T.GetOne()
+let inline getTwo<'T when 'T :> IOne>() = 'T.Two
+let inline add<'T when 'T :> IAddable<'T>> (a: 'T) (b: 'T) = a + b
+let inline getOneOfChild<'T when 'T :> IOneChild>() = 'T.GetOne()
+let inline addAndGetOne<'T, 'U when 'T :> IAddable<'T> and 'U :> IOne> (a: 'T) (b: 'T) = a + b, 'U.GetOne()
 
 // TODO: Abstract class properties — abstract dispatch not yet supported in Beam
 // [<AbstractClass>]
@@ -1237,3 +1271,12 @@ let ``test Different type parameter combinations work correctly`` () =
 
     let result3 = getTwoValues<TestTypeB, TestTypeC>()
     result3 |> equal ("B", "C")
+
+[<Fact>]
+let ``test Static interface calls work`` () =
+    getOne<I32>() |> equal 1
+    getTwo<I32>() |> equal 2
+    getSum<I32>() |> equal 3
+    add { V = 1 } { V = 2 } |> equal { V = 3 }
+    getOneOfChild<I32>() |> equal 1
+    addAndGetOne<Num, I32> { V = 1 } { V = 2 } |> equal ({ V = 3 }, 1)

@@ -16,6 +16,18 @@ type JsOptions =
     abstract foo: string with get, set
     abstract bar: int with get, set
 
+// Mangled static members are emitted with a string literal name, see #3829
+module StaticAbstractCalls =
+    [<Mangle>]
+    type IMangledStatic =
+        static abstract Make: int -> string
+
+    type MangledStatic() =
+        interface IMangledStatic with
+            static member Make x = string (x * 2)
+
+    let inline make<'T when 'T :> IMangledStatic> x = 'T.Make x
+
 #if FABLE_COMPILER
 module PojoInterface =
     [<JS.Pojo; AllowNullLiteral>]
@@ -259,4 +271,7 @@ let tests =
         MangleAbstractClasses.useAttached attached |> equal 4
         attached?Run(2) |> equal 5
     #endif
+
+    testCase "Mangled static abstract members can be called through a type parameter" <| fun () ->
+        StaticAbstractCalls.make<StaticAbstractCalls.MangledStatic> 4 |> equal "8"
   ]
