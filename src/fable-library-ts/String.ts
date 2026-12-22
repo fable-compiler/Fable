@@ -356,7 +356,8 @@ function createPrinter(cont: (...args: any[]) => any, _strParts: string[], _matc
     let result = _result;
     const strParts = _strParts.slice();
     const matches = _matches.slice();
-    for (const arg of args) {
+    // Fable omits a unit argument from the call
+    for (const arg of args.length === 0 ? [undefined] : args) {
       const [, , flags, _padLength, precision, format] = matches[0];
       let padLength: any = _padLength;
       if (padArg >= 0) {

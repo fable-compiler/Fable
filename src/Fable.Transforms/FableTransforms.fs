@@ -199,6 +199,12 @@ let noSideEffectBeforeIdent identName expr =
     let rec findIdentOrSideEffect =
         function
         | Unresolved _ -> false
+        // An expression moved past a throw never runs
+        | Extended(Throw(e, _), _) ->
+            if not (Option.exists findIdentOrSideEffect e) then
+                sideEffect <- true
+
+            true
         | IdentExpr id ->
             if id.Name = identName then
                 true
@@ -261,7 +267,17 @@ let noSideEffectBeforeIdent identName expr =
                 | ArrayValues exprs -> findIdentOrSideEffectInList exprs
                 | ArrayAlloc e
                 | ArrayFrom e -> findIdentOrSideEffect e
-            | StringTemplate(_, _, exprs)
+            | StringTemplate(_, _, exprs) ->
+                exprs
+                |> List.exists (fun e ->
+                    if findIdentOrSideEffect e then
+                        true
+                    elif isToStringConstant e.Type then
+                        false
+                    else
+                        sideEffect <- true
+                        true
+                )
             | NewTuple(exprs, _)
             | NewUnion(exprs, _, _, _)
             | NewRecord(exprs, _, _)
@@ -452,21 +468,42 @@ module private Transforms =
                 let appliedArgs, restArgs = List.splitAt argsLen args
                 appliedArgs, restArgs, argExprs, []
 
-        let bindings, replacements =
-            (([], Map.empty), appliedArgs, appliedArgExprs)
-            |||> List.fold2 (fun (bindings, replacements) ident expr ->
+        // An argument can only move into the body if it does not jump over the next ones
+        let body =
+            (appliedArgs, appliedArgExprs, body)
+            |||> List.foldBack2 (fun ident expr body ->
                 match tryInlineBinding com ident expr body with
-                | Some(ident, expr) -> bindings, Map.add ident.Name expr replacements
-                | None -> (ident, expr) :: bindings, replacements
+                | Some(ident, expr) -> replaceValues (Map [ ident.Name, expr ]) body
+                | None -> Let(ident, expr, body)
             )
-
-        let body = replaceValues replacements body
-        let body = List.fold (fun body (i, v) -> Let(i, v, body)) body bindings
 
         match restArgs, restArgExprs with
         | [], [] -> body
         | [], restArgExprs -> CurriedApply(body, restArgExprs, t, r)
         | restArgs, _ -> makeLambda restArgs body
+
+    /// Creating a function from a literal format, like `sprintf "%d %d"`, has no effects
+    let isLiteralPrinter (value: Expr) =
+        let rec isPure =
+            function
+            | Import({ Kind = LibraryImport _ }, _, _)
+            | Value(StringConstant _, _) -> true
+            | Emit(info, _, _) -> List.isEmpty info.CallInfo.Args
+            | TypeCast(e, _)
+            | Extended(Curry(e, _), _) -> isPure e
+            | Call(callee, info, _, _) -> Option.isNone info.ThisArg && List.forall isPure (callee :: info.Args)
+            | CurriedApply(callee, args, _, _) -> List.forall isPure (callee :: args)
+            | _ -> false
+
+        match value, value.Type with
+        | (Call _ | CurriedApply _), LambdaType _ -> isPure value
+        | _ -> false
+
+    let wrapLambdaBody bindings lambda =
+        match lambda with
+        | Lambda(arg, body, name) when not (List.isEmpty bindings) ->
+            Lambda(arg, List.fold (fun body (i, v) -> Let(i, v, body)) body bindings, name)
+        | lambda -> lambda
 
     let rec lambdaBetaReduction (com: Compiler) e =
         match e with
@@ -486,13 +523,36 @@ module private Transforms =
 
             applyArgs com r t args info.Args body |> Some
 
-        | NestedApply(applied, argExprs, t, r) ->
-            match applied with
-            | ImmediatelyApplicable argExprs.Length (args, body) ->
-                let argExprs = argExprs |> List.map (visitFromOutsideIn (lambdaBetaReduction com))
+        | CurriedApply(applied, argExprs, t, r) ->
+            let visit = visitFromOutsideIn (lambdaBetaReduction com)
 
-                let body = visitFromOutsideIn (lambdaBetaReduction com) body
-                applyArgs com r t args argExprs body |> Some
+            // In `(f a) b` the effects of applying `f` to `a` come before `b`
+            let reduced =
+                match applied with
+                | CurriedApply _ -> lambdaBetaReduction com applied
+                | _ -> None
+
+            let applied, visitApplied =
+                match reduced with
+                | Some applied -> applied, id
+                | None -> applied, visit
+
+            // The bindings before the lambda must also be evaluated before the arguments
+            let bindings, lambda =
+                match applied with
+                | NestedRevLets(bindings, lambda) ->
+                    let printers = bindings |> List.takeWhile (snd >> isLiteralPrinter)
+                    List.skip printers.Length bindings, wrapLambdaBody printers lambda
+                | _ -> [], applied
+
+            match lambda with
+            | ImmediatelyApplicable argExprs.Length (args, body) ->
+                let body = applyArgs com r t args (List.map visit argExprs) (visitApplied body)
+
+                (body, bindings)
+                ||> List.fold (fun body (i, v) -> Let(i, visitApplied v, body))
+                |> Some
+            | _ when Option.isSome reduced -> CurriedApply(applied, List.map visit argExprs, t, r) |> Some
             | _ -> None
         | _ -> None
 
@@ -909,6 +969,14 @@ module private Transforms =
             ObjectExpr(members, t, baseCall)
         | e -> e
 
+    /// `canHaveSideEffects` rejects all the operations, but only a division can throw
+    let rec isPure (com: Compiler) =
+        function
+        | Operation(Binary((AST.BinaryDivide | AST.BinaryModulus), _, _), _, _, _) -> false
+        | Operation(Unary(_, e), _, _, _) -> isPure com e
+        | Operation((Binary(_, left, right) | Logical(_, left, right)), _, _, _) -> isPure com left && isPure com right
+        | e -> not (canHaveSideEffects com e)
+
     let rec uncurryApplications (com: Compiler) e =
         let uncurryApply r t applied args uncurriedArity =
             let argsLen = List.length args
@@ -936,6 +1004,18 @@ module private Transforms =
         | Test(Extended(Curry(expr, _uncurriedArity), _), OptionTest isSome, r) ->
             let expr = visitFromOutsideIn (uncurryApplications com) expr
             Test(expr, OptionTest isSome, r) |> Some
+        // In `let x = value in f a x`, applying an uncurried `f` to `a` has no effects
+        | Let(ident,
+              value,
+              CurriedApply(CurriedApply(Extended(Curry(callee, arity), _) as f, args, t1, r1), [ IdentExpr arg ], t2, r2)) when
+            ident.IsCompilerGenerated
+            && arg.Name = ident.Name
+            && args.Length < arity
+            && List.forall (isPure com) (callee :: args)
+            && countReferencesUntil 2 ident.Name (CurriedApply(callee, IdentExpr arg :: args, t2, r2)) = 1
+            ->
+            CurriedApply(CurriedApply(f, args, t1, r1), [ value ], t2, r2)
+            |> uncurryApplications com
         | NestedApply(applied, args, t, r) ->
             let applied = visitFromOutsideIn (uncurryApplications com) applied
 

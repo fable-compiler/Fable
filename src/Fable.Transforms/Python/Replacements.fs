@@ -1239,14 +1239,14 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
 
         Helper.LibCall(com, modul, meth, t, args, i.SignatureArgTypes, ?loc = r) |> Some
     // Pipes and composition
-    | "op_PipeRight", [ x; f ]
+    | "op_PipeRight", [ x; f ] -> pipeRight com ctx r t [ x ] f |> Some
     | "op_PipeLeft", [ f; x ] -> curriedApply r t f [ x ] |> Some
-    | "op_PipeRight2", [ x; y; f ]
+    | "op_PipeRight2", [ x; y; f ] -> pipeRight com ctx r t [ x; y ] f |> Some
     | "op_PipeLeft2", [ f; x; y ] -> curriedApply r t f [ x; y ] |> Some
-    | "op_PipeRight3", [ x; y; z; f ]
+    | "op_PipeRight3", [ x; y; z; f ] -> pipeRight com ctx r t [ x; y; z ] f |> Some
     | "op_PipeLeft3", [ f; x; y; z ] -> curriedApply r t f [ x; y; z ] |> Some
     | "op_ComposeRight", [ f1; f2 ] -> compose com ctx r t f1 f2 |> Some
-    | "op_ComposeLeft", [ f2; f1 ] -> compose com ctx r t f1 f2 |> Some
+    | "op_ComposeLeft", [ f2; f1 ] -> composeLeft com ctx r t f2 f1 |> Some
     // Strings
     | ("PrintFormatToString" | "PrintFormatToStringThen" | "PrintFormat" | "PrintFormatLine" | "PrintFormatToError" | "PrintFormatLineToError" | "PrintFormatThen" | "PrintFormatToStringThenFail" | "PrintFormatToStringBuilder" | "PrintFormatToStringBuilderThen"), // bprintf
       _ -> fsFormat com ctx r t i thisArg args
