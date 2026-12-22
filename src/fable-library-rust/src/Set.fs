@@ -407,6 +407,25 @@ let rec partitionAux f (s: Set<'T>) acc =
 
 let partition f s = partitionAux f s (empty, empty)
 
+let partitionWith1 f k (acc1, acc2) =
+    match f k with
+    | Choice1Of2 x -> (add x acc1, acc2)
+    | Choice2Of2 x -> (acc1, add x acc2)
+
+let rec partitionWithAux f (s: Set<'T>) acc =
+    match getRoot s with
+    | None -> acc
+    | Some t ->
+        if t.Height = 1 then
+            partitionWith1 f t.Key acc
+        else
+            let acc = partitionWithAux f t.Right acc
+            let acc = partitionWith1 f t.Key acc
+            partitionWithAux f t.Left acc
+
+let partitionWith (partitioner: 'T -> Choice<'T1, 'T2>) (s: Set<'T>) : Set<'T1> * Set<'T2> =
+    partitionWithAux partitioner s (empty, empty)
+
 let rec minimumElementAux (s: Set<'T>) n =
     match getRoot s with
     | None -> n

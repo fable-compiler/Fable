@@ -3153,7 +3153,11 @@ let sets (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Exp
 
 let setModule (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (_: Expr option) (args: Expr list) =
     let meth = Naming.lowerFirst i.CompiledName
-    let args = injectArg com ctx r "Set" meth i.GenericArgs args
+
+    let args =
+        match meth, i.GenericArgs with
+        | "partitionWith", [ _; t1; t2 ] -> args @ [ makeComparer com ctx t1; makeComparer com ctx t2 ]
+        | _ -> injectArg com ctx r "Set" meth i.GenericArgs args
 
     Helper.LibCall(com, "Set", meth, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
     |> Some

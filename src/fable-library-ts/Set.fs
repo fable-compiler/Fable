@@ -1016,6 +1016,27 @@ let foldBack<'T, 'State when 'T: comparison> folder (set: Set<'T>) (state: 'Stat
 // [<CompiledName("Map")>]
 let map mapping (set: Set<'T>) ([<Inject>] comparer: IComparer<'U>) = set.Map(mapping, comparer)
 
+let partitionWith
+    (partitioner: 'T -> Choice<'T1, 'T2>)
+    (set: Set<'T>)
+    (comparer1: IComparer<'T1>)
+    (comparer2: IComparer<'T2>)
+    : Set<'T1> * Set<'T2>
+    =
+    let res1 = ResizeArray<'T1>()
+    let res2 = ResizeArray<'T2>()
+
+    SetTree.foldBack
+        (fun x () ->
+            match partitioner x with
+            | Choice1Of2 x -> res1.Add x
+            | Choice2Of2 x -> res2.Add x
+        )
+        set.Tree
+        ()
+
+    Set(comparer1, SetTree.ofSeq comparer1 res1), Set(comparer2, SetTree.ofSeq comparer2 res2)
+
 // [<CompiledName("Count")>]
 let count (set: Set<'T>) = set.Count
 
