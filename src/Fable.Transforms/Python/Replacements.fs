@@ -712,6 +712,9 @@ and compare (com: ICompiler) ctx r (left: Expr) (right: Expr) =
         let f = makeComparerFunction com ctx genArg
         // TODO: change to compareTo after main sync. See #2961
         Helper.LibCall(com, "array", "compare_to", t, [ f; left; right ], ?loc = r)
+    | MultiArray(genArg, _) ->
+        let f = makeComparerFunction com ctx genArg
+        Helper.LibCall(com, "array2d", "compare_to", t, [ f; left; right ], ?loc = r)
     | List _ -> Helper.LibCall(com, "util", "compare", t, [ left; right ], ?loc = r)
     | Tuple _ -> Helper.LibCall(com, "util", "compareArrays", t, [ left; right ], ?loc = r)
     | _ -> Helper.LibCall(com, "util", "compare", t, [ left; right ], ?loc = r)

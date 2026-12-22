@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from .array_ import Array, of_seq
+from .array_ import compare_to as array_compare_to
 from .array_ import equals_with as array_equals_with
 from .array_ import initialize as array_initialize
 from .array_ import map as array_map
@@ -88,6 +89,14 @@ def equals_with[T](equals: Callable[[T, T], bool], source1: Array2D[T] | None, s
         source1.length1 == source2.length1
         and source1.length2 == source2.length2
         and array_equals_with(equals, source1.data, source2.data)
+    )
+
+
+def compare_to[T](comparer: Callable[[T, T], int], source1: Array2D[T], source2: Array2D[T]) -> int:
+    return (
+        compare(source1.length1, source2.length1)
+        or compare(source1.length2, source2.length2)
+        or array_compare_to(comparer, source1.data, source2.data)
     )
 
 
