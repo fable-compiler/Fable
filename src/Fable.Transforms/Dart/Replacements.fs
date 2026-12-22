@@ -2754,7 +2754,7 @@ let unchecked (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr option)
     | "Compare", [ arg1; arg2 ] ->
         Helper.LibCall(com, "Util", "compareDynamic", t, [ arg1; arg2 ], ?loc = r)
         |> Some
-    | "NonNull", [ arg ] -> arg |> Some
+    | ("NonNull" | "WithNull"), [ arg ] -> arg |> Some
     | _ -> None
 
 let enums (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =

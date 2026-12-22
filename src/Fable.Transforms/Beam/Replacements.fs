@@ -893,7 +893,7 @@ let private unchecked
     | "Hash", [ arg ] -> Helper.LibCall(com, "fable_comparison", "hash", t, [ arg ], ?loc = r) |> Some
     | "Equals", [ left; right ] -> equals com r true left right |> Some
     | "Compare", [ left; right ] -> compare com r left right |> Some
-    | "NonNull", [ arg ] -> Some arg // Identity - unchecked non-null assertion
+    | ("NonNull" | "WithNull"), [ arg ] -> Some arg // Identity - unchecked non-null assertion
     | _ -> None
 
 /// Beam-specific System.Object replacements.

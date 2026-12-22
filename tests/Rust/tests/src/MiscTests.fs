@@ -1476,3 +1476,7 @@ let ``References captured by >> are eagerly evaluated`` () = // See #2851
     let times2 x = x * 2
     fn <- fn >> times2
     fn 5 |> equal 10
+
+[<Fact>]
+let ``Unchecked.withNull works`` () =
+    Unchecked.withNull "a" |> equal "a"
