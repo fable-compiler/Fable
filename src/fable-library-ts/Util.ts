@@ -127,7 +127,9 @@ export function ensureErrorOrException(e: any): any {
   return (isException(e) || isPromise(e)) ? e : new Exception(String(e));
 }
 
-export function isArrayLike<T>(x: T | ArrayLike<T> | Iterable<T>): x is T[] {
+export function isArrayLike<T>(x: T | ArrayLike<T> | Iterable<T>): x is T[];
+export function isArrayLike(x: unknown): x is MutableArray<unknown> | readonly unknown[];
+export function isArrayLike(x: any): boolean {
   return Array.isArray(x) || ArrayBuffer.isView(x);
 }
 
