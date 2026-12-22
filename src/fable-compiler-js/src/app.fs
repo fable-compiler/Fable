@@ -212,6 +212,9 @@ let printErrors showWarnings (errors: Fable.Standalone.Error[]) =
         errors |> Array.iter printError
         failwith "Too many errors."
 
+[<Emit("process.exitCode = $0")>]
+let private setExitCode (code: int) : unit = jsNative
+
 let runAsync computation =
     async {
         try
@@ -219,6 +222,7 @@ let runAsync computation =
         with ex ->
             printfn $"ERROR: %s{ex.Message}"
             printfn $"%s{ex.StackTrace}"
+            setExitCode 1
     }
     |> Async.StartImmediate
 
@@ -462,5 +466,7 @@ let main argv =
     with ex ->
         printfn $"ERROR: %s{ex.Message}"
         printfn $"%s{ex.StackTrace}"
+        // Node ignores the value returned by the entry point
+        setExitCode 1
 
     0
