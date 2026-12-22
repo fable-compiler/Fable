@@ -364,6 +364,15 @@ let tests =
             | U2.Case2 s -> "s: " + s
         U2.Case2 "foo" |> strify |> equal "s: foo"
         U2.Case1 42 |> strify |> equal "i: 42"
+
+    testCase "Array type tests on erased unions work" <| fun () ->
+        let sumFloats (x: U2<bool, float[]>) =
+            match x with
+            | U2.Case1 b -> if b then 1. else 0.
+            | U2.Case2 xs -> Array.sum xs
+
+        U2.Case1 true |> sumFloats |> equal 1.
+        U2.Case2 [| 1.5; 2. |] |> sumFloats |> equal 3.5
     #endif
 
     testCase "Case testing with erased unions works" <| fun () ->
