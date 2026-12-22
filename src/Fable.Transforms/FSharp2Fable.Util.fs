@@ -907,8 +907,8 @@ module Helpers =
         FsMemberFunctionOrValue.DisplayName memb
 
     let isUsedName (ctx: Context) name =
-        ctx.UsedNamesInRootScope.Contains name
-        || ctx.UsedNamesInDeclarationScope.Contains name
+        ctx.UsedNamesInDeclarationScope.Contains name
+        || ctx.UsedNamesInRootScope.Contains name
 
     let getIdentUniqueName (com: Compiler) (ctx: Context) name =
         // Reserve the emitted Python name so tuple-match temporaries cannot shadow
