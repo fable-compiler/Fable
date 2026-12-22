@@ -1501,8 +1501,8 @@ let objects (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
     | "Equals", Some(MaybeCasted arg1), [ MaybeCasted arg2 ]
     | "Equals", None, [ MaybeCasted arg1; MaybeCasted arg2 ] ->
         match arg1.Type, arg2.Type with
-        | Array _, _
-        | _, Array _ -> referenceEquals com ctx r arg1 arg2 |> Some
+        | (Array _ | MultiArray _), _
+        | _, (Array _ | MultiArray _) -> referenceEquals com ctx r arg1 arg2 |> Some
         | _ -> TypeCast(arg2, arg1.Type) |> equals com ctx r arg1 |> Some
     | "GetHashCode", Some arg, _ -> objectHash com ctx r t arg |> Some
     | "GetType", Some arg, _ ->

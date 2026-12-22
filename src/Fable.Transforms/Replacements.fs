@@ -2281,8 +2281,8 @@ let objects (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
     | "Equals", Some(MaybeCasted arg1), [ MaybeCasted arg2 ]
     | "Equals", None, [ MaybeCasted arg1; MaybeCasted arg2 ] ->
         match arg1.Type, arg2.Type with
-        | Array _, _
-        | _, Array _ -> makeEqOp r arg1 arg2 BinaryEqual |> Some
+        | (Array _ | MultiArray _), _
+        | _, (Array _ | MultiArray _) -> makeEqOp r arg1 arg2 BinaryEqual |> Some
         | _ -> equals com ctx r true arg1 arg2 |> Some
     | "GetHashCode", Some arg, _ -> identityHash com r arg |> Some
     | "GetType", Some arg, _ ->

@@ -148,3 +148,7 @@ let ``test Array2D reflection works`` () =
     typeof<int[,]>.GetElementType() |> equal typeof<int>
     typeof<int[,]> = typeof<int[]> |> equal false
     typeof<int[,]>.Name |> equal "Int32[,]"
+
+[<Fact>]
+let ``test Array2D.Equals compares by reference`` () =
+    (array2D [ [1] ]).Equals(array2D [ [1] ]) |> equal false

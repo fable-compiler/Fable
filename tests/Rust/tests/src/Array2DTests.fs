@@ -131,3 +131,7 @@ let ``test Array2D can be used in generic functions`` () =
 [<Fact>]
 let ``test Array2D can be printed with %A`` () =
     sprintf "%A" (array2D [ [1; 2]; [3; 4] ]) |> equal "[[1; 2]\n [3; 4]]"
+
+[<Fact>]
+let ``test Array2D.Equals compares by reference`` () =
+    (array2D [ [1] ]).Equals(array2D [ [1] ]) |> equal false

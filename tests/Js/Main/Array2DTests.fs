@@ -138,4 +138,7 @@ let tests =
         dic.[array2D [ [1] ]] <- 1
         dic.[array2D [ [1] ]] <- 2
         dic.Count |> equal 2
+
+    testCase "Array2D.Equals compares by reference" <| fun () ->
+        (array2D [ [1] ]).Equals(array2D [ [1] ]) |> equal false
   ]
