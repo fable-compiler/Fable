@@ -2277,6 +2277,13 @@ module Util =
             { info with Args = [ Fable.Value(Fable.NewArray(values, typ, Fable.ResizeArray), r) ] }
         | _ -> info
 
+    // Must match the Emit template of JS.spreadFunc in Fable.Core.JS.fs
+    let typeSpreadFuncMacro (com: IBabelCompiler) (macro: string) =
+        match macro with
+        | "function (...args) { return $0(args) }" when com.Options.Language = TypeScript ->
+            "function (...args: any[]) { return $0(args) }"
+        | _ -> macro
+
     let transformEmit (com: IBabelCompiler) ctx range (info: Fable.EmitInfo) =
         match info.CallInfo.Tags with
         | Fable.Tags.Contains "topDirectiveProloge" ->
@@ -2287,7 +2294,7 @@ module Util =
             let info =
                 { info with CallInfo = unwrapTypedArrayConstructorArg info.Macro info.CallInfo }
 
-            let macro = stripImports com ctx range info.Macro
+            let macro = stripImports com ctx range info.Macro |> typeSpreadFuncMacro com
             let info = info.CallInfo
 
             let thisArg =
