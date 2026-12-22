@@ -328,6 +328,8 @@ let parseFiles projectFileName options =
 
         async {
             for fileName in fileNames do
+                // Resume from a microtask, or the continuations of the previous files stay on the stack
+                do! Async.AwaitPromise(JS.Constructors.Promise.resolve ())
 
                 // transform F# AST to target language AST
                 let res, ms2 = measureTime parseFable (parseRes, fileName)
