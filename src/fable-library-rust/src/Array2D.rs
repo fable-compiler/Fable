@@ -108,8 +108,8 @@ pub mod Array2D_ {
         from_rows(seq_to_iter(rows).map(|row| list_to_array(row).to_vec()).collect())
     }
 
-    pub fn toArray<T: Clone>(source: Array2D<T>) -> Array<T> {
-        array_from(source.data.iter().cloned().collect())
+    pub fn asArray<T: Clone>(source: Array2D<T>) -> Array<T> {
+        source.data.clone()
     }
 
     pub fn length<T: Clone>(source: Array2D<T>) -> i32 {

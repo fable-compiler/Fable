@@ -1691,7 +1691,7 @@ module Util =
         | Replacements.Util.IsEntity (Types.icollectionGeneric) _, IEnumerable _
         | Fable.Array _, IEnumerable _ -> makeLibCall com ctx None "Seq" "ofArray" [ expr ]
         | Fable.MultiArray _, IEnumerable _ ->
-            let ar = makeLibCall com ctx None "Array2D" "toArray" [ expr ]
+            let ar = makeLibCall com ctx None "Array2D" "asArray" [ expr ]
             makeLibCall com ctx None "Seq" "ofArray" [ ar ]
         | Fable.List _, IEnumerable _ -> makeLibCall com ctx None "Seq" "ofList" [ expr ]
         | Fable.String, IEnumerable _ ->

@@ -378,7 +378,7 @@ let toSeq com t (expr: Expr) =
     | Array _ -> libCall com None t "Seq" "ofArray" [ expr ]
     | MultiArray(elemType, _) ->
         let ar =
-            libCall com None (Array(elemType, MutableArray)) "Array2D" "toArray" [ expr ]
+            libCall com None (Array(elemType, MutableArray)) "Array2D" "asArray" [ expr ]
 
         libCall com None t "Seq" "ofArray" [ ar ]
     | Builtin(FSharpMap _) -> libCall com None t "Map" "toEnumerable" [ expr ]

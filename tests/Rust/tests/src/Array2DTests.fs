@@ -135,3 +135,10 @@ let ``test Array2D can be printed with %A`` () =
 [<Fact>]
 let ``test Array2D.Equals compares by reference`` () =
     (array2D [ [1] ]).Equals(array2D [ [1] ]) |> equal false
+
+[<Fact>]
+let ``test Array2D sequences see later changes`` () =
+    let a = array2D [ [1; 2] ]
+    let s = Seq.cast<int> a
+    a.[0, 0] <- 3
+    List.ofSeq s |> equal [3; 2]
