@@ -30,6 +30,7 @@ let allTests =
     // Import.tests
     // JsInterop.tests
     LiteTsInterop.tests
+    ListCollector.tests
     Lists.tests
     Maps.tests
     Misc.tests

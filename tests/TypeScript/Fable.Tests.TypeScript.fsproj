@@ -52,7 +52,7 @@
     <!-- <Compile Include="../Js/Main/ImportTests.fs" /> -->
     <Compile Include="../Js/Main/InlineIfLambdaTests.fs" />
     <!-- <Compile Include="../Js/Main/JsInteropTests.fs" /> -->
-    <!-- <Compile Include="../Js/Main/ListCollectorTests.fs" /> -->
+    <Compile Include="../Js/Main/ListCollectorTests.fs" />
     <Compile Include="../Js/Main/ListTests.fs" />
     <Compile Include="../Js/Main/MapTests.fs" />
     <Compile Include="../Js/Main/MiscTestsHelper.fs" />
