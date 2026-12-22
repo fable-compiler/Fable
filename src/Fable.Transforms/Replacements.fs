@@ -1491,7 +1491,7 @@ let makePojoFromLambda com (arg: Expr) =
             else
                 root.Children |> Seq.map mapToExpression |> Seq.toList |> Some
     | _ -> None
-    |> Option.map (fun members -> ObjectExpr(members, typ, None))
+    |> Option.map (fun members -> TypeCast(ObjectExpr(members, Any, None), typ))
     |> Option.defaultWith (fun () ->
         // TODO: Do we want to support nested getters here too?
         // This could be complex because here the user can mix any code
@@ -1730,8 +1730,8 @@ let fableCoreLib (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Exp
                             errors
                             |> List.iter (fun (range, error) -> addWarning com ctx.InlinePath range error)
 
-                            Some arg
-                        | Ok() -> Some arg
+                            TypeCast(arg, t) |> Some
+                        | Ok() -> TypeCast(arg, t) |> Some
                 else
                     Some arg
             | _ -> Some arg
@@ -1778,7 +1778,7 @@ let fableCoreLib (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Exp
                 |> addError com ctx.InlinePath r
 
                 None
-        | "createEmpty", _ -> typedObjExpr t [] |> Some
+        | "createEmpty", _ -> TypeCast(objExpr [], t) |> Some
         // Deprecated methods
         | "ofJson", _ -> Helper.GlobalCall("JSON", t, args, memb = "parse", ?loc = r) |> Some
         | "toJson", _ -> Helper.GlobalCall("JSON", t, args, memb = "stringify", ?loc = r) |> Some
