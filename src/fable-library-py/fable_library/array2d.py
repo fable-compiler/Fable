@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from .array_ import Array, of_seq
+from .array_ import equals_with as array_equals_with
 from .array_ import initialize as array_initialize
 from .array_ import map as array_map
 from .array_ import zero_create as array_zero_create
@@ -76,6 +77,18 @@ class Array2D[T](EnumerableBase[T]):
             "[" + "; ".join(item_to_string(self[i, j]) for j in range(self.length2)) + "]" for i in range(self.length1)
         )
         return "[" + "\n ".join(rows) + "]"
+
+
+def equals_with[T](equals: Callable[[T, T], bool], source1: Array2D[T] | None, source2: Array2D[T] | None) -> bool:
+    if source1 is None:
+        return source2 is None
+    if source2 is None:
+        return False
+    return (
+        source1.length1 == source2.length1
+        and source1.length2 == source2.length2
+        and array_equals_with(equals, source1.data, source2.data)
+    )
 
 
 def _check_length(name: str, length: int) -> None:

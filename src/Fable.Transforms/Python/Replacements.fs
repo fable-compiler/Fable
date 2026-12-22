@@ -674,6 +674,11 @@ let rec equals (com: ICompiler) ctx r equal (left: Expr) (right: Expr) =
 
         Helper.LibCall(com, "array", "equals_with", Boolean, [ f; left; right ], ?loc = r)
         |> is equal
+    | MultiArray(t, _) ->
+        let f = makeEqualityFunction com ctx t
+
+        Helper.LibCall(com, "array2d", "equals_with", Boolean, [ f; left; right ], ?loc = r)
+        |> is equal
     | List _ ->
         Helper.LibCall(com, "util", "equals", Boolean, [ left; right ], ?loc = r)
         |> is equal

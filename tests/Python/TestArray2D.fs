@@ -106,6 +106,10 @@ let ``test Array2D structural equality and comparison work`` () =
     hash a = hash b |> equal true
 
 [<Fact>]
+let ``test Array2D equality keeps the equality of its items`` () =
+    array2D [ [ ResizeArray [1] ] ] = array2D [ [ ResizeArray [1] ] ] |> equal false
+
+[<Fact>]
 let ``test Array2D slices work`` () =
     let a = array2D [ [1; 2; 3]; [4; 5; 6]; [7; 8; 9] ]
     a.[1, *] |> equal [|4; 5; 6|]
