@@ -147,6 +147,12 @@ let tests =
     testCase "Array2D.Equals compares by reference" <| fun () ->
         (array2D [ [1] ]).Equals(array2D [ [1] ]) |> equal false
 
+    testCase "Array2D.GetHashCode does not change when an item changes" <| fun () ->
+        let a = array2D [ [1] ]
+        let h = a.GetHashCode()
+        a.[0, 0] <- 2
+        a.GetHashCode() |> equal h
+
     testCase "Array2D option can hold null" <| fun () ->
         let a: int[,] option = makeSome null
         match a with
