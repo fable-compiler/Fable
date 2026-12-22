@@ -1105,6 +1105,7 @@ module AST =
         | Regex
         | MetaType
         | Array _
+        | MultiArray _
         | DelegateType _ -> true
         | _ -> false
 

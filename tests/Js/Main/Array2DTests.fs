@@ -2,6 +2,8 @@ module Fable.Tests.Array2D
 
 open Util.Testing
 
+let makeSome (x: 'T) = Some x
+
 let tests =
   testList "Array2D" [
     testCase "Array2D.zeroCreate and create work" <| fun () ->
@@ -141,4 +143,11 @@ let tests =
 
     testCase "Array2D.Equals compares by reference" <| fun () ->
         (array2D [ [1] ]).Equals(array2D [ [1] ]) |> equal false
+
+    testCase "Array2D option can hold null" <| fun () ->
+        let a: int[,] option = makeSome null
+        match a with
+        | Some v -> isNull v
+        | None -> false
+        |> equal true
   ]
