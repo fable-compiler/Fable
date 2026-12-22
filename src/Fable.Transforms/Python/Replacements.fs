@@ -591,6 +591,7 @@ let identityHash com r (arg: Expr) =
         // These are only used for structural hashing
         // | Array _ -> "arrayHash"
         // | Builtin (BclDateTime|BclDateTimeOffset) -> "dateHash"
+        | MultiArray _ -> "physicalHash"
         | DeclaredType _ -> "safeHash"
         | _ -> "identityHash"
 

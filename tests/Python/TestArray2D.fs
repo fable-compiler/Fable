@@ -158,5 +158,12 @@ let ``test Array2D.Equals compares by reference`` () =
     (array2D [ [1] ]).Equals(array2D [ [1] ]) |> equal false
 
 [<Fact>]
+let ``test Array2D.GetHashCode does not change when an item changes`` () =
+    let a = array2D [ [1] ]
+    let h = a.GetHashCode()
+    a.[0, 0] <- 2
+    a.GetHashCode() |> equal h
+
+[<Fact>]
 let ``test Array2D is not equal to an array`` () =
     box [| 1 |] = box (array2D [ [1] ]) |> equal false
