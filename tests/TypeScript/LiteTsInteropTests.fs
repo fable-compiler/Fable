@@ -270,6 +270,10 @@ let tests =
         let attached = MangleAbstractClasses.AttachedImpl()
         MangleAbstractClasses.useAttached attached |> equal 4
         attached?Run(2) |> equal 5
+
+    testCase "JS.spreadFunc passes all arguments as an array" <| fun () ->
+        let count = JS.spreadFunc(fun args -> box args.Length)
+        count.apply(null, [| 1; 2; 3 |]) |> equal (box 3)
     #endif
 
     testCase "Mangled static abstract members can be called through a type parameter" <| fun () ->
