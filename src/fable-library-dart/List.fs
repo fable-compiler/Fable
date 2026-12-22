@@ -477,7 +477,8 @@ let mapFold<'T, 'State, 'Result> (mapping: 'State -> 'T -> 'Result * 'State) (st
     root.Tail, state
 
 let mapFoldBack<'T, 'State, 'Result> (mapping: 'T -> 'State -> 'Result * 'State) (xs: 'T list) (state: 'State) =
-    mapFold (fun acc x -> mapping x acc) state (reverse xs)
+    let results, state = mapFold (fun acc x -> mapping x acc) state (reverse xs)
+    reverse results, state
 
 let tryPick f xs =
     let rec loop (xs: 'T list) =
