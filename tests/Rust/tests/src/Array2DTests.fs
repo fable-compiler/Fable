@@ -34,6 +34,7 @@ let ``test array2D works`` () =
     let empty: int[,] = array2D ([]: int list list)
     empty.Length |> equal 0
 
+#if !NO_STD_NO_EXCEPTIONS
 [<Fact>]
 let ``test Array2D access out of bounds throws`` () =
     let a = Array2D.zeroCreate<int> 2 3
@@ -41,6 +42,7 @@ let ``test Array2D access out of bounds throws`` () =
     fails (fun () -> a.[0, 3]) |> equal true
     fails (fun () -> (Array2D.zeroCreate<int> -1 2).Length) |> equal true
     fails (fun () -> (array2D [ [1]; [1; 2] ]).Length) |> equal true
+#endif
 
 [<Fact>]
 let ``test Array2D map and mapi work`` () =
@@ -76,8 +78,10 @@ let ``test Array2D blit works`` () =
     let b = Array2D.zeroCreate<int> 3 3
     Array2D.blit a 0 1 b 1 0 2 2
     b |> equal (array2D [ [0; 0; 0]; [2; 3; 0]; [5; 6; 0] ])
+#if !NO_STD_NO_EXCEPTIONS
     let fails = try Array2D.blit a 1 1 b 0 0 2 2; false with _ -> true
     equal true fails
+#endif
 
 [<Fact>]
 let ``test Array2D bounds and lengths work`` () =
