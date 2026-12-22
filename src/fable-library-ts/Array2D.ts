@@ -9,6 +9,7 @@ import {
   compare,
   compareArrays,
   equalArrays,
+  equalArraysWith,
   IComparable,
   IHashable,
   MutableArray,
@@ -61,6 +62,14 @@ export class Array2D<T> implements Iterable<T>, IComparable<Array2D<T>>, IHashab
     }
     return `[${rows.join("\n ")}]`;
   }
+}
+
+export function equalsWith<T>(equals: (x: T, y: T) => boolean, source1: Nullable<Array2D<T>>, source2: Nullable<Array2D<T>>): boolean {
+  if (source1 == null) { return source2 == null; }
+  if (source2 == null) { return false; }
+  return source1.length1 === source2.length1
+    && source1.length2 === source2.length2
+    && equalArraysWith(source1.data, source2.data, equals);
 }
 
 function checkLength(name: string, length: number) {
