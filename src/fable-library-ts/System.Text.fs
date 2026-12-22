@@ -74,6 +74,10 @@ type StringBuilder(value: string, capacity: int) =
         buf.Add(string<float> o)
         x
 
+    member x.Append(o: decimal) =
+        buf.Add(string<decimal> o)
+        x
+
     member x.Append(o: bool) =
         buf.Add(string<bool> o)
         x
@@ -86,8 +90,16 @@ type StringBuilder(value: string, capacity: int) =
         buf.Add(System.String(cs))
         x
 
+    member x.Append(cs: char[], startIndex: int, charCount: int) =
+        buf.Add(System.String(cs, startIndex, charCount))
+        x
+
     member x.Append(s: StringBuilder) =
         buf.Add(s.ToString())
+        x
+
+    member x.Append(s: StringBuilder, startIndex: int, count: int) =
+        buf.Add(s.ToString(startIndex, count))
         x
 
     member x.AppendFormat(fmt: string, o: obj) =
