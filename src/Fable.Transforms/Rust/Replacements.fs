@@ -617,6 +617,7 @@ let compare (com: ICompiler) ctx r (left: Expr) (right: Expr) =
     | Builtin(FSharpChoice _ | FSharpResult _) -> libCall com r t "Native" "compare" [ left; right ]
     | Builtin kind -> libCall com r t (coreModFor kind) "compareTo" [ left; right ]
     | Array _ -> libCall com r t "Array" "compareTo" [ left; right ]
+    | MultiArray _ -> libCall com r t "Array2D" "compareTo" [ left; right ]
     | List _ -> libCall com r t "List" "compareTo" [ left; right ]
     | IEnumerable -> libCall com r t "Seq" "compareTo" [ left; right ]
     | _ -> libCall com r t "Native" "compare" [ left; right ]

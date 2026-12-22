@@ -2,7 +2,7 @@ pub mod Array2D_ {
     use crate::Global_::SR::{arraysHadDifferentLengths, indexOutOfBounds, inputMustBeNonNegative};
     use crate::List_::{toArray as list_to_array, List};
     use crate::NativeArray_::{array_from, Array};
-    use crate::Native_::{seq_to_iter, Func1, Func2, Func3, Hashable, LrcPtr, Seq, Vec};
+    use crate::Native_::{compare, seq_to_iter, Func1, Func2, Func3, Hashable, LrcPtr, Seq, Vec};
 
     // The derived ordering compares the lengths before the items, like .NET
     #[derive(Clone, Default, Eq, Hash, PartialEq, PartialOrd, Ord)]
@@ -57,6 +57,24 @@ pub mod Array2D_ {
             let sizes = self.length1.wrapping_mul(31).wrapping_add(self.length2);
             sizes.wrapping_mul(31).wrapping_add(self.data.getHashCode())
         }
+    }
+
+    pub fn compareTo<T: Clone + PartialOrd>(source1: Array2D<T>, source2: Array2D<T>) -> i32 {
+        let res = compare(source1.length1, source2.length1);
+        if res != 0 {
+            return res;
+        }
+        let res = compare(source1.length2, source2.length2);
+        if res != 0 {
+            return res;
+        }
+        for (x, y) in source1.data.iter().zip(source2.data.iter()) {
+            let res = compare(x, y);
+            if res != 0 {
+                return res;
+            }
+        }
+        0
     }
 
     fn from_fn<T: Clone>(length1: i32, length2: i32, f: impl Fn(i32, i32) -> T) -> Array2D<T> {
