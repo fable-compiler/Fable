@@ -1004,6 +1004,10 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
 
     match i.CompiledName, args with
     | ("DefaultArg" | "DefaultValueArg"), [ option; defValue ] -> defaultValue com ctx r t defValue option
+    | "PrintValue", [ arg ] ->
+        Helper.LibCall(com, "Console", "write", t, [ toString com ctx r [ arg ] ], ?loc = r)
+        |> Some
+    | "PrintValueLine", [ arg ] -> Helper.GlobalCall("print", t, [ toString com ctx r [ arg ] ], ?loc = r) |> Some
     | "DefaultAsyncBuilder", _ -> makeImportLib com t "singleton" "AsyncBuilder" |> Some
     | "KeyValuePattern", [ arg ] -> Helper.LibCall(com, "Types", "mapEntryToTuple", t, [ arg ], ?loc = r) |> Some
     // Erased operators.

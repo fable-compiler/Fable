@@ -54,6 +54,10 @@ let tests() =
         'A' + 'B' |> int |> equal 131
         'A' + char 7 |> int |> equal 72
 
+    testCase "print and printn work" <| fun () ->
+        print "Hello "
+        printn "print"
+
     // testCase "Char subtraction works" <| fun _ ->
     //     'B' - 'A' |> int |> equal 1
     //     char 9 - char 7 |> int |> equal 2

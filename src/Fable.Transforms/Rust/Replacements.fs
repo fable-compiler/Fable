@@ -1289,6 +1289,8 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
             | Some value -> Some value
             | None -> Some defValue
         | _ -> makeLibCall com r t i "Option" "defaultArg" args |> Some
+    | "PrintValue", [ arg ] -> "printf!" |> emitFormat com r t [ toString com ctx r [ arg ] ] |> Some
+    | "PrintValueLine", [ arg ] -> "printfn!" |> emitFormat com r t [ toString com ctx r [ arg ] ] |> Some
     | "DefaultAsyncBuilder", _ -> makeImportLib com t "singleton" "AsyncBuilder" |> Some
     // Erased operators.
     // Rust compiles KeyValuePair as a struct tuple, but the KeyValue active pattern expects a regular tuple.

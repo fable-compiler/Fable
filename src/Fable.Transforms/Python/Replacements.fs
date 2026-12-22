@@ -1184,6 +1184,10 @@ let operators (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr o
         | _ ->
             Helper.LibCall(com, "option", "defaultArg", t, args, i.SignatureArgTypes, ?loc = r)
             |> Some
+    | "PrintValue", [ arg ] -> emitExpr r t [ stringOperator com ctx r [ arg ] ] "print($0, end=\"\")" |> Some
+    | "PrintValueLine", [ arg ] ->
+        Helper.GlobalCall("print", t, [ stringOperator com ctx r [ arg ] ], ?loc = r)
+        |> Some
     | "DefaultAsyncBuilder", _ -> makeImportLib com t "singleton" "async_builder" |> Some
     // Erased operators.
     // KeyValuePair is already compiled as a tuple

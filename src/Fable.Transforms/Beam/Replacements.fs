@@ -345,6 +345,15 @@ let private operators
     | ("DefaultArg" | "DefaultValueArg"), [ opt; defValue ] ->
         Helper.LibCall(com, "fable_option", "default_value", _t, [ opt; defValue ])
         |> Some
+    | ("PrintValue" | "PrintValueLine" as meth), [ arg ] ->
+        let writer =
+            if meth = "PrintValue" then
+                "console_write"
+            else
+                "console_writeline"
+
+        stringOperator com r String arg
+        |> Option.map (fun text -> Helper.LibCall(com, "fable_string", writer, _t, [ text ], ?loc = r))
     | "FailWith", [ msg ] -> makeThrow r _t msg |> Some
     | "InvalidOp", [ msg ] ->
         makeThrow r _t (emitExpr r Any [ msg ] "#{exn_type => invalid_operation_exception, message => $0}")

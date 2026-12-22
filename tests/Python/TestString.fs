@@ -1185,6 +1185,11 @@ let ``test printing strings with unicode characters`` () =
     printfn "🚀 printing unicode ..."
 
 [<Fact>]
+let ``test print and printn work`` () =
+    print "Hello "
+    printn "print"
+
+[<Fact>]
 let ``test calling ToString(CultureInfo.InvariantCulture) works`` () =
     (1).ToString(CultureInfo.InvariantCulture) |> equal "1"
     (7923209L).ToString(CultureInfo.InvariantCulture) |> equal "7923209"

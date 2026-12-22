@@ -23,5 +23,9 @@ let tests =
         testCase "Console.Out.WriteLine works" <| fun () -> Console.Out.WriteLine("Hello stdout")
 
         testCase "Console.Error.WriteLine works" <| fun () -> Console.Error.WriteLine("Hello stderr")
+
+        testCase "print and printn work" <| fun () ->
+            print "Hello "
+            printn "print"
         #endif
     ]
