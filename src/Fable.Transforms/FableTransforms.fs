@@ -337,7 +337,7 @@ let private isIdentInLoop identName body =
 
 // A false positive is harmless
 let private emitMayRepeatCode =
-    Regex(@"[{|]|=>|\b(for|while|lambda|fun|function)\b")
+    Regex(@"[{|]|=>|\b(for|while|lambda|def|fun|function)\b")
 
 let private isIdentRepeatedInEmit identName body =
     let isArgRepeated (macro: string) argIndex =
