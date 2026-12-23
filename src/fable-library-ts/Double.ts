@@ -14,8 +14,92 @@ const charMinus = 45;
 const charDot = 46;
 const charZero = 48;
 const charNine = 57;
+const charLowerB = 98;
+const charLowerE = 101;
+const charLowerO = 111;
+const charLowerX = 120;
 
-// Returns NaN unless the string is an optional sign, digits and at most one decimal point, which JS reads like .NET
+// Each power is exact, so multiplying or dividing an integer below 2^53 by one of them rounds once, like .NET
+const exactPowersOf10 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22];
+
+const maxExactDigits = 15;
+
+function isDigit(c: number): boolean {
+  return c >= charZero && c <= charNine;
+}
+
+// Number() also reads white space, Infinity and the 0x, 0b and 0o prefixes
+function parseDecimalWithNumber(str: string): number {
+  const value = Number(str);
+  if (Number.isNaN(value)) {
+    return NaN;
+  }
+  const first = str.charCodeAt(0);
+  const last = str.charCodeAt(str.length - 1);
+  const second = str.charCodeAt(1) | 32;
+  return (isDigit(first) || first === charPlus || first === charMinus || first === charDot)
+    && (isDigit(last) || last === charDot)
+    && second !== charLowerX && second !== charLowerB && second !== charLowerO
+    ? value
+    : NaN;
+}
+
+function parseDecimal(str: string, allowExponent: boolean): number {
+  const len = str.length;
+  let i = 0;
+  let c = str.charCodeAt(0);
+  const negative = c === charMinus;
+  if (negative || c === charPlus) {
+    c = str.charCodeAt(++i);
+  }
+  let mantissa = 0;
+  let digits = 0;
+  let scale = 0;
+  while (isDigit(c)) {
+    mantissa = mantissa * 10 + (c - charZero);
+    digits++;
+    c = str.charCodeAt(++i);
+  }
+  if (c === charDot) {
+    c = str.charCodeAt(++i);
+    while (isDigit(c)) {
+      mantissa = mantissa * 10 + (c - charZero);
+      digits++;
+      scale--;
+      c = str.charCodeAt(++i);
+    }
+  }
+  if (digits === 0) {
+    return NaN;
+  }
+  if (allowExponent && (c | 32) === charLowerE) {
+    c = str.charCodeAt(++i);
+    const negativeExponent = c === charMinus;
+    if (negativeExponent || c === charPlus) {
+      c = str.charCodeAt(++i);
+    }
+    let exponent = 0;
+    let exponentDigits = 0;
+    while (isDigit(c)) {
+      exponent = exponent * 10 + (c - charZero);
+      exponentDigits++;
+      c = str.charCodeAt(++i);
+    }
+    if (exponentDigits === 0) {
+      return NaN;
+    }
+    scale += negativeExponent ? -exponent : exponent;
+  }
+  if (i !== len) {
+    return NaN;
+  }
+  if (digits <= maxExactDigits && scale >= -22 && scale <= 22) {
+    const value = scale < 0 ? mantissa / exactPowersOf10[-scale] : mantissa * exactPowersOf10[scale];
+    return negative ? -value : value;
+  }
+  return Number(str);
+}
+
 function parsePlainDecimal(str: string, style: number): number {
   if ((style & (plainDecimalStyles | NumberStyles.AllowHexSpecifier)) !== plainDecimalStyles) {
     return NaN;
@@ -23,40 +107,32 @@ function parsePlainDecimal(str: string, style: number): number {
   if (typeof str !== "string") {
     return NaN;
   }
-  const len = str.length;
-  const first = str.charCodeAt(0);
-  let digits = 0;
-  let points = 0;
-  const signed = first === charPlus || first === charMinus;
-  for (let i = signed ? 1 : 0; i < len; i++) {
-    const c = str.charCodeAt(i);
-    if (c >= charZero && c <= charNine) {
-      digits++;
-    } else if (c === charDot && points === 0) {
-      points = 1;
-    } else {
-      return NaN;
-    }
+  const allowExponent = (style & NumberStyles.AllowExponent) !== 0;
+  return allowExponent && str.length > maxExactDigits + 1 ? parseDecimalWithNumber(str) : parseDecimal(str, allowExponent);
+}
+
+function parseWithStyle(str: string, style: number): number | undefined {
+  const plain = parsePlainDecimal(str, style);
+  if (!Number.isNaN(plain)) {
+    return plain;
   }
-  return digits > 0 ? Number(str) : NaN;
+  const parts = splitNumber(str, style);
+  if (parts !== undefined) {
+    const value = Number.parseFloat(parts.digits);
+    return parts.negative ? -value : value;
+  }
+  const symbol = symbolRegex.exec(str);
+  if (symbol != null) {
+    return symbol[1] == null ? NaN : symbol[1] === "-" ? -Infinity : Infinity;
+  }
+  return undefined;
 }
 
 export function tryParse(str: string, style: number, defValue: FSharpRef<number>): boolean {
   if (str != null) {
-    const plain = parsePlainDecimal(str, style);
-    if (!Number.isNaN(plain)) {
-      defValue.contents = plain;
-      return true;
-    }
-    const parts = splitNumber(str, style);
-    if (parts !== undefined) {
-      const value = Number.parseFloat(parts.digits);
-      defValue.contents = parts.negative ? -value : value;
-      return true;
-    }
-    const symbol = symbolRegex.exec(str);
-    if (symbol != null) {
-      defValue.contents = symbol[1] == null ? NaN : symbol[1] === "-" ? -Infinity : Infinity;
+    const value = parseWithStyle(str, style);
+    if (value !== undefined) {
+      defValue.contents = value;
       return true;
     }
   }
@@ -65,20 +141,14 @@ export function tryParse(str: string, style: number, defValue: FSharpRef<number>
 }
 
 export function parse(str: string, style: number = defaultStyle): number {
-  if (str != null) {
-    const plain = parsePlainDecimal(str, style);
-    if (!Number.isNaN(plain)) {
-      return plain;
-    }
-  }
-  const defValue = new FSharpRef(0);
-  if (tryParse(str, style, defValue)) {
-    return defValue.contents;
-  } else if (str == null) {
+  if (str == null) {
     throw ArgumentNullException_$ctor_Z721C83C5("s");
-  } else {
+  }
+  const value = parseWithStyle(str, style);
+  if (value === undefined) {
     throw FormatException_$ctor_Z721C83C5(`The input string '${str}' was not in a correct format.`);
   }
+  return value;
 }
 
 export function tryParseSingle(str: string, style: number, defValue: FSharpRef<number>): boolean {
@@ -94,7 +164,8 @@ export function parseSingle(str: string, style?: number): number {
 }
 
 export function parseIgnoringUnderscores(str: string): number {
-  return parse(str == null || (typeof str === "string" && !str.includes("_")) ? str : str.replace(/_/g, ""), NumberStyles.Float);
+  const plain = parsePlainDecimal(str, NumberStyles.Float);
+  return !Number.isNaN(plain) ? plain : parse(str == null || (typeof str === "string" && !str.includes("_")) ? str : str.replace(/_/g, ""), NumberStyles.Float);
 }
 
 // JS Number.isFinite function evals false for NaN

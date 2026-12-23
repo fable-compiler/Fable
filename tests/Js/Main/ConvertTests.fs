@@ -111,6 +111,14 @@ let tests =
         for s in [ "0x10"; "0X1A"; "0b101"; "0o7"; "\u00a01"; "\ufeff1"; "1\ufeff"; "\u20281"; "\u30001"; "1\u0000 "; "\u00001"; "1e"; "e5"; "."; "+"; "\uff11" ] do
             (fun () -> parse s) |> throwsAnyError
 
+    testCase "System.Double.Parse reads decimal strings like .NET" <| fun () ->
+        let parse (s: string) = Double.Parse(s, CultureInfo.InvariantCulture)
+        parse "0.3" |> equal 0.3
+        parse "90071992547409.93" |> equal 90071992547409.93
+        parse "123456789012345e-22" |> equal 123456789012345e-22
+        for s in [ "12345678901234567\u00a0"; "\ufeff12345678901234567"; "0x1234567890ABCDEF"; "0b10101010101010101"; "0o12345671234567123" ] do
+            (fun () -> parse s) |> throwsAnyError
+
     testCase "System.Double.Parse accepts the NaN and infinity symbols ignoring case" <| fun () ->
         let parse (s: string) = Double.Parse(s, CultureInfo.InvariantCulture)
         for s in [ "NaN"; "nan"; "NAN"; "-NaN"; "+nan"; " NaN\n" ] do
