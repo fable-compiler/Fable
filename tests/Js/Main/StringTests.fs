@@ -1633,6 +1633,12 @@ let tests = testList "Strings" [
         float input.[0] |> equal 97.
         decimal (input.Chars(0)) |> equal 97M
 
+    testCase "Conversion of a let-bound indexed char to float keeps the fraction" <| fun () ->
+        let input = "a"
+        let c = input.[0]
+        float c / 2. |> equal 48.5
+        int c |> equal 97
+
     testCase "Conversion of indexed chars to numbers throws when index is out of bounds" <| fun () ->
         let mutable calls = 0
         let pick () =
