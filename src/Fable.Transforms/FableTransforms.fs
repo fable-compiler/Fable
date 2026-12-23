@@ -606,6 +606,68 @@ module private Transforms =
         | Value(NewOption(Some a, _, _), _), Value(NewOption(Some b, _, _), _) -> tryEqualsAtCompileTime a b
         | _ -> None
 
+    let private (|CharComparison|_|) (expr: Expr) =
+        match expr with
+        | Operation(Binary((AST.BinaryEqual | AST.BinaryUnequal | AST.BinaryLess | AST.BinaryLessOrEqual | AST.BinaryGreater | AST.BinaryGreaterOrEqual) as op,
+                           left,
+                           right),
+                    tags,
+                    t,
+                    r) ->
+            let makeCompare left right =
+                Operation(Binary(op, left, right), tags, t, r)
+
+            let charCode (c: char) r =
+                Value(NumberConstant(NumberValue.Int32(int c), NumberInfo.Empty), r)
+
+            match left, right with
+            | _, Value(CharConstant c, cr) -> Some(left, (fun left -> makeCompare left (charCode c cr)))
+            | Value(CharConstant c, cr), _ -> Some(right, (fun right -> makeCompare (charCode c cr) right))
+            | _ -> None
+        | _ -> None
+
+    let charCodeReads (com: Compiler) e =
+        let charCodeType = Number(AST.UInt16, NumberInfo.Empty)
+
+        match com.Options.Language, e with
+        | (JavaScript | TypeScript), CharComparison(StringCharRead(_, _, makeRead), makeCompare) ->
+            makeCompare (makeRead charCodeType)
+        | (JavaScript | TypeScript), Let({ Type = Char } as ident, StringCharRead(_, _, makeRead), body) when
+            not ident.IsMutable
+            ->
+            let read = makeRead charCodeType
+            let codeIdent = { ident with Type = charCodeType }
+            let isIdent (i: Ident) = i.Name = ident.Name
+
+            let body =
+                body
+                |> visitFromOutsideIn (
+                    function
+                    | Call(Get(IdentExpr i, FieldGet { Name = "charCodeAt" }, _, _),
+                           {
+                               ThisArg = None
+                               Args = [ Value(NumberConstant(NumberValue.Int32 0, _), _) ]
+                           },
+                           _,
+                           _) when isIdent i -> Some(IdentExpr codeIdent)
+                    | CharComparison(IdentExpr i, makeCompare) when isIdent i -> Some(makeCompare (IdentExpr codeIdent))
+                    | _ -> None
+                )
+
+            let usedAsChar =
+                body
+                |> deepExists (
+                    function
+                    | IdentExpr({ Type = Char } as i) -> isIdent i
+                    | _ -> false
+                )
+
+            if usedAsChar then
+                e
+            else
+                Let(codeIdent, read, body)
+        | _ -> e
+
     let operationReduction (_com: Compiler) e =
         match e with
         // TODO: Other binary operations and numeric types
@@ -1038,6 +1100,7 @@ let getTransformations (_com: Compiler) =
         // Make a new binding beta reduction pass after applying lambdas
         fun com e -> visitFromInsideOut (bindingBetaReduction com) e
         fun com e -> visitFromInsideOut (operationReduction com) e
+        fun com e -> visitFromInsideOut (charCodeReads com) e
         // Then apply uncurry optimizations
         // Functions passed as arguments in calls (but NOT in curried applications) are being uncurried so we have to re-curry them
         // The next steps will uncurry them again if they're immediately applied or passed again as call arguments

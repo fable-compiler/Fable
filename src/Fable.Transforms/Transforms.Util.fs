@@ -1518,6 +1518,49 @@ module AST =
 
     let getExpr r t left memb = Get(left, ExprGet memb, t, r)
 
+    [<Literal>]
+    let private IndexedReadOrFallbackMacro = "$0 ?? $1"
+
+    let makeIndexedReadOrFallback r t container idx fallback =
+        emitExpr r t [ getExpr None t container idx; fallback ] IndexedReadOrFallbackMacro
+
+    let (|IndexedReadOrFallback|_|) (expr: Expr) =
+        match expr with
+        | Emit({
+                   Macro = IndexedReadOrFallbackMacro
+                   CallInfo = { Args = [ Get(container, ExprGet idx, _, _); fallback ] }
+               },
+               _,
+               _) -> Some(container, idx, fallback)
+        | _ -> None
+
+    let (|StringCharRead|_|) (expr: Expr) =
+        let (|GetCharAtIndex|_|) =
+            function
+            | Call(Import({
+                              Selector = "getCharAtIndex"
+                              Kind = LibraryImport _
+                          } as info,
+                          _,
+                          importRange),
+                   callInfo,
+                   _,
+                   r) ->
+                match callInfo.ThisArg, callInfo.Args with
+                | Some str, [ idx ]
+                | None, [ str; idx ] ->
+                    let makeCharCodeRead t =
+                        Call(Import({ info with Selector = "getCharCodeAtIndex" }, Any, importRange), callInfo, t, r)
+
+                    Some(str, idx, makeCharCodeRead)
+                | _ -> None
+            | _ -> None
+
+        match expr with
+        | GetCharAtIndex read
+        | IndexedReadOrFallback(_, _, GetCharAtIndex read) -> Some read
+        | _ -> None
+
     let getOptionValue r t e = Get(e, OptionValue, t, r)
 
     let setExpr r left memb (value: Expr) =
