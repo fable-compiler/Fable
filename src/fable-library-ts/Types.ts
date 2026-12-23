@@ -64,27 +64,52 @@ export function unionToString(name: string, fields: any[]) {
   }
 }
 
-export abstract class Union<Tag extends number, Name extends string> implements IEquatable<Union<Tag, Name>>, IComparable<Union<Tag, Name>> {
+export type UnionField<Fields extends any[], Index extends string> = Index extends keyof Fields ? Fields[Index] : undefined;
+
+// Not a member of Union, because a member `fields` of an F# union can override the getter
+export function unionFields(x: any, count: number = x.$fieldCounts()[x.tag] ?? 0): any[] {
+  switch (count) {
+    case 0: return [];
+    case 1: return [x.$f0];
+    case 2: return [x.$f0, x.$f1];
+    case 3: return [x.$f0, x.$f1, x.$f2];
+    default: {
+      const fields = [x.$f0, x.$f1, x.$f2, x.$f3];
+      for (let i = 4; i < count; i++) {
+        fields.push(x["$f" + i]);
+      }
+      return fields;
+    }
+  }
+}
+
+export abstract class Union<Tag extends number, Name extends string, Fields extends any[] = any[]> implements IEquatable<Union<Tag, Name>>, IComparable<Union<Tag, Name>> {
   abstract readonly tag: Tag;
-  abstract readonly fields: any[];
   abstract cases(): string[];
+  abstract $fieldCounts(): number[];
+
+  public get fields(): Fields {
+    return unionFields(this) as Fields;
+  }
 
   public get name(): Name {
     return this.cases()[this.tag] as Name;
   }
 
   public toJSON() {
-    return this.fields.length === 0 ? this.name : [this.name].concat(this.fields);
+    const fields = unionFields(this);
+    return fields.length === 0 ? this.name : [this.name].concat(fields);
   }
 
   public toString() {
-    return unionToString(this.name, this.fields);
+    return unionToString(this.name, unionFields(this));
   }
 
   public GetHashCode() {
     let h = combineHashCode(0, numberHash(this.tag));
-    for (let i = 0; i < this.fields.length; i++) {
-      h = combineHashCode(h, structuralHash(this.fields[i]));
+    const fields = unionFields(this);
+    for (let i = 0; i < fields.length; i++) {
+      h = combineHashCode(h, structuralHash(fields[i]));
     }
     return h;
   }
@@ -95,7 +120,7 @@ export abstract class Union<Tag extends number, Name extends string> implements 
     } else if (this.constructor !== other.constructor) {
       return false;
     } else if (this.tag === other.tag) {
-      return equalArrays(this.fields, other.fields);
+      return equalArrays(unionFields(this), unionFields(other));
     } else {
       return false;
     }
@@ -107,7 +132,7 @@ export abstract class Union<Tag extends number, Name extends string> implements 
     } else if (this.constructor !== other.constructor) {
       return -1;
     } else if (this.tag === other.tag) {
-      return compareArrays(this.fields, other.fields);
+      return compareArrays(unionFields(this), unionFields(other));
     } else {
       return this.tag < other.tag ? -1 : 1;
     }

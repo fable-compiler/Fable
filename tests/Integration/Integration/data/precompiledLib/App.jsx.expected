@@ -12,5 +12,5 @@ export const doubled = Math.imul(21, 2);
 
 export const plain = plain_1(1);
 
-export const circles = circles_1(ofArray([new Shape(/* Circle */ 0, [1]), new Shape(/* Square */ 1, [2])]));
+export const circles = circles_1(ofArray([new Shape(/* Circle */ 0, 1), new Shape(/* Square */ 1, 2)]));
 

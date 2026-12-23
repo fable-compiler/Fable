@@ -1611,8 +1611,6 @@ let tests =
         compare (PPair(missing, 1.)) (PPair("a", 1.)) |> equal -1
         hash (PPair(missing, 1.)) |> equal (hash (PPair(null, 1.)))
 
-// The TypeScript output of the default value of a struct union has type errors.
-#if !FABLE_COMPILER_TYPESCRIPT
     testCase "Default values of a struct union support equality, comparison and hashing" <| fun () ->
         let d1 = Unchecked.defaultof<StructUnion>
         let d2 = (Array.zeroCreate<StructUnion> 1).[0]
@@ -1629,7 +1627,6 @@ let tests =
         equal true (r1 = r2)
         compare r1 r2 |> equal 0
         hash r1 |> equal (hash r2)
-#endif
 
     testCase "Multi-case unions of different types with the same shape are not equal" <| fun () ->
         structuralEquals (box (ShapeMultiA1(1, "a"))) (box (ShapeMultiB1(1, "a"))) |> equal false

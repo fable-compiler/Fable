@@ -222,6 +222,73 @@ let matchStringWhenStringNotHello = function
     | DeepWrappedB s when s <> "hello" -> "not hello"
     | _ -> "hello"
 
+type MixedArities =
+    | NoField
+    | OneField of int
+    | FourFields of int * string * int * bool
+    | FiveFields of int * int * int * int * int option
+    | SevenFields of int * int * int * int * int * string * string
+
+let mixedArities () =
+    [
+        NoField
+        OneField 1
+        FourFields(1, "b", 3, true)
+        FiveFields(1, 2, 3, 4, None)
+        FiveFields(1, 2, 3, 4, Some 5)
+        SevenFields(1, 2, 3, 4, 5, "x", "y")
+    ]
+
+[<Struct>]
+type StructMixed =
+    | StructPoint of x: int * y: int
+    | StructLabel of label: string
+
+[<Struct>]
+type StructFields<'T1, 'T2> =
+    | StructFields of a: 'T1 * b: 'T2 * c: bool * d: StructMixed * e: struct (float * char) * f: System.Guid
+    | NoStructFields
+
+[<Struct>]
+type StructEnum =
+    | FirstValue
+    | SecondValue
+
+type IPropertyNames =
+    abstract f0: int
+    abstract fieldCounts: int
+
+type UnionWithPropertyNames =
+    | PropertyA of int
+    | PropertyB of int * string
+
+    interface IPropertyNames with
+        member this.f0 =
+            match this with
+            | PropertyA x -> x * 10
+            | PropertyB(x, _) -> x * 100
+
+        member _.fieldCounts = 7
+
+type SingleCaseWithPropertyNames =
+    | SingleProperty of int
+
+    interface IPropertyNames with
+        member _.f0 = 42
+        member _.fieldCounts = 7
+
+#if !FABLE_COMPILER_TYPESCRIPT
+type IFieldsName =
+    abstract fields: int
+
+type UnionWithFieldsName =
+    | FieldsA of int
+    | FieldsB of int * int
+
+    interface IFieldsName with
+        member _.fields = 42
+#endif
+
 let tests =
   testList "Unions" [
     testCase "Union cases matches with no arguments can be generated" <| fun () ->
@@ -586,5 +653,61 @@ let tests =
         describe [| StructShape.Circle 4.0 |] |> equal 4
         describe [| StructShape.Circle 4.0; StructShape.Square 5 |] |> equal 10
         describe [||] |> equal -1
+
+    testCase "Cases with different numbers of fields keep their fields" <| fun () ->
+        let describe = function
+            | NoField -> "none"
+            | OneField a -> $"{a}"
+            | FourFields(a, b, c, d) -> $"{a}{b}{c}{if d then 4 else 0}"
+            | FiveFields(a, b, c, d, e) -> $"{a}{b}{c}{d}{Option.defaultValue 0 e}"
+            | SevenFields(a, b, c, d, e, f, g) -> $"{a}{b}{c}{d}{e}{f}{g}"
+
+        mixedArities ()
+        |> List.map describe
+        |> equal [ "none"; "1"; "1b34"; "12340"; "12345"; "12345xy" ]
+
+    testCase "Cases with different numbers of fields have structural equality" <| fun () ->
+        let a = mixedArities ()
+        let b = mixedArities ()
+        List.map hash a |> equal (List.map hash b)
+        for i in 0 .. a.Length - 1 do
+            for j in 0 .. b.Length - 1 do
+                a[i] = b[j] |> equal (i = j)
+                sign (compare a[i] b[j]) |> equal (sign (compare i j))
+
+    testCase "The default value of a struct union is its first case" <| fun () ->
+        let describe = function
+            | StructPoint(x, y) -> $"{x} {y}"
+            | StructLabel label -> label
+        let fromArray = (Array.zeroCreate<StructMixed> 2)[0]
+        let fromDefaultOf = Unchecked.defaultof<StructMixed>
+        describe fromArray |> equal "0 0"
+        describe fromDefaultOf |> equal "0 0"
+
+    testCase "The default value of a struct union has the default value of each field" <| fun () ->
+        match Unchecked.defaultof<StructFields<int, string>> with
+        | StructFields(a, b, _, d, _, _) ->
+            a |> equal 0
+            b |> equal null
+            d |> equal (StructPoint(0, 0))
+        | NoStructFields -> failwith "unexpected"
+        Unchecked.defaultof<StructEnum> |> equal FirstValue
+        match Unchecked.defaultof<Result<int, string>> with
+        | Ok x -> x
+        | Error _ -> -1
+        |> equal 0
+
+    testCase "Interface members can have the same name as an internal union member" <| fun () ->
+        (PropertyB(3, "b") :> IPropertyNames).f0 |> equal 300
+        string (PropertyA 2) |> equal "PropertyA 2"
+        let single = SingleProperty 2
+        (single :> IPropertyNames).f0 |> equal 42
+        string single |> equal "SingleProperty 2"
+
+    // The base class of the TypeScript output declares `fields` as an array
+    #if !FABLE_COMPILER_TYPESCRIPT
+    testCase "Union members can have the name fields" <| fun () ->
+        string (FieldsA 2) |> equal "FieldsA 2"
+    #endif
 
   ]

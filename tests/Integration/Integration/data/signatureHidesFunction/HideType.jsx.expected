@@ -3,13 +3,16 @@ import { Union } from "./fable_modules/fable-library-js.4.13.0/Types.js";
 import { union_type, string_type, int32_type } from "./fable_modules/fable-library-js.4.13.0/Reflection.js";
 
 class Foobar extends Union {
-    constructor(tag, fields) {
+    constructor(tag, $f0) {
         super();
         this.tag = tag;
-        this.fields = fields;
+        this.$f0 = $f0;
     }
     cases() {
         return ["Foo", "Bar"];
+    }
+    $fieldCounts() {
+        return [1, 1];
     }
     Equals(other) {
         if (this === other) {
@@ -18,18 +21,15 @@ class Foobar extends Union {
         if (((other == null) || (this.constructor !== other.constructor)) || (this.tag !== other.tag)) {
             return false;
         }
-        const a = this.fields;
-        const b = other.fields;
-        return (a[0] === b[0]) || ((a[0] == null) && (b[0] == null));
+        return (this.$f0 === other.$f0) || ((this.$f0 == null) && (other.$f0 == null));
     }
     GetHashCode() {
-        const a = this.fields;
         const h = combineHashCode(0, numberHash(this.tag));
         switch (this.tag) {
             case 0:
-                return combineHashCode(h, numberHash(a[0]));
+                return combineHashCode(h, numberHash(this.$f0));
             default:
-                return combineHashCode(h, structuralHash(a[0]));
+                return combineHashCode(h, structuralHash(this.$f0));
         }
     }
     CompareTo(other) {
@@ -45,9 +45,7 @@ class Foobar extends Union {
         if (this.tag !== other.tag) {
             return (this.tag < other.tag) ? -1 : 1;
         }
-        const a = this.fields;
-        const b = other.fields;
-        return ((a[0] == null) || (b[0] == null)) ? compare(a[0], b[0]) : comparePrimitives(a[0], b[0]);
+        return ((this.$f0 == null) || (other.$f0 == null)) ? compare(this.$f0, other.$f0) : comparePrimitives(this.$f0, other.$f0);
     }
 }
 

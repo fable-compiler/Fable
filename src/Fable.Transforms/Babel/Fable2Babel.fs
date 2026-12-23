@@ -1086,6 +1086,15 @@ module Util =
         [<Literal>]
         let UNION_SUFFIX = "_$union"
 
+        [<Literal>]
+        let SHARED_FIELD_SLOTS = 4
+
+        // Attached and interface members share the class with the fields
+        let fieldName (index: int) = "$f" + string<int> index
+
+        [<Literal>]
+        let FIELD_COUNTS = "$fieldCounts"
+
     let IMPORT_REGEX =
         Regex("""^import\b\s*(\{?.*?\}?)\s*\bfrom\s+["'](.*?)["'](?:\s*;)?(?:\s*//.*)?$""")
 
@@ -1781,7 +1790,7 @@ module Util =
 
                     Expression.newExpression (
                         consRef,
-                        [| tagExpr; Expression.arrayExpression values |],
+                        Array.append [| tagExpr |] values,
                         ?typeArguments = typeParamInst,
                         ?loc = r
                     )
@@ -2867,8 +2876,7 @@ but thanks to the optimisation done below we get
                 else
                     expr
 
-            let expr =
-                getExpr range (getExpr None expr (Expression.stringLiteral ("fields"))) (ofInt info.FieldIndex)
+            let expr = get range expr (UnionHelpers.fieldName info.FieldIndex)
 
             if com.IsTypeScript then
                 let ta = FableTransforms.uncurryType typ |> makeTypeAnnotation com ctx
@@ -4335,32 +4343,15 @@ but thanks to the optimisation done below we get
             let other = Expression.identifier "other"
             let otherParam = otherParameter com
             let tagOf expr = get None expr "tag"
-            let thisFields = Expression.identifier "a"
-            let otherFields = Expression.identifier "b"
 
-            let hasFields =
-                ent.UnionCases
-                |> List.exists (fun uci -> not (List.isEmpty uci.UnionCaseFields))
+            let thisFields =
+                if com.IsTypeScript then
+                    AsExpression(thisExpr, AnyTypeAnnotation)
+                else
+                    thisExpr
 
-            let declareFields name owner =
-                [
-                    if hasFields then
-                        Statement.variableDeclaration (
-                            Const,
-                            name,
-                            ?annotation =
-                                (if com.IsTypeScript then
-                                     Some(ArrayTypeAnnotation AnyTypeAnnotation)
-                                 else
-                                     None),
-                            init = get None owner "fields"
-                        )
-                ]
-
-            let declareBothFields = declareFields "a" thisExpr @ declareFields "b" other
-
-            let fieldAt fields index =
-                getExpr None fields (Expression.numericLiteral (float index))
+            let fieldAt owner index =
+                get None owner (UnionHelpers.fieldName index)
 
             let returnIf test value =
                 Statement.ifStatement (test, BlockStatement [| Statement.returnStatement value |])
@@ -4375,16 +4366,6 @@ but thanks to the optimisation done below we get
                 Expression.binaryExpression (BinaryUnequal, tagOf thisExpr, tagOf other)
 
             let isSingleCase = List.isSingle ent.UnionCases
-
-            // `Result` is a struct in FSharp.Core and a reference union in fable-library.
-            let isStruct = ent.IsValueType || ent.FullName = "FSharp.Core.FSharpResult`2"
-
-            // The default value of a multi-case struct union has no `tag` and no `fields`.
-            let returnIfDefault value =
-                [
-                    if isStruct && hasFields && not isSingleCase then
-                        returnIf (makeNullCheck None true thisFields) value
-                ]
 
             let minusOne = Expression.unaryExpression (UnaryMinus, Expression.numericLiteral 1.)
             let groups = groupUnionCases ent unionFieldTest
@@ -4403,7 +4384,7 @@ but thanks to the optimisation done below we get
                                     ctx
                                     (unionFieldTest field)
                                     (fieldAt thisFields index)
-                                    (fieldAt otherFields index)
+                                    (fieldAt other index)
                             )
                             |> List.reduce (fun acc fieldEquals ->
                                 Expression.logicalExpression (acc, LogicalAnd, fieldEquals)
@@ -4426,8 +4407,6 @@ but thanks to the optimisation done below we get
                         [|
                             returnIf isSameRef (Expression.booleanLiteral true)
                             returnIf isOther (Expression.booleanLiteral false)
-                            yield! declareBothFields
-                            yield! returnIfDefault (Expression.booleanLiteral true)
                             returnForUnionCase groups fieldsEqual
                         |]
 
@@ -4452,8 +4431,6 @@ but thanks to the optimisation done below we get
                         [||]
                         NumberTypeAnnotation
                         [|
-                            yield! declareFields "a" thisExpr
-                            yield! returnIfDefault tagHash
 
                             match hashGroups with
                             | [ _ ] -> returnForUnionCase hashGroups (hashOf tagHash)
@@ -4473,7 +4450,7 @@ but thanks to the optimisation done below we get
                                     ctx
                                     (unionFieldTest field)
                                     (fieldAt thisFields index)
-                                    (fieldAt otherFields index)
+                                    (fieldAt other index)
                             )
                             |> List.reduce (fun acc comparison ->
                                 Expression.logicalExpression (acc, LogicalOr, comparison)
@@ -4497,8 +4474,6 @@ but thanks to the optimisation done below we get
                             returnIf isOtherConstructor minusOne
                             if not isSingleCase then
                                 returnIf isOtherTag tagOrder
-                            yield! declareBothFields
-                            yield! returnIfDefault (Expression.numericLiteral 0.)
                             returnForUnionCase groups firstNonZero
                         |]
             |]
@@ -4698,7 +4673,7 @@ but thanks to the optimisation done below we get
 
         let consArgs =
             match tag with
-            | Some tag -> [| ofInt tag; Expression.arrayExpression [||] |]
+            | Some tag -> [| ofInt tag |]
             | None -> [||]
 
         let value =
@@ -4757,6 +4732,9 @@ but thanks to the optimisation done below we get
                     [|
                         LiteralTypeAnnotation(Literal.numericLiteral (0))
                         LiteralTypeAnnotation(Literal.stringLiteral (singleCase.Name))
+                        singleCase.UnionCaseFields
+                        |> List.mapToArray (fun fi -> makeFieldAnnotation com ctx fi.FieldType)
+                        |> TupleTypeAnnotation
                     |]
                 | _ ->
                     [|
@@ -4764,6 +4742,10 @@ but thanks to the optimisation done below we get
                         IndexedTypeAnnotation(
                             IndexedTypeAnnotation(union_cases_alias, tagArgTa),
                             LiteralTypeAnnotation(Literal.numericLiteral (0))
+                        )
+                        IndexedTypeAnnotation(
+                            IndexedTypeAnnotation(union_cases_alias, tagArgTa),
+                            LiteralTypeAnnotation(Literal.numericLiteral (1))
                         )
                     |]
 
@@ -4781,6 +4763,98 @@ but thanks to the optimisation done below we get
                 |> BlockStatement
 
             ClassMember.classMethod (ClassFunction(Expression.identifier ("cases"), false), [||], Some body)
+
+        let fieldCounts =
+            let body =
+                ent.UnionCases
+                |> List.mapToArray (fun uci -> ofInt uci.UnionCaseFields.Length)
+                |> Expression.arrayExpression
+                |> Statement.returnStatement
+                |> Array.singleton
+                |> BlockStatement
+
+            ClassMember.classMethod (
+                ClassFunction(Expression.identifier UnionHelpers.FIELD_COUNTS, false),
+                [||],
+                Some body
+            )
+
+        let caseFieldCounts =
+            ent.UnionCases |> List.map (fun uci -> uci.UnionCaseFields.Length)
+
+        let reservedNames =
+            UnionHelpers.FIELD_COUNTS
+            :: List.init (List.max caseFieldCounts) UnionHelpers.fieldName
+            |> set
+
+        for memb in classMembers do
+            match memb with
+            | ClassMethod(kind = ClassFunction(key, _) | ClassGetter(key, _) | ClassSetter(key, _)) ->
+                match key with
+                | Expression.Identifier(Identifier(name = name)) when reservedNames.Contains name ->
+                    $"The member name '{name}' is reserved for the fields of union {entName}. Rename the member."
+                    |> addError com [] None
+                | _ -> ()
+            | _ -> ()
+
+        let slots =
+            let minFieldCount = List.min caseFieldCounts
+
+            let caseFieldsTa =
+                IndexedTypeAnnotation(
+                    IndexedTypeAnnotation(union_cases_alias, tagArgTa),
+                    LiteralTypeAnnotation(Literal.numericLiteral (1))
+                )
+
+            [
+                for index in 0 .. List.max caseFieldCounts - 1 do
+                    let ta =
+                        if com.IsTypeScript && List.isMultiple ent.UnionCases then
+                            let indexTa = LiteralTypeAnnotation(Literal.stringLiteral (string<int> index))
+
+                            AliasTypeAnnotation(
+                                makeFableLibImportTypeId com ctx "Types" "UnionField",
+                                [| caseFieldsTa; indexTa |]
+                            )
+                        else
+                            AnyTypeAnnotation
+
+                    UnionHelpers.fieldName index, ta, index >= minFieldCount
+            ]
+
+        let assignThis name value =
+            assign None (get None thisExpr name) value |> ExpressionStatement
+
+        let multiCaseConsBody =
+            let sharedSlots, wideSlots =
+                slots
+                |> List.map (fun (name, ta, isOptional) ->
+                    let value = Expression.identifier name
+
+                    if com.IsTypeScript && isOptional then
+                        AsExpression(value, ta)
+                    else
+                        value
+                    |> assignThis name
+                )
+                |> List.splitAt (min slots.Length UnionHelpers.SHARED_FIELD_SLOTS)
+
+            BlockStatement
+                [|
+                    callSuperAsStatement []
+                    assignThis "tag" (Expression.identifier "tag")
+                    yield! sharedSlots
+
+                    if not (List.isEmpty wideSlots) then
+                        let isWideCase =
+                            Expression.binaryExpression (
+                                BinaryGreater,
+                                get None (Expression.identifier "arguments") "length",
+                                ofInt (UnionHelpers.SHARED_FIELD_SLOTS + 1)
+                            )
+
+                        Statement.ifStatement (isWideCase, BlockStatement(List.toArray wideSlots))
+                |]
 
         // Don't emit helpers for single-case unions but make constructor with typed arguments
         match ent.UnionCases with
@@ -4800,18 +4874,16 @@ but thanks to the optimisation done below we get
                     singleCase.UnionCaseFields
                     |> List.mapToArray (fun fi -> Parameter.parameter (sanitizeName fi.Name))
 
-            let fieldsExpr =
-                args
-                |> Array.map (fun a -> Expression.identifier (a.Name))
-                |> Expression.arrayExpression
-
             let consBody =
                 BlockStatement
                     [|
                         callSuperAsStatement []
-                        assign None (get None thisExpr "tag") (Expression.numericLiteral (0.))
-                        |> ExpressionStatement
-                        assign None (get None thisExpr "fields") fieldsExpr |> ExpressionStatement
+                        assignThis "tag" (Expression.numericLiteral (0.))
+                        yield!
+                            args
+                            |> Array.mapi (fun index arg ->
+                                assignThis (UnionHelpers.fieldName index) (Expression.identifier arg.Name)
+                            )
                     |]
 
             declareType
@@ -4831,12 +4903,17 @@ but thanks to the optimisation done below we get
                             accessModifier = Readonly
                         )
 
-                        ClassMember.classProperty (
-                            Expression.identifier "fields",
-                            typeAnnotation = TupleTypeAnnotation fieldAnnotations,
-                            accessModifier = Readonly
-                        )
+                        yield!
+                            fieldAnnotations
+                            |> Array.mapi (fun index ta ->
+                                ClassMember.classProperty (
+                                    Expression.identifier (UnionHelpers.fieldName index),
+                                    typeAnnotation = ta,
+                                    accessModifier = Readonly
+                                )
+                            )
                     cases
+                    fieldCounts
                     if List.isEmpty singleCase.UnionCaseFields then
                         makeUnionCaseSingletonMember com entName entParamsDecl.Length None singleCase
                     yield! classMembers
@@ -4866,32 +4943,16 @@ but thanks to the optimisation done below we get
                 )
                 |> Array.unzip
 
-            let fieldsArgTa =
-                IndexedTypeAnnotation(
-                    IndexedTypeAnnotation(union_cases_alias, tagArgTa),
-                    LiteralTypeAnnotation(Literal.numericLiteral (1))
-                )
-
             let consArgs =
                 [|
                     Parameter.parameter ("tag", typeAnnotation = tagArgTa)
-                    Parameter.parameter ("fields", typeAnnotation = fieldsArgTa)
+                    for name, ta, isOptional in slots do
+                        Parameter
+                            .parameter(name, typeAnnotation = ta)
+                            .WithFlags(ParameterFlags(isOptional = isOptional))
                 |]
 
             let consArgsModifiers = [||]
-
-            let consBody =
-                BlockStatement
-                    [|
-                        callSuperAsStatement []
-                        yield!
-                            [ "tag"; "fields" ]
-                            |> List.map (fun name ->
-                                let left = get None thisExpr name
-                                let right = Expression.identifier (name)
-                                assign None left right |> ExpressionStatement
-                            )
-                    |]
 
             let classMembers =
                 [|
@@ -4901,12 +4962,15 @@ but thanks to the optimisation done below we get
                         accessModifier = Readonly
                     )
 
-                    ClassMember.classProperty (
-                        Expression.identifier "fields",
-                        typeAnnotation = fieldsArgTa,
-                        accessModifier = Readonly
-                    )
+                    for index, (name, ta, _) in List.indexed slots do
+                        ClassMember.classProperty (
+                            Expression.identifier name,
+                            isOptional = (index >= UnionHelpers.SHARED_FIELD_SLOTS),
+                            typeAnnotation = ta,
+                            accessModifier = Readonly
+                        )
                     cases
+                    fieldCounts
                     yield!
                         ent.UnionCases
                         |> List.mapi (fun i case -> i, case)
@@ -4944,7 +5008,6 @@ but thanks to the optimisation done below we get
                         let passedArgs =
                             case.UnionCaseFields
                             |> List.mapToArray (fun fi -> Expression.identifier (sanitizeName fi.Name))
-                            |> Expression.arrayExpression
 
                         let consTypeArgs = Array.append entParamsInst [| LiteralTypeAnnotation tag |]
 
@@ -4956,7 +5019,7 @@ but thanks to the optimisation done below we get
                                      else
                                          Expression.newExpression (
                                              Expression.Identifier union_cons,
-                                             [| Expression.Literal tag; passedArgs |],
+                                             Array.append [| Expression.Literal tag |] passedArgs,
                                              typeArguments = consTypeArgs
                                          ))
                                     |> Statement.returnStatement
@@ -4988,7 +5051,7 @@ but thanks to the optimisation done below we get
                     doc
                     consArgs
                     consArgsModifiers
-                    consBody
+                    multiCaseConsBody
                     baseExpr
                     classMembers
                     unionConsTypeParams
@@ -4998,20 +5061,12 @@ but thanks to the optimisation done below we get
 
         // Multiple cases, no-TypeScript
         | _ ->
-            let args = [| Parameter.parameter ("tag"); Parameter.parameter ("fields") |]
-
-            let body =
-                BlockStatement
-                    [|
-                        callSuperAsStatement []
-                        yield!
-                            [ "tag"; "fields" ]
-                            |> List.map (fun name ->
-                                let left = get None thisExpr name
-                                let right = Expression.identifier (name)
-                                assign None left right |> ExpressionStatement
-                            )
-                    |]
+            let args =
+                [|
+                    Parameter.parameter "tag"
+                    for name, _, _ in slots do
+                        Parameter.parameter name
+                |]
 
             let singletonMembers =
                 ent.UnionCases
@@ -5026,9 +5081,9 @@ but thanks to the optimisation done below we get
                 |> List.toArray
 
             let classMembers =
-                Array.append [| cases |] (Array.append singletonMembers classMembers)
+                Array.append [| cases; fieldCounts |] (Array.append singletonMembers classMembers)
 
-            declareType com ctx ent entName doc args body baseExpr classMembers
+            declareType com ctx ent entName doc args multiCaseConsBody baseExpr classMembers
 
     let baseCallIdents (baseCall: Fable.Expr option) =
         match baseCall with

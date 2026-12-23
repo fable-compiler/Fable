@@ -536,6 +536,23 @@ type MyClass() =
       |> Assert.Is.success
       |> ignore
 
+    testCase "Union member with the name of a union field results in error" <| fun _ ->
+      let source =
+        """
+type IDollar =
+    abstract ``$f0``: int
+
+type UnionWithDollar =
+    | DollarA of int
+    | DollarB of int * int
+
+    interface IDollar with
+        member _.``$f0`` = 42
+"""
+      compile source
+      |> Assert.Exists.errorWith "The member name '$f0' is reserved for the fields of union UnionWithDollar"
+      |> ignore
+
     testCase "Implementing an interface with members overloaded on return type results in error" <| fun _ ->
       let source =
         """
