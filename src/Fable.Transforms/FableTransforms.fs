@@ -455,10 +455,11 @@ let (|Arity|) typ =
     | _ -> 0
 
 /// Returns arity of lambda (or lambda option) and uncurried type
-let private uncurryType' typ =
+let private uncurryTypeUpTo maxArity typ =
     let rec uncurryType' accArity accArgs =
         function
-        | LambdaType(arg, returnType) -> uncurryType' (accArity + 1) (arg :: accArgs) returnType
+        | LambdaType(arg, returnType) when accArity <> maxArity ->
+            uncurryType' (accArity + 1) (arg :: accArgs) returnType
         | returnType ->
             let argTypes = List.rev accArgs
 
@@ -473,7 +474,9 @@ let private uncurryType' typ =
     | MaybeOption(LambdaType(arg, returnType)) -> uncurryType' 1 [ arg ] returnType
     | _ -> 0, typ
 
-let uncurryType typ = uncurryType' typ |> snd
+let uncurryType typ = uncurryTypeUpTo -1 typ |> snd
+
+let uncurryTypeToArity arity typ = uncurryTypeUpTo arity typ |> snd
 
 module private Transforms =
     [<return: Struct>]
@@ -892,7 +895,7 @@ module private Transforms =
         let replacements, args =
             ((Map.empty, []), args)
             ||> List.fold (fun (replacements, uncurriedArgs) arg ->
-                match uncurryType' arg.Type with
+                match uncurryTypeUpTo -1 arg.Type with
                 | arity, uncurriedType when arity > 1 ->
                     Map.add arg.Name arity replacements, { arg with Type = uncurriedType } :: uncurriedArgs
                 | _ -> replacements, arg :: uncurriedArgs
@@ -1035,7 +1038,11 @@ module private Transforms =
             | Some arity ->
                 let replacements = Map [ ident.Name, arity ]
 
-                Let({ ident with Type = uncurryType ident.Type }, value, curryIdentsInBody replacements body)
+                Let(
+                    { ident with Type = uncurryTypeToArity arity ident.Type },
+                    value,
+                    curryIdentsInBody replacements body
+                )
         | e -> e
 
     let uncurryMemberArgs (m: MemberDecl) =

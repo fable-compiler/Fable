@@ -1908,6 +1908,10 @@ module PartialApplication =
 
     type GenericFieldRecord<'T> = { G: int -> int -> 'T }
 
+    type GenericFieldUnion<'T> = GenericFieldCase of (int -> int -> 'T)
+
+    type GenericOptionField<'T> = { O: (int -> int -> 'T) option }
+
     let tests =
         [
             testCase "Partial application of a lambda evaluates its arguments first" <| fun () ->
@@ -2017,6 +2021,12 @@ module PartialApplication =
                 let r = { G = fun a b -> fun c -> join3 a b c }
                 let g = r.G 1
                 equal "123" (g 2 3)
+
+            testCase "Partial application of a generic union case field or option field" <| fun () ->
+                let (GenericFieldCase u) = GenericFieldCase join3
+                let u1 = u 1
+                let o = { O = Some join3 }.O |> Option.map (fun f -> f 1)
+                equal ("123", Some "123") (u1 2 3, o |> Option.map (fun h -> h 2 3))
         ]
 
 let tests =
