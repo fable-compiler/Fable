@@ -1001,7 +1001,7 @@ let partialApplyAtRuntime (com: Compiler) t arity (expr: Expr) (partialArgs: Exp
     | TypeScript
     | Dart
     | Python ->
-        match uncurryLambdaType -1 [] expr.Type with
+        match uncurryLambdaType (arity + List.length partialArgs) [] expr.Type with
         | ([] | [ _ ]), _ -> expr
         | argTypes, returnType ->
             let curriedType = makeLambdaType argTypes returnType
