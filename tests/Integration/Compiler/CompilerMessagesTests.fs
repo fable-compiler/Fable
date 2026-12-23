@@ -1152,6 +1152,38 @@ let isAnimal (p: Pet) = match p with Animal _ -> true | _ -> false
       |> Assert.Exists.errorWith "Cases 'Animal' and 'Dog' of 'Pet' cannot be told apart at runtime: 'Dog' is a subtype of 'Animal'. Add a CaseTest attribute to 'Animal' or 'Dog'."
       |> ignore
 
+    testCase "Erased union cases of 2D arrays emit error" <| fun _ ->
+      let source =
+        """
+open Fable.Core
+
+[<Erase>]
+type Grid =
+    | Ints of int[,]
+    | Strs of string[,]
+
+let isInts (g: Grid) = match g with Ints _ -> true | _ -> false
+"""
+      compile source
+      |> Assert.Exists.errorWith "Cases 'Ints' and 'Strs' of 'Grid' cannot be told apart at runtime: types 'int array2d' and 'string array2d' look the same at runtime. Add a CaseTest attribute to 'Ints' or 'Strs'."
+      |> ignore
+
+    testCase "Erased union case of 2D array next to a seq case emits error" <| fun _ ->
+      let source =
+        """
+open Fable.Core
+
+[<Erase>]
+type Items =
+    | Many of seq<int>
+    | Grid of int[,]
+
+let isMany (i: Items) = match i with Many _ -> true | _ -> false
+"""
+      compile source
+      |> Assert.Exists.errorWith "Cases 'Many' and 'Grid' of 'Items' cannot be told apart at runtime: 'int array2d' is a subtype of 'int seq'. Add a CaseTest attribute to 'Many' or 'Grid'."
+      |> ignore
+
     testCase "Erased union cases of distinct types do not emit error" <| fun _ ->
       let source =
         """

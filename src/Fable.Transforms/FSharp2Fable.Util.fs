@@ -3950,6 +3950,7 @@ module Util =
         | Fable.DelegateType _ -> Some "function"
         | Fable.Array _
         | Fable.Tuple _ -> Some "array"
+        | Fable.MultiArray(_, 2) -> Some "array2d"
         | Fable.List _ -> Some "list"
         | Fable.Nullable(genArg, _) -> tryRuntimeTypeTestKey com genArg
         | Fable.DeclaredType(entRef, _) ->
@@ -3990,7 +3991,8 @@ module Util =
     let private passesTestOf (com: Compiler) (super: Fable.Type) (sub: Fable.Type) =
         match super, sub with
         | Fable.DeclaredType(superRef, _), Fable.DeclaredType(subRef, _) -> isSubtypeOf com superRef.FullName subRef
-        | Fable.DeclaredType(superRef, _), (Fable.Array _ | Fable.Tuple _ | Fable.List _) -> isIEnumerable superRef
+        | Fable.DeclaredType(superRef, _), (Fable.Array _ | Fable.MultiArray _ | Fable.Tuple _ | Fable.List _) ->
+            isIEnumerable superRef
         | _ -> false
 
     /// A required field that only one side has
