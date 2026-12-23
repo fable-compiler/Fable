@@ -169,6 +169,13 @@ let tests =
         a.[0, 0] <- 2
         a.GetHashCode() |> equal h
 
+    testCase "Array2D hash as obj does not change when an item changes" <| fun () ->
+        let getHash (x: obj) = x.GetHashCode()
+        let a = array2D [ [1] ]
+        let h = getHash a
+        a.[0, 0] <- 2
+        getHash a |> equal h
+
     testCase "Array2D option can hold null" <| fun () ->
         let a: int[,] option = makeSome null
         match a with

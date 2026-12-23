@@ -484,8 +484,10 @@ export function physicalHash<T>(x: T): number {
   }
 }
 
+export const hashByReference: unique symbol = Symbol("hashByReference");
+
 export function identityHash<T>(x: T): number {
-  if (isHashable(x)) {
+  if (isHashable(x) && !(hashByReference in x)) {
     return x.GetHashCode();
   } else {
     return physicalHash(x);

@@ -14,10 +14,10 @@ from .exceptions import to_string
 from .protocols import IEnumerable_1, IEnumerator
 from .system import ArgumentException__ctor_Z384F8060, IndexOutOfRangeException__ctor
 from .types import UNIT, Unit
-from .util import Enumerator, array_hash, combine_hash_codes, compare, compare_arrays, equal_arrays
+from .util import Enumerator, HashByReference, array_hash, combine_hash_codes, compare, compare_arrays, equal_arrays
 
 
-class Array2D[T](EnumerableBase[T]):
+class Array2D[T](EnumerableBase[T], HashByReference):
     __slots__ = ("data", "length1", "length2")
 
     def __init__(self, data: Array[T], length1: int, length2: int) -> None:

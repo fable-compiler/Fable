@@ -196,5 +196,13 @@ let ``test Array2D.GetHashCode does not change when an item changes`` () =
     a.GetHashCode() |> equal h
 
 [<Fact>]
+let ``test Array2D hash as obj does not change when an item changes`` () =
+    let getHash (x: obj) = x.GetHashCode()
+    let a = array2D [ [1] ]
+    let h = getHash a
+    a.[0, 0] <- 2
+    getHash a |> equal h
+
+[<Fact>]
 let ``test Array2D is not equal to an array`` () =
     box [| 1 |] = box (array2D [ [1] ]) |> equal false

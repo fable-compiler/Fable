@@ -666,9 +666,16 @@ def number_hash(x: Any) -> int:
     return x.GetHashCode() if hasattr(x, "GetHashCode") else int32(hash(x))
 
 
+class HashByReference:
+    __slots__ = ()
+
+
 def identity_hash(x: Any) -> int:
     if x is None:
         return 0
+
+    if isinstance(x, HashByReference):
+        return physical_hash(x)
 
     if is_hashable(x):
         return x.GetHashCode()
@@ -965,6 +972,7 @@ __all__ = [
     "EnumerableBase",
     "EnumeratorBase",
     "EquatableBase",
+    "HashByReference",
     "HashableBase",
     "IDisposable",
     "ObjectDisposedException",

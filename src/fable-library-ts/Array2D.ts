@@ -10,6 +10,7 @@ import {
   compareArrays,
   equalArrays,
   equalArraysWith,
+  hashByReference,
   IComparable,
   IHashable,
   isArrayLike,
@@ -28,6 +29,10 @@ export class Array2D<T> implements Iterable<T>, IComparable<Array2D<T>>, IHashab
     this.data = data;
     this.length1 = length1;
     this.length2 = length2;
+  }
+
+  public get [hashByReference](): boolean {
+    return true;
   }
 
   public get length(): number {
