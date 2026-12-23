@@ -1,5 +1,5 @@
 import { Exception, equals, IMap, IMapOrWeakMap, ISet } from "./Util.ts";
-import { FSharpRef, Union } from "./Types.ts";
+import { FSharpRef, Union, unionFields } from "./Types.ts";
 import { ArgumentException_$ctor_Z721C83C5 } from "./System.ts";
 import { KeyNotFoundException_$ctor_Z721C83C5 } from "./System.Collections.Generic.ts";
 
@@ -56,7 +56,8 @@ export function keyValueList(fields: Iterable<any>, caseRule = CaseRules.None) {
     // Deflate unions and use the defined case rule
     if (kvPair instanceof Union) {
       const name = kvPair.cases()[kvPair.tag];
-      kvPair = kvPair.fields.length === 0 ? name : [name].concat(kvPair.fields);
+      const caseFields = unionFields(kvPair);
+      kvPair = caseFields.length === 0 ? name : [name].concat(caseFields);
       caseRule = definedCaseRule;
     }
     if (Array.isArray(kvPair)) {

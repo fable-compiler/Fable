@@ -1288,13 +1288,29 @@ let constructor com ent =
     | Some e -> e
     | None -> $"Cannot find %s{ent.FullName} constructor" |> addErrorAndReturnNull com [] None
 
-/// For user-defined value types (structs), returns a constructor call initialized with
+let emptyGuid () =
+    makeStrConst "00000000-0000-0000-0000-000000000000"
+
+/// For a struct union, returns its first case with the default value of each field.
+/// For other user-defined value types (structs), returns a constructor call initialized with
 /// a zero value for each instance field. Only instance fields are constructor parameters;
 /// static fields (from `static let` bindings) are excluded to avoid deep recursion through
 /// static field type graphs. Returns None if no constructor is available or the type is
 /// not a value type.
 let rec private tryZeroValueTypeConstructor (com: ICompiler) (ctx: Context) (t: Type) (ent: Entity) =
-    if ent.IsValueType then
+    match t, ent.UnionCases with
+    | DeclaredType(entRef, genArgs), firstCase :: _ when
+        ent.IsValueType && not (FSharp2Fable.Util.isErasedOrStringEnumEntity ent)
+        ->
+        let genArgsMap =
+            Seq.zip (ent.GenericParameters |> List.map (fun p -> p.Name)) genArgs |> Map
+
+        let values =
+            firstCase.UnionCaseFields
+            |> List.map (fun f -> AST.resolveInlineType genArgsMap f.FieldType |> defaultof com ctx None)
+
+        NewUnion(values, 0, entRef, genArgs) |> makeValue None |> Some
+    | _ when ent.IsValueType ->
         tryConstructor com ent
         |> Option.map (fun e ->
             let args =
@@ -1311,8 +1327,7 @@ let rec private tryZeroValueTypeConstructor (com: ICompiler) (ctx: Context) (t: 
 
             Helper.ConstructorCall(e, t, args)
         )
-    else
-        None
+    | _ -> None
 
 and private getZero (com: ICompiler) (ctx: Context) (t: Type) =
     match t with
@@ -1334,6 +1349,33 @@ and private getZero (com: ICompiler) (ctx: Context) (t: Type) =
         |> tryZeroValueTypeConstructor com ctx t
         |> Option.defaultValue (Value(Null Any, None)) // null
     | _ -> Value(Null Any, None) // null
+
+and defaultof (com: ICompiler) (ctx: Context) r t =
+    match t with
+    | Nullable _ -> Value(Null t, r)
+    // Non-struct tuples default to null
+    | Tuple(args, true) -> NewTuple(args |> List.map (defaultof com ctx r), true) |> makeValue None
+    | Boolean
+    | Number _
+    | Builtin BclTimeSpan
+    | Builtin BclDateTime
+    | Builtin BclDateTimeOffset
+    | Builtin BclDateOnly
+    | Builtin BclTimeOnly -> getZero com ctx t
+    | Builtin BclGuid -> emptyGuid ()
+    | DeclaredType(entRef, _) ->
+        let ent = com.GetEntity(entRef)
+        // TODO: For BCL types we cannot access the constructor, raise error or warning?
+        tryZeroValueTypeConstructor com ctx t ent
+        |> Option.defaultWith (fun () ->
+            // Null t |> makeValue None
+            Helper.LibCall(com, "Util", "defaultOf", t, [], ?loc = r)
+        )
+    | Char -> makeCharConst '\000'
+    // TODO: Fail (or raise warning) if this is an unresolved generic parameter?
+    | _ ->
+        // Null t |> makeValue None
+        Helper.LibCall(com, "Util", "defaultOf", t, [], ?loc = r)
 
 let getOne (com: ICompiler) (ctx: Context) (t: Type) =
     match t with
@@ -1586,36 +1628,6 @@ let tryOp com r t op args =
 let tryCoreOp com r t coreModule coreMember args =
     let op = Helper.LibValue(com, coreModule, coreMember, Any)
     tryOp com r t op args
-
-let emptyGuid () =
-    makeStrConst "00000000-0000-0000-0000-000000000000"
-
-let rec defaultof (com: ICompiler) (ctx: Context) r t =
-    match t with
-    | Nullable _ -> Value(Null t, r)
-    // Non-struct tuples default to null
-    | Tuple(args, true) -> NewTuple(args |> List.map (defaultof com ctx r), true) |> makeValue None
-    | Boolean
-    | Number _
-    | Builtin BclTimeSpan
-    | Builtin BclDateTime
-    | Builtin BclDateTimeOffset
-    | Builtin BclDateOnly
-    | Builtin BclTimeOnly -> getZero com ctx t
-    | Builtin BclGuid -> emptyGuid ()
-    | DeclaredType(entRef, _) ->
-        let ent = com.GetEntity(entRef)
-        // TODO: For BCL types we cannot access the constructor, raise error or warning?
-        tryZeroValueTypeConstructor com ctx t ent
-        |> Option.defaultWith (fun () ->
-            // Null t |> makeValue None
-            Helper.LibCall(com, "Util", "defaultOf", t, [], ?loc = r)
-        )
-    | Char -> makeCharConst '\000'
-    // TODO: Fail (or raise warning) if this is an unresolved generic parameter?
-    | _ ->
-        // Null t |> makeValue None
-        Helper.LibCall(com, "Util", "defaultOf", t, [], ?loc = r)
 
 let fableCoreLib (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     let fixDynamicImportPath =

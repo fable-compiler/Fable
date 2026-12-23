@@ -1,4 +1,4 @@
-import { FSharpRef, Record, Union } from "./Types.ts";
+import { FSharpRef, Record, Union, unionFields } from "./Types.ts";
 import { Exception, MutableArray, combineHashCodes, equalArraysWith, IEquatable, stringHash } from "./Util.ts";
 import Decimal from "./Decimal.ts";
 import { Some, some } from "./Option.ts";
@@ -491,7 +491,8 @@ export function getUnionFields(v: any, t: TypeInfo): [CaseInfo, any[]] {
   if (case_ == null) {
     throw new Exception(`Cannot find case ${v.name} in union type`);
   }
-  return [case_, v.fields];
+  // The value can be a structured clone, which does not have the methods of the union
+  return [case_, unionFields(v, getUnionCaseFields(case_).length)];
 }
 
 export function getUnionCaseFields(uci: CaseInfo): FieldInfo[] {
@@ -541,7 +542,7 @@ export function makeUnion(uci: CaseInfo, values: MutableArray<any>): any {
     return new construct(...values);
   }
   else {
-    return new construct(uci.tag, values);
+    return new construct(uci.tag, ...values);
   }
 }
 
@@ -625,5 +626,5 @@ export function getCaseName(x: any): string {
 
 export function getCaseFields(x: any): any[] {
   assertUnion(x);
-  return x.fields;
+  return unionFields(x);
 }

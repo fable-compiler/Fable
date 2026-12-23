@@ -302,6 +302,10 @@ type TestRecord = {
     Int: int
 }
 
+type WideUnion =
+    | WideCase of int * int option * int * int * string * string option
+    | NarrowCase of int
+
 type TestUnion =
     | StringCase of SomeString: string * string
     | IntCase of SomeInt: int
@@ -732,6 +736,22 @@ let reflectionTests = [
     someFields2.[0] |> equal (box (Some 42))
     FSharpValue.MakeUnion(ucis.[1], [|box (None: int option)|]) |> equal (box (Some (None: int option)))
     FSharpValue.MakeUnion(ucis.[1], [|box (Some 42)|]) |> equal (box (Some (Some 42)))
+
+  testCase "FSharp.Reflection: Union with more than four fields" <| fun _ ->
+    let value = WideCase(1, None, 3, 4, "e", None)
+    let info, fields = FSharpValue.GetUnionFields(value, typeof<WideUnion>)
+    fields.Length |> equal 6
+    FSharpValue.MakeUnion(info, fields) |> unbox<WideUnion> |> equal value
+
+  testCase "FSharp.Reflection: The array of union fields is a copy" <| fun _ ->
+    let case = FSharpType.GetUnionCases(typeof<TestUnion>).[0]
+    let values = [| box "a"; box "b" |]
+    let union = FSharpValue.MakeUnion(case, values) |> unbox<TestUnion>
+    values.[0] <- box "c"
+    union |> equal (StringCase("a", "b"))
+    let _, fields = FSharpValue.GetUnionFields(union, typeof<TestUnion>)
+    fields.[1] <- box "d"
+    union |> equal (StringCase("a", "b"))
 
   testCase "FSharp.Reflection: Choice" <| fun () ->
     let typ = typeof<Choice<int,string>>

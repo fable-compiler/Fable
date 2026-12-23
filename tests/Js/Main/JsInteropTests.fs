@@ -17,6 +17,24 @@ type DoesNotConflict =
 
 let DoesNotConflict = 5
 
+type UnionReadFromJs =
+    | Empty
+    | One of int
+    | Many of int * int option * string * int * string option
+
+[<Emit("structuredClone($0)")>]
+let structuredClone (x: obj): obj = jsNative
+
+let testUnionFieldsOfCopy (copy: obj -> obj) =
+    let read (typ: Type) (value: obj) =
+        let case, fields = FSharp.Reflection.FSharpValue.GetUnionFields(copy value, typ)
+        case.Name, fields
+
+    One 3 |> read typeof<UnionReadFromJs> |> equal ("One", [| box 3 |])
+
+[<Emit("$0.$f2")>]
+let thirdField (x: UnionReadFromJs): string = jsNative
+
 let logs = ResizeArray()
 
 type LogAttribute(msg1: string, code: int) =
@@ -794,6 +812,22 @@ let tests =
         let x = Map [ "b", 3; "a", 1; "b", 2]
         JS.JSON.stringify(x)
         |> equal """[["a",1],["b",2]]"""
+
+    testCase "Unions can be JSON serialized" <| fun () ->
+        [ Empty; Many(1, None, "a", 2, None) ]
+        |> JS.JSON.stringify
+        |> equal """["Empty",["Many",1,null,"a",2,null]]"""
+
+    testCase "The fields of a union can be read as an array from JS" <| fun () ->
+        let fields: obj[] = (Many(1, None, "a", 2, None))?fields
+        fields.Length |> equal 5
+        fields[2] |> equal (box "a")
+
+    testCase "FSharpValue.GetUnionFields works with a structured clone of a union" <| fun () ->
+        testUnionFieldsOfCopy structuredClone
+
+    testCase "The fields of a union can be read from Emit" <| fun () ->
+        thirdField (Many(1, None, "a", 2, None)) |> equal "a"
 
     testCase "BigInt can be JSON serialized" <| fun () ->
         let x = 291865927421743871985719734712342981734987481I
