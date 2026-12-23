@@ -12,6 +12,7 @@ import {
   equalArraysWith,
   IComparable,
   IHashable,
+  isArrayLike,
   MutableArray,
   Nullable,
 } from "./Util.ts";
@@ -62,6 +63,10 @@ export class Array2D<T> implements Iterable<T>, IComparable<Array2D<T>>, IHashab
     }
     return `[${rows.join("\n ")}]`;
   }
+}
+
+export function isSystemArray(x: unknown): boolean {
+  return isArrayLike(x) || x instanceof Array2D;
 }
 
 export function equalsWith<T>(equals: (x: T, y: T) => boolean, source1: Nullable<Array2D<T>>, source2: Nullable<Array2D<T>>): boolean {

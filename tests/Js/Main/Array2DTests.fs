@@ -138,6 +138,12 @@ let tests =
         kind (box (Array2D.zeroCreate<int> 1 1)) |> equal "2D"
         kind (box [|1|]) |> equal "1D"
 
+    testCase "Array2D passes a System.Array type test" <| fun () ->
+        match box (Array2D.zeroCreate<int> 1 1) with
+        | :? System.Array -> true
+        | _ -> false
+        |> equal true
+
     testCase "Array2D reflection works" <| fun () ->
         typeof<int[,]>.IsArray |> equal true
         typeof<int[,]>.GetElementType() |> equal typeof<int>

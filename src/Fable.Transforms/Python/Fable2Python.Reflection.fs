@@ -432,8 +432,10 @@ let transformTypeTest (com: IPythonCompiler) ctx range expr (typ: Fable.Type) : 
             let expr, stmts = com.TransformAsExpr(ctx, expr)
             [ expr ] |> libCall com ctx None "util" "isIterable", stmts
         | Types.array ->
-            // Use isinstance(x, Array) where Array is from fable_library.types
-            pyInstanceof (libValue com ctx "array_" "Array") expr
+            let cons =
+                Expression.tuple [ libValue com ctx "array_" "Array"; libValue com ctx "array2d" "Array2D" ]
+
+            pyInstanceof cons expr
         | Types.exception_ ->
             let expr, stmts = com.TransformAsExpr(ctx, expr)
             [ expr ] |> libCall com ctx None "exceptions" "is_exception", stmts

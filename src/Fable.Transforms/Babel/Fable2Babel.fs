@@ -549,7 +549,7 @@ module Reflection =
                 |> libCall com ctx range "Util" "isIterable" []
             | Types.array ->
                 [ com.TransformAsExpr(ctx, expr) ]
-                |> libCall com ctx range "Util" "isArrayLike" []
+                |> libCall com ctx range "Array2D" "isSystemArray" []
             | Types.exception_ ->
                 [ com.TransformAsExpr(ctx, expr) ]
                 |> libCall com ctx range "Util" "isException" []
