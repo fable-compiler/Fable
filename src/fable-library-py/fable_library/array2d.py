@@ -92,7 +92,11 @@ def equals_with[T](equals: Callable[[T, T], bool], source1: Array2D[T] | None, s
     )
 
 
-def compare_to[T](comparer: Callable[[T, T], int], source1: Array2D[T], source2: Array2D[T]) -> int:
+def compare_to[T](comparer: Callable[[T, T], int], source1: Array2D[T] | None, source2: Array2D[T] | None) -> int:
+    if source1 is None:
+        return 0 if source2 is None else -1
+    if source2 is None:
+        return 1
     return (
         compare(source1.length1, source2.length1)
         or compare(source1.length2, source2.length2)
