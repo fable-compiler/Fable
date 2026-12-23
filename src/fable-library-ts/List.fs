@@ -171,6 +171,10 @@ let empty<'T> () : 'T list = unbox<'T list> emptyNode
 let inline private newRoot<'T> () : 'T list =
     List.ConsNoTail(Unchecked.defaultof<'T>)
 
+// Valid on a non-empty list: a reference-type option is erased, so tail holds the node; the cast is for tsc.
+[<Emit("($0.tail as any)")>]
+let inline private uncheckedTail (xs: 'T list) : 'T list = nativeOnly
+
 // [<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
 // [<RequireQualifiedAccess>]
 // module List =
@@ -255,27 +259,37 @@ let fold<'T, 'State> (folder: 'State -> 'T -> 'State) (state: 'State) (xs: 'T li
     let mutable acc = state
     let mutable xs = xs
 
-    while not xs.IsEmpty do
-        acc <- folder acc (head xs)
-        xs <- xs.Tail
+    while xs.tail.IsSome do
+        acc <- folder acc xs.head
+        xs <- uncheckedTail xs
 
     acc
 
 let reverse (xs: 'T list) =
-    fold (fun acc x -> List.Cons(x, acc)) (empty ()) xs
+    let mutable acc = empty ()
+    let mutable xs = xs
+
+    while xs.tail.IsSome do
+        acc <- List.Cons(xs.head, acc)
+        xs <- uncheckedTail xs
+
+    acc
 
 let foldBack<'T, 'State> (folder: 'T -> 'State -> 'State) (xs: 'T list) (state: 'State) =
     // fold (fun acc x -> folder x acc) state (reverse xs)
     Array.foldBack folder (toArray xs) state
 
 let foldIndexed (folder: int -> 'State -> 'T -> 'State) (state: 'State) (xs: 'T list) =
-    let rec loop i acc (xs: 'T list) =
-        if xs.IsEmpty then
-            acc
-        else
-            loop (i + 1) (folder i acc xs.Head) xs.Tail
+    let mutable i = 0
+    let mutable acc = state
+    let mutable xs = xs
 
-    loop 0 state xs
+    while xs.tail.IsSome do
+        acc <- folder i acc xs.head
+        i <- i + 1
+        xs <- uncheckedTail xs
+
+    acc
 
 // let rec fold2 (folder: 'State -> 'T1 -> 'T2 -> 'State) (state: 'State) (xs: 'T1 list) (ys: 'T2 list) =
 //     if xs.IsEmpty || ys.IsEmpty then state
@@ -286,12 +300,12 @@ let fold2<'T1, 'T2, 'State> (folder: 'State -> 'T1 -> 'T2 -> 'State) (state: 'St
     let mutable xs = xs
     let mutable ys = ys
 
-    while not xs.IsEmpty && not ys.IsEmpty do
-        acc <- folder acc xs.Head ys.Head
-        xs <- xs.Tail
-        ys <- ys.Tail
+    while xs.tail.IsSome && ys.tail.IsSome do
+        acc <- folder acc xs.head ys.head
+        xs <- uncheckedTail xs
+        ys <- uncheckedTail ys
 
-    if not xs.IsEmpty then
+    if xs.tail.IsSome then
         differentLengths "list2"
     elif not ys.IsEmpty then
         differentLengths "list1"
@@ -326,20 +340,24 @@ let unfold (generator: 'State -> ('T * 'State) option) (state: 'State) =
     node.SetConsTail(empty ())
     root.Tail
 
-let iterate action xs = fold (fun () x -> action x) () xs
+let iterate action (xs: 'T list) =
+    let mutable xs = xs
+
+    while xs.tail.IsSome do
+        action xs.head
+        xs <- uncheckedTail xs
 
 let iterate2 action xs ys =
     fold2 (fun () x y -> action x y) () xs ys
 
-let iterateIndexed action xs =
-    fold
-        (fun i x ->
-            action i x
-            i + 1
-        )
-        0
-        xs
-    |> ignore
+let iterateIndexed action (xs: 'T list) =
+    let mutable i = 0
+    let mutable xs = xs
+
+    while xs.tail.IsSome do
+        action i xs.head
+        i <- i + 1
+        xs <- uncheckedTail xs
 
 let iterateIndexed2 action xs ys =
     fold2
@@ -383,8 +401,12 @@ let concat (lists: seq<'T list>) =
     let root = newRoot ()
     let mutable node = root
 
-    let action xs =
-        node <- fold (fun acc x -> acc.AppendConsNoTail x) node xs
+    let action (xs: 'T list) =
+        let mutable xs = xs
+
+        while xs.tail.IsSome do
+            node <- node.AppendConsNoTail xs.head
+            xs <- uncheckedTail xs
 
     match lists with
     | :? array<'T list> as xs -> Array.iter action xs
@@ -402,20 +424,16 @@ let scan (folder: 'State -> 'T -> 'State) (state: 'State) (xs: 'T list) =
     let mutable acc = state
     let mutable xs = xs
 
-    while not xs.IsEmpty do
-        acc <- folder acc xs.Head
+    while xs.tail.IsSome do
+        acc <- folder acc xs.head
         node <- node.AppendConsNoTail acc
-        xs <- xs.Tail
+        xs <- uncheckedTail xs
 
     node.SetConsTail(empty ())
-    root.Tail
+    uncheckedTail root
 
 let scanBack (folder: 'T -> 'State -> 'State) (xs: 'T list) (state: 'State) =
     Array.scanBack folder (toArray xs) state |> ofArray
-
-// Valid on a non-empty list: a reference-type option is erased, so tail holds the node; the cast is for tsc.
-[<Emit("($0.tail as any)")>]
-let inline private uncheckedTail (xs: 'T list) : 'T list = nativeOnly
 
 let append (xs: 'T list) (ys: 'T list) =
     let root = newRoot ()
@@ -434,40 +452,68 @@ let collect (mapping: 'T -> 'U list) (xs: 'T list) =
     let mutable node = root
     let mutable ys = xs
 
-    while not ys.IsEmpty do
-        let mutable zs = mapping ys.Head
+    while ys.tail.IsSome do
+        let mutable zs = mapping ys.head
 
-        while not zs.IsEmpty do
-            node <- node.AppendConsNoTail zs.Head
-            zs <- zs.Tail
+        while zs.tail.IsSome do
+            node <- node.AppendConsNoTail zs.head
+            zs <- uncheckedTail zs
 
-        ys <- ys.Tail
+        ys <- uncheckedTail ys
 
     node.SetConsTail(empty ())
-    root.Tail
+    uncheckedTail root
 
-let mapIndexed (mapping: int -> 'T -> 'U) (xs: 'T list) =
+let inline private mapIndexedWith ([<InlineIfLambda>] mapping: int -> 'T -> 'U) (xs: 'T list) =
     let root = newRoot ()
-    let folder i (acc: 'U list) x = acc.AppendConsNoTail(mapping i x)
-    let node = foldIndexed folder root xs
+    let mutable node = root
+    let mutable i = 0
+    let mutable xs = xs
+
+    while xs.tail.IsSome do
+        node <- node.AppendConsNoTail(mapping i xs.head)
+        i <- i + 1
+        xs <- uncheckedTail xs
+
     node.SetConsTail(empty ())
-    root.Tail
+    uncheckedTail root
+
+let mapIndexed (mapping: int -> 'T -> 'U) (xs: 'T list) = mapIndexedWith mapping xs
 
 let map (mapping: 'T -> 'U) (xs: 'T list) =
     let root = newRoot ()
-    let folder (acc: 'U list) x = acc.AppendConsNoTail(mapping x)
-    let node = fold folder root xs
+    let mutable node = root
+    let mutable xs = xs
+
+    while xs.tail.IsSome do
+        node <- node.AppendConsNoTail(mapping xs.head)
+        xs <- uncheckedTail xs
+
     node.SetConsTail(empty ())
-    root.Tail
+    uncheckedTail root
 
-let indexed xs = mapIndexed (fun i x -> (i, x)) xs
+let indexed xs = mapIndexedWith (fun i x -> (i, x)) xs
 
-let map2 (mapping: 'T1 -> 'T2 -> 'U) (xs: 'T1 list) (ys: 'T2 list) =
+let inline private map2With ([<InlineIfLambda>] mapping: 'T1 -> 'T2 -> 'U) (xs: 'T1 list) (ys: 'T2 list) =
     let root = newRoot ()
-    let folder (acc: 'U list) x y = acc.AppendConsNoTail(mapping x y)
-    let node = fold2 folder root xs ys
+    let mutable node = root
+    let mutable xs = xs
+    let mutable ys = ys
+
+    while xs.tail.IsSome && ys.tail.IsSome do
+        node <- node.AppendConsNoTail(mapping xs.head ys.head)
+        xs <- uncheckedTail xs
+        ys <- uncheckedTail ys
+
+    if xs.tail.IsSome then
+        differentLengths "list2"
+    elif ys.tail.IsSome then
+        differentLengths "list1"
+
     node.SetConsTail(empty ())
-    root.Tail
+    uncheckedTail root
+
+let map2 (mapping: 'T1 -> 'T2 -> 'U) (xs: 'T1 list) (ys: 'T2 list) = map2With mapping xs ys
 
 let mapIndexed2 (mapping: int -> 'T1 -> 'T2 -> 'U) (xs: 'T1 list) (ys: 'T2 list) =
     let rec loop i (acc: 'U list) (xs: 'T1 list) (ys: 'T2 list) =
@@ -504,49 +550,60 @@ let map3 (mapping: 'T1 -> 'T2 -> 'T3 -> 'U) (xs: 'T1 list) (ys: 'T2 list) (zs: '
     root.Tail
 
 let mapFold (mapping: 'State -> 'T -> 'Result * 'State) (state: 'State) (xs: 'T list) =
-    let folder (node: 'Result list, st) x =
-        let r, st = mapping st x
-        node.AppendConsNoTail r, st
-
     let root = newRoot ()
-    let node, state = fold folder (root, state) xs
+    let mutable node = root
+    let mutable acc = state
+    let mutable xs = xs
+
+    while xs.tail.IsSome do
+        let r, st = mapping acc xs.head
+        node <- node.AppendConsNoTail r
+        acc <- st
+        xs <- uncheckedTail xs
+
     node.SetConsTail(empty ())
-    root.Tail, state
+    uncheckedTail root, acc
 
 let mapFoldBack (mapping: 'T -> 'State -> 'Result * 'State) (xs: 'T list) (state: 'State) =
     let results, state = mapFold (fun acc x -> mapping x acc) state (reverse xs)
     reverse results, state
 
-let tryPick f xs =
-    let rec loop (xs: 'T list) =
-        if xs.IsEmpty then
-            None
-        else
-            match f xs.Head with
-            | Some _ as res -> res
-            | None -> loop xs.Tail
+let tryPick (f: 'T -> 'U option) (xs: 'T list) =
+    let mutable xs = xs
+    let mutable res = None
 
-    loop xs
+    while res.IsNone && xs.tail.IsSome do
+        res <- f xs.head
+        xs <- uncheckedTail xs
+
+    res
 
 let pick f xs =
     match tryPick f xs with
     | Some x -> x
     | None -> indexNotFound ()
 
-let tryFind f xs =
-    tryPick
-        (fun x ->
-            if f x then
-                Some x
-            else
-                None
-        )
-        xs
+let tryFind f (xs: 'T list) =
+    let mutable xs = xs
 
-let find f xs =
-    match tryFind f xs with
-    | Some x -> x
-    | None -> indexNotFound ()
+    while xs.tail.IsSome && not (f xs.head) do
+        xs <- uncheckedTail xs
+
+    if xs.tail.IsSome then
+        Some xs.head
+    else
+        None
+
+let find f (xs: 'T list) =
+    let mutable xs = xs
+
+    while xs.tail.IsSome && not (f xs.head) do
+        xs <- uncheckedTail xs
+
+    if xs.tail.IsSome then
+        xs.head
+    else
+        indexNotFound ()
 
 let tryFindBack f xs = xs |> toArray |> Array.tryFindBack f
 
@@ -555,16 +612,18 @@ let findBack f xs =
     | Some x -> x
     | None -> indexNotFound ()
 
-let tryFindIndex f xs : int option =
-    let rec loop i (xs: 'T list) =
-        if xs.IsEmpty then
-            None
-        else if f xs.Head then
-            Some i
-        else
-            loop (i + 1) xs.Tail
+let tryFindIndex f (xs: 'T list) : int option =
+    let mutable i = 0
+    let mutable xs = xs
 
-    loop 0 xs
+    while xs.tail.IsSome && not (f xs.head) do
+        i <- i + 1
+        xs <- uncheckedTail xs
+
+    if xs.tail.IsSome then
+        Some i
+    else
+        None
 
 let findIndex f xs : int =
     match tryFindIndex f xs with
@@ -598,30 +657,39 @@ let item n (xs: 'T list) = xs.Item(n)
 
 let filter f (xs: 'T list) =
     let root = newRoot ()
+    let mutable node = root
+    let mutable xs = xs
 
-    let folder (acc: 'T list) x =
+    while xs.tail.IsSome do
+        let x = xs.head
+
         if f x then
-            acc.AppendConsNoTail x
-        else
-            acc
+            node <- node.AppendConsNoTail x
 
-    let node = fold folder root xs
+        xs <- uncheckedTail xs
+
     node.SetConsTail(empty ())
-    root.Tail
+    uncheckedTail root
 
 let partition f (xs: 'T list) =
     let root1, root2 = newRoot (), newRoot ()
+    let mutable node1 = root1
+    let mutable node2 = root2
+    let mutable xs = xs
 
-    let folder (lacc: 'T list, racc: 'T list) x =
+    while xs.tail.IsSome do
+        let x = xs.head
+
         if f x then
-            lacc.AppendConsNoTail x, racc
+            node1 <- node1.AppendConsNoTail x
         else
-            lacc, racc.AppendConsNoTail x
+            node2 <- node2.AppendConsNoTail x
 
-    let node1, node2 = fold folder (root1, root2) xs
+        xs <- uncheckedTail xs
+
     node1.SetConsTail(empty ())
     node2.SetConsTail(empty ())
-    root1.Tail, root2.Tail
+    uncheckedTail root1, uncheckedTail root2
 
 let partitionWith (partitioner: 'T -> Choice<'T1, 'T2>) (xs: 'T list) : 'T1 list * 'T2 list =
     let root1, root2 = newRoot (), newRoot ()
@@ -639,15 +707,18 @@ let partitionWith (partitioner: 'T -> Choice<'T1, 'T2>) (xs: 'T list) : 'T1 list
 
 let choose<'T, 'U> (f: 'T -> 'U option) (xs: 'T list) =
     let root = newRoot ()
+    let mutable node = root
+    let mutable xs = xs
 
-    let folder (acc: 'U list) x =
-        match f x with
-        | Some y -> acc.AppendConsNoTail y
-        | None -> acc
+    while xs.tail.IsSome do
+        match f xs.head with
+        | Some y -> node <- node.AppendConsNoTail y
+        | None -> ()
 
-    let node = fold folder root xs
+        xs <- uncheckedTail xs
+
     node.SetConsTail(empty ())
-    root.Tail
+    uncheckedTail root
 
 let contains (value: 'T) (xs: 'T list) ([<Inject>] eq: System.Collections.Generic.IEqualityComparer<'T>) =
     tryFindIndex (fun v -> eq.Equals(value, v)) xs |> Option.isSome
@@ -685,7 +756,13 @@ let reduceBack f (xs: 'T list) =
 
         acc
 
-let forAll f xs = fold (fun acc x -> acc && f x) true xs
+let forAll f (xs: 'T list) =
+    let mutable xs = xs
+
+    while xs.tail.IsSome && f xs.head do
+        xs <- uncheckedTail xs
+
+    xs.tail.IsNone
 
 let rec forAll2 (f: 'T1 -> 'T2 -> bool) (xs: 'T1 list) (ys: 'T2 list) =
     match xs.IsEmpty, ys.IsEmpty with
@@ -694,7 +771,13 @@ let rec forAll2 (f: 'T1 -> 'T2 -> bool) (xs: 'T1 list) (ys: 'T2 list) =
     | true, false -> differentLengths "list1"
     | false, true -> differentLengths "list2"
 
-let exists f xs = tryFindIndex f xs |> Option.isSome
+let exists f (xs: 'T list) =
+    let mutable xs = xs
+
+    while xs.tail.IsSome && not (f xs.head) do
+        xs <- uncheckedTail xs
+
+    xs.tail.IsSome
 
 let rec exists2 (f: 'T1 -> 'T2 -> bool) (xs: 'T1 list) (ys: 'T2 list) =
     match xs.IsEmpty, ys.IsEmpty with
@@ -702,16 +785,42 @@ let rec exists2 (f: 'T1 -> 'T2 -> bool) (xs: 'T1 list) (ys: 'T2 list) =
     | false, false -> f xs.Head ys.Head || exists2 f xs.Tail ys.Tail
     | _ -> differentLengths "list2"
 
-let unzip xs =
-    foldBack (fun (x, y) (lacc, racc) -> List.Cons(x, lacc), List.Cons(y, racc)) xs (empty (), empty ())
+let unzip (xs: ('T1 * 'T2) list) =
+    let root1, root2 = newRoot (), newRoot ()
+    let mutable node1 = root1
+    let mutable node2 = root2
+    let mutable xs = xs
 
-let unzip3 xs =
-    foldBack
-        (fun (x, y, z) (lacc, macc, racc) -> List.Cons(x, lacc), List.Cons(y, macc), List.Cons(z, racc))
-        xs
-        (empty (), empty (), empty ())
+    while xs.tail.IsSome do
+        let x, y = xs.head
+        node1 <- node1.AppendConsNoTail x
+        node2 <- node2.AppendConsNoTail y
+        xs <- uncheckedTail xs
 
-let zip xs ys = map2 (fun x y -> x, y) xs ys
+    node1.SetConsTail(empty ())
+    node2.SetConsTail(empty ())
+    uncheckedTail root1, uncheckedTail root2
+
+let unzip3 (xs: ('T1 * 'T2 * 'T3) list) =
+    let root1, root2, root3 = newRoot (), newRoot (), newRoot ()
+    let mutable node1 = root1
+    let mutable node2 = root2
+    let mutable node3 = root3
+    let mutable xs = xs
+
+    while xs.tail.IsSome do
+        let x, y, z = xs.head
+        node1 <- node1.AppendConsNoTail x
+        node2 <- node2.AppendConsNoTail y
+        node3 <- node3.AppendConsNoTail z
+        xs <- uncheckedTail xs
+
+    node1.SetConsTail(empty ())
+    node2.SetConsTail(empty ())
+    node3.SetConsTail(empty ())
+    uncheckedTail root1, uncheckedTail root2, uncheckedTail root3
+
+let zip xs ys = map2With (fun x y -> x, y) xs ys
 
 let zip3 xs ys zs = map3 (fun x y z -> x, y, z) xs ys zs
 

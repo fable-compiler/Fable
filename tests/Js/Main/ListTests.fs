@@ -1257,6 +1257,27 @@ let tests =
         List.forall2 (fun x y -> x + y < 3) [1; 2] [1; 2; 3] |> equal false
         List.forall2 (fun _ _ -> false) [1; 2; 3] [1; 2] |> equal false
 
+    testCase "List search functions stop calling the function at the first match" <| fun () ->
+        let mutable calls = 0
+        let isTwo x = calls <- calls + 1; x = 2
+        let callsOf f =
+            calls <- 0
+            f ()
+            calls
+        let xs = [1; 2; 3; 2]
+        callsOf (fun () -> List.exists isTwo xs |> equal true) |> equal 2
+        callsOf (fun () -> List.forall (isTwo >> not) xs |> equal false) |> equal 2
+        callsOf (fun () -> List.tryFind isTwo xs |> equal (Some 2)) |> equal 2
+        callsOf (fun () -> List.find isTwo xs |> equal 2) |> equal 2
+        callsOf (fun () -> List.tryFindIndex isTwo xs |> equal (Some 1)) |> equal 2
+        callsOf (fun () -> List.tryPick (fun x -> if isTwo x then Some x else None) xs |> equal (Some 2)) |> equal 2
+        raisedExceptionType (fun () -> List.find isTwo [1; 3]) |> equal "KeyNotFoundException"
+        List.tryFind isTwo [1; 3] |> equal None
+
+    testCase "List.tryFind and List.choose work with None items" <| fun () ->
+        List.tryFind Option.isNone [Some 1; None] |> equal (Some None)
+        List.choose (fun x -> if x > 1 then Some None else None) [1; 2] |> equal [ (None: int option) ]
+
     testCase "List.init and List.replicate raise ArgumentException for negative counts" <| fun () ->
         raisedExceptionType (fun () -> List.init -1 id) |> equal "ArgumentException"
         raisedExceptionType (fun () -> List.replicate -1 "a") |> equal "ArgumentException"
