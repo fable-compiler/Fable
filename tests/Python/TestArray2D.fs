@@ -43,6 +43,13 @@ let ``test Array2D access out of bounds throws`` () =
     fails (fun () -> (array2D [ [1]; [1; 2] ]).Length) |> equal true
 
 [<Fact>]
+let ``test Array2D access out of bounds throws IndexOutOfRangeException`` () =
+    let a = Array2D.zeroCreate<int> 1 1
+    let fails f = try f () |> ignore; false with :? System.IndexOutOfRangeException -> true
+    fails (fun () -> a.[1, 0]) |> equal true
+    fails (fun () -> a.GetLength 2) |> equal true
+
+[<Fact>]
 let ``test Array2D map and mapi work`` () =
     let a = array2D [ [1; 2]; [3; 4] ]
     let b = a |> Array2D.map (fun x -> string (x * 2))

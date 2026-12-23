@@ -12,7 +12,7 @@ from .array_ import zero_create as array_zero_create
 from .bases import EnumerableBase
 from .exceptions import to_string
 from .protocols import IEnumerable_1, IEnumerator
-from .system import ArgumentException__ctor_Z384F8060
+from .system import ArgumentException__ctor_Z384F8060, IndexOutOfRangeException__ctor
 from .types import UNIT, Unit
 from .util import Enumerator, array_hash, combine_hash_codes, compare, compare_arrays, equal_arrays
 
@@ -29,7 +29,7 @@ class Array2D[T](EnumerableBase[T]):
         i, j = index
         if 0 <= i < self.length1 and 0 <= j < self.length2:
             return i * self.length2 + j
-        raise IndexError("Index was outside the bounds of the array.")
+        raise IndexOutOfRangeException__ctor()
 
     def __getitem__(self, index: tuple[int, int]) -> T:
         return self.data[self._index(index)]
@@ -156,7 +156,7 @@ def get_length[T](source: Array2D[T], dimension: int) -> int:
         case 1:
             return source.length2
         case _:
-            raise IndexError("Array does not have that many dimensions.")
+            raise IndexOutOfRangeException__ctor()
 
 
 def get_lower_bound[T](source: Array2D[T], dimension: int) -> int:
