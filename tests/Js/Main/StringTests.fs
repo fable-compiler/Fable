@@ -1680,6 +1680,32 @@ let tests = testList "Strings" [
         input.[1] = '_' |> equal true
         'a' < input.[0] |> equal false
 
+    testCase "Char tests on indexed chars bound with let work" <| fun () ->
+        let classify (s: string) i =
+            let c = s.[i]
+            if Char.IsWhiteSpace c then 1
+            elif Char.IsDigit c then 2
+            elif Char.IsUpper c then 3
+            elif Char.IsLower c then 4
+            elif Char.IsLetter c then 5
+            elif Char.IsPunctuation c then 6
+            elif Char.IsSymbol c then 7
+            elif Char.IsControl c then 8
+            else 0
+        let flags (s: string) i =
+            let c = s.[i]
+            [ Char.IsLetterOrDigit c; Char.IsNumber c; Char.IsSeparator c ]
+        let input = " 1Aa!+\u0001"
+        [ for i in 0 .. 6 -> classify input i ] |> equal [ 1; 2; 3; 4; 6; 7; 8 ]
+        [ for i in 0 .. 2 -> flags input i ]
+        |> equal [ [ false; false; true ]; [ true; true; false ]; [ true; false; false ] ]
+        throwsAnyError <| fun () ->
+            classify input 7 |> ignore
+
+    testCase "Char tests on indexed chars work" <| fun () ->
+        let input = "a"
+        Char.IsLetter input.[0] |> equal true
+
     testCase "String.Substring works" <| fun () ->
         "abcdefg".Substring(2)
         |> equal "cdefg"

@@ -120,55 +120,90 @@ function findCategory(cp: number) {
 }
 
 export function isControl2(s: string, index: number) {
-  const cp = codePointAt(s, index);
-  return cp < 0x20 || (cp >= 0x7F && cp < 0xA0);
+  return isControlCode(codePointAt(s, index));
 }
 
 export function isDigit2(s: string, index: number) {
-  const cp = codePointAt(s, index);
-  return isAscii(cp) ? isAsciiDigit(cp) : matches("\\p{Nd}", cp);
+  return isDigitCode(codePointAt(s, index));
 }
 
 export function isLetter2(s: string, index: number) {
-  const cp = codePointAt(s, index);
-  return isAscii(cp) ? isAsciiLetter(cp) : matches("\\p{L}", cp);
+  return isLetterCode(codePointAt(s, index));
 }
 
 export function isLetterOrDigit2(s: string, index: number) {
-  const cp = codePointAt(s, index);
-  return isAscii(cp) ? isAsciiLetter(cp) || isAsciiDigit(cp) : matches("[\\p{L}\\p{Nd}]", cp);
+  return isLetterOrDigitCode(codePointAt(s, index));
 }
 
 export function isUpper2(s: string, index: number) {
-  const cp = codePointAt(s, index);
-  return isAscii(cp) ? isAsciiUpper(cp) : matches("\\p{Lu}", cp);
+  return isUpperCode(codePointAt(s, index));
 }
 
 export function isLower2(s: string, index: number) {
-  const cp = codePointAt(s, index);
-  return isAscii(cp) ? isAsciiLower(cp) : matches("\\p{Ll}", cp);
+  return isLowerCode(codePointAt(s, index));
 }
 
 export function isNumber2(s: string, index: number) {
-  const cp = codePointAt(s, index);
-  return isAscii(cp) ? isAsciiDigit(cp) : matches("\\p{N}", cp);
+  return isNumberCode(codePointAt(s, index));
 }
 
 export function isPunctuation2(s: string, index: number) {
-  return matches("\\p{P}", codePointAt(s, index));
+  return isPunctuationCode(codePointAt(s, index));
 }
 
 export function isSeparator2(s: string, index: number) {
-  const cp = codePointAt(s, index);
-  return isAscii(cp) ? cp === 0x20 : matches("\\p{Z}", cp);
+  return isSeparatorCode(codePointAt(s, index));
 }
 
 export function isSymbol2(s: string, index: number) {
-  return matches("\\p{S}", codePointAt(s, index));
+  return isSymbolCode(codePointAt(s, index));
 }
 
 export function isWhiteSpace2(s: string, index: number) {
-  const cp = codePointAt(s, index);
+  return isWhiteSpaceCode(codePointAt(s, index));
+}
+
+export function isControlCode(cp: number) {
+  return cp < 0x20 || (cp >= 0x7F && cp < 0xA0);
+}
+
+export function isDigitCode(cp: number) {
+  return isAscii(cp) ? isAsciiDigit(cp) : matches("\\p{Nd}", cp);
+}
+
+export function isLetterCode(cp: number) {
+  return isAscii(cp) ? isAsciiLetter(cp) : matches("\\p{L}", cp);
+}
+
+export function isLetterOrDigitCode(cp: number) {
+  return isAscii(cp) ? isAsciiLetter(cp) || isAsciiDigit(cp) : matches("[\\p{L}\\p{Nd}]", cp);
+}
+
+export function isUpperCode(cp: number) {
+  return isAscii(cp) ? isAsciiUpper(cp) : matches("\\p{Lu}", cp);
+}
+
+export function isLowerCode(cp: number) {
+  return isAscii(cp) ? isAsciiLower(cp) : matches("\\p{Ll}", cp);
+}
+
+export function isNumberCode(cp: number) {
+  return isAscii(cp) ? isAsciiDigit(cp) : matches("\\p{N}", cp);
+}
+
+export function isPunctuationCode(cp: number) {
+  return matches("\\p{P}", cp);
+}
+
+export function isSeparatorCode(cp: number) {
+  return isAscii(cp) ? cp === 0x20 : matches("\\p{Z}", cp);
+}
+
+export function isSymbolCode(cp: number) {
+  return matches("\\p{S}", cp);
+}
+
+export function isWhiteSpaceCode(cp: number) {
   return isAscii(cp) ? cp === 0x20 || (cp >= 0x09 && cp <= 0x0D) : matches("\\p{White_Space}", cp);
 }
 
