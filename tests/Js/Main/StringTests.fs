@@ -2126,4 +2126,10 @@ let tests = testList "Strings" [
         let args = another.GetArguments()
         args |> equal [|classAttr|]
 #endif
+
+    testCase "StringBuilder.Chars works across appended parts" <| fun () ->
+        let sb = System.Text.StringBuilder("ab").Append("cd").Append('e')
+        sb[4] <- 'Z'
+        sb.ToString() |> equal "abcdZ"
+        sb.Append(sb).Length |> equal 10
 ]

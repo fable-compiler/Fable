@@ -2,201 +2,173 @@ namespace System.Text
 
 open Fable.Core.JsInterop
 
-type StringBuilder(value: string, capacity: int) =
-    let buf = ResizeArray<string>(capacity)
-
-    do
-        if not (System.String.IsNullOrEmpty value) then
-            buf.Add(value)
+type StringBuilder(value: string | null, capacity: int) =
+    let mutable text =
+        match value with
+        | null -> ""
+        | value -> value
 
     new(capacity: int) = StringBuilder("", capacity)
-    new(value: string) = StringBuilder(value, 16)
+    new(value: string | null) = StringBuilder(value, 16)
     new() = StringBuilder("", 16)
 
     member x.Append(s: string | null) =
         match s with
-        | null -> buf.Add(string<string | null> s)
-        | str when jsTypeof str = "string" -> buf.Add(str)
-        | _ -> buf.Add(string<string | null> s)
+        | null -> text <- text + string<string | null> s
+        | str when jsTypeof str = "string" -> text <- text + str
+        | _ -> text <- text + string<string | null> s
 
         x
 
     member x.Append(s: string | null, startIndex: int, count: int) =
-        buf.Add((string<string | null> s).Substring(startIndex, count))
+        text <- text + (string<string | null> s).Substring(startIndex, count)
         x
 
     member x.Append(c: char) =
-        buf.Add(string<char> c)
+        text <- text + string<char> c
         x
 
     member x.Append(c: char, repeatCount: int) =
         let s = String.replicate repeatCount (string<char> c)
-        buf.Add(s)
+        text <- text + s
         x
 
     member x.Append(o: int8) =
-        buf.Add(string<int8> o)
+        text <- text + string<int8> o
         x
 
     member x.Append(o: byte) =
-        buf.Add(string<byte> o)
+        text <- text + string<byte> o
         x
 
     member x.Append(o: int16) =
-        buf.Add(string<int16> o)
+        text <- text + string<int16> o
         x
 
     member x.Append(o: uint16) =
-        buf.Add(string<uint16> o)
+        text <- text + string<uint16> o
         x
 
     member x.Append(o: int) =
-        buf.Add(string<int> o)
+        text <- text + string<int> o
         x
 
     member x.Append(o: uint32) =
-        buf.Add(string<uint32> o)
+        text <- text + string<uint32> o
         x
 
     member x.Append(o: int64) =
-        buf.Add(string<int64> o)
+        text <- text + string<int64> o
         x
 
     member x.Append(o: uint64) =
-        buf.Add(string<uint64> o)
+        text <- text + string<uint64> o
         x
 
     member x.Append(o: float32) =
-        buf.Add(string<float32> o)
+        text <- text + string<float32> o
         x
 
     member x.Append(o: float) =
-        buf.Add(string<float> o)
+        text <- text + string<float> o
         x
 
     member x.Append(o: decimal) =
-        buf.Add(string<decimal> o)
+        text <- text + string<decimal> o
         x
 
     member x.Append(o: bool) =
-        buf.Add(string<bool> o)
+        text <- text + string<bool> o
         x
 
     member x.Append(o: obj) =
-        buf.Add(string<obj> o)
+        text <- text + string<obj> o
         x
 
     member x.Append(cs: char[]) =
-        buf.Add(System.String(cs))
+        text <- text + System.String(cs)
         x
 
     member x.Append(cs: char[], startIndex: int, charCount: int) =
-        buf.Add(System.String(cs, startIndex, charCount))
+        text <- text + System.String(cs, startIndex, charCount)
         x
 
     member x.Append(s: StringBuilder) =
-        buf.Add(s.ToString())
+        text <- text + s.ToString()
         x
 
     member x.Append(s: StringBuilder, startIndex: int, count: int) =
-        buf.Add(s.ToString(startIndex, count))
+        text <- text + s.ToString(startIndex, count)
         x
 
     member x.AppendFormat(fmt: string, o: obj) =
-        buf.Add(System.String.Format(fmt, o))
+        text <- text + System.String.Format(fmt, o)
         x
 
     member x.AppendFormat(fmt: string, o1: obj, o2: obj) =
-        buf.Add(System.String.Format(fmt, o1, o2))
+        text <- text + System.String.Format(fmt, o1, o2)
         x
 
     member x.AppendFormat(fmt: string, o1: obj, o2: obj, o3: obj) =
-        buf.Add(System.String.Format(fmt, o1, o2, o3))
+        text <- text + System.String.Format(fmt, o1, o2, o3)
         x
 
     member x.AppendFormat(fmt: string, arr: obj[]) =
-        buf.Add(System.String.Format(fmt, arr))
+        text <- text + System.String.Format(fmt, arr)
         x
 
     member x.AppendFormat(provider: System.IFormatProvider, fmt: string, o: obj) =
-        buf.Add(System.String.Format(provider, fmt, o))
+        text <- text + System.String.Format(provider, fmt, o)
         x
 
     member x.AppendFormat(provider: System.IFormatProvider, fmt: string, o1: obj, o2: obj) =
-        buf.Add(System.String.Format(provider, fmt, o1, o2))
+        text <- text + System.String.Format(provider, fmt, o1, o2)
         x
 
     member x.AppendFormat(provider: System.IFormatProvider, fmt: string, o1: obj, o2: obj, o3: obj) =
-        buf.Add(System.String.Format(provider, fmt, o1, o2, o3))
+        text <- text + System.String.Format(provider, fmt, o1, o2, o3)
         x
 
     member x.AppendFormat(provider: System.IFormatProvider, fmt: string, arr: obj[]) =
-        buf.Add(System.String.Format(provider, fmt, arr))
+        text <- text + System.String.Format(provider, fmt, arr)
         x
 
     member x.AppendLine() =
-        buf.Add(System.Environment.NewLine)
+        text <- text + System.Environment.NewLine
         x
 
     member x.AppendLine(s: string) =
-        buf.Add(s)
-        buf.Add(System.Environment.NewLine)
+        text <- text + s + System.Environment.NewLine
         x
 
     member x.Clear() =
-        buf.Clear()
+        text <- ""
         x
 
     member x.Chars
 
         with get (index: int) =
-            let mutable len = 0
-            let mutable i = 0
-
-            while i < buf.Count && len + buf[i].Length <= index do
-                len <- len + buf[i].Length
-                i <- i + 1
-
-            if index < 0 || i >= buf.Count then
+            if index < 0 || index >= text.Length then
                 failwith "Index was outside the bounds of the array"
             else
-                let pos = index - len
-                buf[i][pos]
+                text[index]
 
         and set (index: int) (value: char) =
-            let mutable len = 0
-            let mutable i = 0
-
-            while i < buf.Count && len + buf[i].Length <= index do
-                len <- len + buf[i].Length
-                i <- i + 1
-
-            if index < 0 || i >= buf.Count then
+            if index < 0 || index >= text.Length then
                 failwith "Index was outside the bounds of the array"
             else
-                let pos = index - len
-                buf[i] <- buf[i][0 .. (pos - 1)] + (string<char> value) + buf[i][(pos + 1) ..]
+                text <- text.Substring(0, index) + (string<char> value) + text.Substring(index + 1)
 
-    member x.Length =
-        let mutable len = 0
-
-        for i = buf.Count - 1 downto 0 do
-            len <- len + buf[i].Length
-
-        len
+    member x.Length = text.Length
 
     member x.Replace(oldValue: char, newValue: char) =
-        for i = buf.Count - 1 downto 0 do
-            buf[i] <- buf[i].Replace(oldValue, newValue)
-
+        text <- text.Replace(oldValue, newValue)
         x
 
     member x.Replace(oldValue: string, newValue: string) =
-        let str = x.ToString().Replace(oldValue, newValue)
-        x.Clear().Append(str)
+        text <- text.Replace(oldValue, newValue)
+        x
 
-    override _.ToString() = System.String.Concat(buf)
+    override _.ToString() = text
 
-    member x.ToString(startIndex: int, length: int) =
-        let str = x.ToString()
-        str.Substring(startIndex, length)
+    member x.ToString(startIndex: int, length: int) = text.Substring(startIndex, length)
