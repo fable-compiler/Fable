@@ -611,6 +611,7 @@ let structuralHash (com: ICompiler) r (arg: Expr) =
         | Tuple _
         | Array _ -> "arrayHash"
         | Builtin(BclDateTime | BclDateTimeOffset) -> "dateHash"
+        | DeclaredType(ent, _) when ent.FullName = Types.array -> "structuralHash"
         | DeclaredType(ent, _) ->
             let ent = com.GetEntity(ent)
 

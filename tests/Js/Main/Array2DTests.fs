@@ -176,6 +176,10 @@ let tests =
         a.[0, 0] <- 2
         getHash a |> equal h
 
+    testCase "Array2D hash as System.Array is structural" <| fun () ->
+        let getHash (x: System.Array) = hash x
+        getHash (array2D [ [1] ]) |> equal (getHash (array2D [ [1] ]))
+
     testCase "Array2D option can hold null" <| fun () ->
         let a: int[,] option = makeSome null
         match a with

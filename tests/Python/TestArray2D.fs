@@ -204,5 +204,10 @@ let ``test Array2D hash as obj does not change when an item changes`` () =
     getHash a |> equal h
 
 [<Fact>]
+let ``test Array2D hash as System.Array is structural`` () =
+    let getHash (x: System.Array) = hash x
+    getHash (array2D [ [1] ]) |> equal (getHash (array2D [ [1] ]))
+
+[<Fact>]
 let ``test Array2D is not equal to an array`` () =
     box [| 1 |] = box (array2D [ [1] ]) |> equal false
