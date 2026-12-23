@@ -217,6 +217,12 @@ def _get_range(start: int | None, finish: int | None, length: int) -> tuple[int,
     return first, max(last - first + 1, 0)
 
 
+def _get_target_range(start: int | None, finish: int | None, length: int) -> tuple[int, int]:
+    first = start if start is not None else 0
+    last = finish if finish is not None else length - 1
+    return first, max(last - first + 1, 0)
+
+
 def get_slice[T](
     source: Array2D[T], start1: int | None, finish1: int | None, start2: int | None, finish2: int | None
 ) -> Array2D[T]:
@@ -243,8 +249,8 @@ def set_slice[T](
     finish2: int | None,
     source: Array2D[T],
 ) -> None:
-    first1, count1 = _get_range(start1, finish1, target.length1)
-    first2, count2 = _get_range(start2, finish2, target.length2)
+    first1, count1 = _get_target_range(start1, finish1, target.length1)
+    first2, count2 = _get_target_range(start2, finish2, target.length2)
     for i in range(count1):
         for j in range(count2):
             target[first1 + i, first2 + j] = source[i, j]

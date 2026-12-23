@@ -234,6 +234,12 @@ pub mod Array2D_ {
         (first, (last - first + 1).max(0))
     }
 
+    fn get_target_range(start: Option<i32>, finish: Option<i32>, length: i32) -> (i32, i32) {
+        let first = start.unwrap_or(0);
+        let last = finish.unwrap_or(length - 1);
+        (first, (last - first + 1).max(0))
+    }
+
     pub fn getSlice<T: Clone>(
         source: Array2D<T>,
         start1: Option<i32>,
@@ -274,8 +280,8 @@ pub mod Array2D_ {
         finish2: Option<i32>,
         source: Array2D<T>,
     ) {
-        let (first1, count1) = get_range(start1, finish1, target.length1);
-        let (first2, count2) = get_range(start2, finish2, target.length2);
+        let (first1, count1) = get_target_range(start1, finish1, target.length1);
+        let (first2, count2) = get_target_range(start2, finish2, target.length2);
         for i in 0..count1 {
             for j in 0..count2 {
                 target.set(first1 + i, first2 + j, source.get(i, j));

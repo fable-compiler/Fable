@@ -115,6 +115,12 @@ let tests =
         a.[1..2, 1..2] <- array2D [ [6; 7]; [8; 9] ]
         a |> equal (array2D [ [1; 2; 3]; [4; 6; 7]; [5; 8; 9] ])
 
+    testCase "Array2D slice assignment does not clamp explicit bounds" <| fun () ->
+        let a = Array2D.zeroCreate<int> 2 2
+        let fails f = try f (); false with _ -> true
+        fails (fun () -> a.[-1..0, 0..0] <- array2D [ [9] ]) |> equal true
+        fails (fun () -> a.[0..2, 0..0] <- array2D [ [9]; [9]; [9] ]) |> equal true
+
     testCase "Array2D can be used in generic functions" <| fun () ->
         let transpose (m: 'T[,]) = Array2D.init (Array2D.length2 m) (Array2D.length1 m) (fun i j -> m.[j, i])
         transpose (array2D [ [1; 2; 3]; [4; 5; 6] ]) |> equal (array2D [ [1; 4]; [2; 5]; [3; 6] ])

@@ -131,6 +131,13 @@ let ``test Array2D slices can be set`` () =
     a |> equal (array2D [ [1; 2; 3]; [4; 6; 7]; [5; 8; 9] ])
 
 [<Fact>]
+let ``test Array2D slice assignment does not clamp explicit bounds`` () =
+    let a = Array2D.zeroCreate<int> 2 2
+    let fails f = try f (); false with _ -> true
+    fails (fun () -> a.[-1..0, 0..0] <- array2D [ [9] ]) |> equal true
+    fails (fun () -> a.[0..2, 0..0] <- array2D [ [9]; [9]; [9] ]) |> equal true
+
+[<Fact>]
 let ``test Array2D can be used in generic functions`` () =
     let transpose (m: 'T[,]) = Array2D.init (Array2D.length2 m) (Array2D.length1 m) (fun i j -> m.[j, i])
     transpose (array2D [ [1; 2; 3]; [4; 5; 6] ]) |> equal (array2D [ [1; 4]; [2; 5]; [3; 6] ])

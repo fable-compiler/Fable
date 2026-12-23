@@ -220,6 +220,11 @@ function getRange(start: Nullable<number>, finish: Nullable<number>, length: num
   return [first, Math.max(Math.min(finish ?? length - 1, length - 1) - first + 1, 0)];
 }
 
+function getTargetRange(start: Nullable<number>, finish: Nullable<number>, length: number): [number, number] {
+  const first = start ?? 0;
+  return [first, Math.max((finish ?? length - 1) - first + 1, 0)];
+}
+
 function newData<T>(source: Array2D<T>, length: number): MutableArray<T> {
   return new (source.data.constructor as ArrayCons<T>)(length);
 }
@@ -262,8 +267,8 @@ function getSourceItem<T>(source: MutableArray<T>, index: number): T {
 }
 
 export function setSlice<T>(target: Array2D<T>, start1: Nullable<number>, finish1: Nullable<number>, start2: Nullable<number>, finish2: Nullable<number>, source: Array2D<T>): void {
-  const [first1, count1] = getRange(start1, finish1, target.length1);
-  const [first2, count2] = getRange(start2, finish2, target.length2);
+  const [first1, count1] = getTargetRange(start1, finish1, target.length1);
+  const [first2, count2] = getTargetRange(start2, finish2, target.length2);
   for (let i = 0; i < count1; i++) {
     for (let j = 0; j < count2; j++) {
       setItem(target, first1 + i, first2 + j, getItem(source, i, j));
