@@ -15,9 +15,12 @@ type LinkedList<'T> =
             tail = tail
         }
 
-    static member inline Cons(x: 'T, xs: 'T list) = LinkedList<'T>(x, Some xs)
+    // The macros name the class without an import, so they only work inside this file
+    [<Emit("new FSharpList($0, $1)")>]
+    static member Cons(x: 'T, xs: 'T list) : 'T list = nativeOnly
 
-    static member inline internal ConsNoTail(x: 'T) = LinkedList<'T>(x, None)
+    [<Emit("new FSharpList($0, undefined)")>]
+    static member internal ConsNoTail(x: 'T) : 'T list = nativeOnly
 
     member inline internal xs.SetConsTail(t: 'T list) = xs.tail <- Some t
 
@@ -160,8 +163,7 @@ and 'T list = LinkedList<'T>
 and List<'T> = LinkedList<'T>
 
 // F# has no generic values, so the shared node is typed obj and cast per use
-let private emptyNode: LinkedList<obj> =
-    LinkedList<obj>(Unchecked.defaultof<obj>, None)
+let private emptyNode: LinkedList<obj> = List.ConsNoTail(Unchecked.defaultof<obj>)
 
 let empty<'T> () : 'T list = unbox<'T list> emptyNode
 
