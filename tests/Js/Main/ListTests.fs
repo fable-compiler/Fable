@@ -1289,4 +1289,19 @@ let tests =
     testCase "List.partitionWith works" <| fun () ->
         let split x = if x % 2 = 0 then Choice1Of2 x else Choice2Of2(string x)
         [ 1..5 ] |> List.partitionWith split |> equal ([ 2; 4 ], [ "1"; "3"; "5" ])
+
+    testCase "Functions taking a seq work with a list value" <| fun () ->
+        let strs = List.rev [ "c"; null; "a" ]
+        let ints = List.rev [ 3; 2; 1 ]
+        System.String.Join(",", strs) |> equal "a,,c"
+        System.String.Concat(strs) |> equal "ac"
+        String.concat "-" strs |> equal "a--c"
+        Array.ofSeq strs |> equal [| "a"; null; "c" |]
+        Array.ofSeq ints |> equal [| 1; 2; 3 |]
+        let ra = ResizeArray(ints)
+        ra.Add(4)
+        List.ofSeq ra |> equal [ 1; 2; 3; 4 ]
+        System.Collections.Generic.HashSet(ints).Contains(2) |> equal true
+        (dict (List.zip ints strs)).[3] |> equal "c"
+        List.toArray (List.tail [ 1 ]) |> equal [||]
   ]

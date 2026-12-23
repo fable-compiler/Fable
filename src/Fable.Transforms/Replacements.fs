@@ -1193,6 +1193,13 @@ let makeMap (com: ICompiler) ctx r t methName args genArg =
     let args = args @ [ makeComparer com ctx genArg ]
     Helper.LibCall(com, "Map", Naming.lowerFirst methName, t, args, ?loc = r)
 
+let private listAsArray (com: ICompiler) (sourceSeq: Expr) =
+    match sourceSeq with
+    | MaybeCasted(ExprType(List t) as list) ->
+        Helper.LibCall(com, "List", "toArray", Array(t, ResizeArray), [ list ])
+        |> withTag "array"
+    | _ -> sourceSeq
+
 let makeDictionaryWithComparer com r t sourceSeq comparer =
     Helper.LibCall(com, "MutableMap", "Dictionary", t, [ sourceSeq; comparer ], isConstructor = true, ?loc = r)
 
@@ -1211,7 +1218,7 @@ let makeDictionary (com: ICompiler) ctx r t sourceSeq =
             |> makeDictionaryWithComparer com None t (makeArray Any [])
 
         Helper.LibCall(com, "MapUtil", "setItemsInDict", t, [ dic; sourceSeq ], ?loc = r)
-    | _ -> Helper.GlobalCall("Map", t, [ sourceSeq ], isConstructor = true, ?loc = r)
+    | _ -> Helper.GlobalCall("Map", t, [ listAsArray com sourceSeq ], isConstructor = true, ?loc = r)
 
 let makeBclDictionary (com: ICompiler) ctx r t sourceSeq =
     makeDictionaryWithKeyComparer makeDefaultEqualityComparer com ctx r t sourceSeq
@@ -1225,7 +1232,7 @@ let makeHashSet (com: ICompiler) ctx r t sourceSeq =
         // makeComparer com ctx key
         makeDefaultEqualityComparer com ctx key
         |> makeHashSetWithComparer com r t sourceSeq
-    | _ -> Helper.GlobalCall("Set", t, [ sourceSeq ], isConstructor = true, ?loc = r)
+    | _ -> Helper.GlobalCall("Set", t, [ listAsArray com sourceSeq ], isConstructor = true, ?loc = r)
 
 let tryEntityIdent (com: Compiler) entFullName =
     match entFullName with
@@ -2570,10 +2577,17 @@ let strings (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
             | [ _; MaybeNullable(Array _); Number _; Number _ ] -> "joinWithIndices"
             | _ -> "join"
 
+        let args =
+            match args with
+            | [ sep; values ] -> [ sep; listAsArray com values ]
+            | _ -> args
+
         Helper.LibCall(com, "String", methName, t, args, ?loc = r) |> Some
     | "Concat", None, _ ->
         match i.SignatureArgTypes with
         | [ MaybeNullable(Array _) | MaybeNullable(IEnumerable) ] ->
+            let args = args |> List.map (listAsArray com)
+
             Helper.LibCall(com, "String", "join", t, ((makeStrConst "") :: args), ?loc = r)
             |> Some
         | _ -> Helper.LibCall(com, "String", "concat", t, args, ?loc = r) |> Some
@@ -2656,7 +2670,9 @@ let stringModule (com: ICompiler) (ctx: Context) r t (i: CallInfo) (_: Expr opti
 
         emitExpr r t [ Helper.LibCall(com, "Seq", name, Any, args, i.SignatureArgTypes) ] "Array.from($0).join('')"
         |> Some
-    | "Concat", _ -> Helper.LibCall(com, "String", "join", t, args, ?loc = r) |> Some
+    | "Concat", [ sep; strings ] ->
+        Helper.LibCall(com, "String", "join", t, [ sep; listAsArray com strings ], ?loc = r)
+        |> Some
     // Rest of StringModule methods
     | meth, args ->
         Helper.LibCall(com, "String", Naming.lowerFirst meth, t, args, i.SignatureArgTypes, ?loc = r)
@@ -2805,6 +2821,10 @@ let resizeArrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (this
     | ".ctor", _, [ ExprType(Number _) ] -> makeResizeArray (getElementType t) [] |> Some
     // Optimize expressions like `ResizeArray [|1|]` or `ResizeArray [1]`
     | ".ctor", _, [ ArrayOrListLiteral(vals, _) ] -> makeResizeArray (getElementType t) vals |> Some
+    | ".ctor", _, [ MaybeCasted(ExprType(List _)) as arg ] ->
+        Helper.LibCall(com, "Util", "downcast", t, [ listAsArray com arg ])
+        |> withTag "downcast"
+        |> Some
     | ".ctor", _, args ->
         Helper.GlobalCall("Array", t, args, memb = "from", ?loc = r)
         |> withTag "array"

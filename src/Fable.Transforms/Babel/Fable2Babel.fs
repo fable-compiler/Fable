@@ -1354,6 +1354,14 @@ module Util =
     let makeArrayFrom (com: IBabelCompiler) ctx typ kind (fableExpr: Fable.Expr) =
         match fableExpr with
         | Replacements.Util.ArrayOrListLiteral(exprs, _) -> makeTypedArray com ctx typ kind exprs
+        | MaybeCasted(ExprType(Fable.List _) as list) ->
+            let array =
+                libCall com ctx None "List" "toArray" [] [ com.TransformAsExpr(ctx, list) ]
+
+            match typ with
+            | JS.Replacements.TypedArrayCompatible com kind _ ->
+                Expression.callExpression (get None (getArrayCons com typ kind) "from", [| array |])
+            | _ -> array
         | _ ->
             let cons = getArrayCons com typ kind
             let expr = com.TransformAsExpr(ctx, fableExpr)
