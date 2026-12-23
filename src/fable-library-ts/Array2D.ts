@@ -30,6 +30,10 @@ export class Array2D<T> implements Iterable<T>, IComparable<Array2D<T>>, IHashab
     this.length2 = length2;
   }
 
+  public get length(): number {
+    return this.data.length;
+  }
+
   public [Symbol.iterator](): Iterator<T> {
     return this.data[Symbol.iterator]();
   }

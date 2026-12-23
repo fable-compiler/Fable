@@ -144,6 +144,10 @@ let tests =
         | _ -> false
         |> equal true
 
+    testCase "Array2D.Length works through System.Array" <| fun () ->
+        let length (a: System.Array) = a.Length
+        length (Array2D.zeroCreate<int> 2 3) |> equal 6
+
     testCase "Array2D reflection works" <| fun () ->
         typeof<int[,]>.IsArray |> equal true
         typeof<int[,]>.GetElementType() |> equal typeof<int>
