@@ -106,13 +106,22 @@ let private transformStringEnumCase (com: Compiler) (rule: Fable.Core.CaseRules)
     | Beam -> transformStringEnumAsAtom rule unionCase
     | _ -> transformStringEnum rule unionCase
 
-let private transformNewUnion com ctx r fsType (unionCase: FSharpUnionCase) (argExprs: Fable.Expr list) =
+let private transformNewUnion
+    (com: IFableCompiler)
+    (ctx: Context)
+    r
+    fsType
+    (unionCase: FSharpUnionCase)
+    (argExprs: Fable.Expr list)
+    =
     match getUnionPattern fsType unionCase with
     | ErasedUnionCase -> makeTuple r false argExprs
 
     | ErasedUnion(tdef, _genArgs, rule) ->
         match argExprs with
         | [] -> transformStringEnum rule unionCase
+        | [ argExpr ] when com.Options.Language = JavaScript || com.Options.Language = TypeScript ->
+            Fable.TypeCast(argExpr, makeType ctx.GenericArgs fsType)
         | [ argExpr ] -> argExpr
         | _ when tdef.UnionCases.Count > 1 ->
             "Erased unions with multiple cases must have one single field: "

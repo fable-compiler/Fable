@@ -1717,7 +1717,7 @@ let fableCoreLib (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Exp
                 makeImportUserGenerated r t selector path |> Some
             | _ -> None
         // Dynamic casting, erase
-        | "op_BangHat", [ arg ] -> Some arg
+        | "op_BangHat", [ arg ] -> TypeCast(arg, t) |> Some
         | "op_BangBang", [ arg ] ->
             match arg, i.GenericArgs with
             | IsNewAnonymousRecord(_, exprs, fieldNames, _, _, _), [ _; DeclaredType(ent, []) ] ->
