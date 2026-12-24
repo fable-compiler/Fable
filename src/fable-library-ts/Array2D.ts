@@ -1,6 +1,7 @@
 import {
   ArgumentException_$ctor_Z384F8060 as ArgumentException,
   IndexOutOfRangeException_$ctor as IndexOutOfRangeException,
+  NullReferenceException_$ctor as NullReferenceException,
 } from "./System.ts";
 import { toString } from "./Types.ts";
 import {
@@ -141,7 +142,8 @@ export function length2<T>(source: Array2D<T>): number {
   return source.length2;
 }
 
-export function rank<T>(_source: Array2D<T>): number {
+export function rank<T>(source: Nullable<Array2D<T>>): number {
+  if (source == null) { throw NullReferenceException(); }
   return 2;
 }
 

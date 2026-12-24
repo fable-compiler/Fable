@@ -12,7 +12,11 @@ from .array_ import zero_create as array_zero_create
 from .bases import EnumerableBase
 from .exceptions import to_string
 from .protocols import IEnumerable_1, IEnumerator
-from .system import ArgumentException__ctor_Z384F8060, IndexOutOfRangeException__ctor
+from .system import (
+    ArgumentException__ctor_Z384F8060,
+    IndexOutOfRangeException__ctor,
+    NullReferenceException__ctor,
+)
 from .types import UNIT, Unit
 from .util import Enumerator, HashByReference, array_hash, combine_hash_codes, compare, compare_arrays, equal_arrays
 
@@ -145,7 +149,9 @@ def length2[T](source: Array2D[T]) -> int:
     return source.length2
 
 
-def rank[T](source: Array2D[T]) -> int:
+def rank[T](source: Array2D[T] | None) -> int:
+    if source is None:
+        raise NullReferenceException__ctor()
     return 2
 
 

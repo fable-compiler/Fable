@@ -1,6 +1,7 @@
 module Fable.Tests.Array2D
 
 open Util.Testing
+open Fable.Tests.Util
 
 [<Fact>]
 let ``test Array2D zeroCreate and create work`` () =
@@ -98,6 +99,11 @@ let ``test Array2D bounds and lengths work`` () =
     a.GetUpperBound(1) |> equal 2
     a.Rank |> equal 2
     Array2D.base1 a |> equal 0
+
+[<Fact>]
+let ``test Array2D Rank throws on null`` () =
+    let a: int[,] = null
+    throwsAnyError (fun () -> a.Rank)
 
 [<Fact>]
 let ``test Array2D structural equality and comparison work`` () =
