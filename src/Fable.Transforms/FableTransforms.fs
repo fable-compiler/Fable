@@ -626,12 +626,58 @@ module private Transforms =
             | _ -> None
         | _ -> None
 
+    let private charCodeTests =
+        set
+            [
+                "isControl"
+                "isDigit"
+                "isLetter"
+                "isLetterOrDigit"
+                "isUpper"
+                "isLower"
+                "isNumber"
+                "isPunctuation"
+                "isSeparator"
+                "isSymbol"
+                "isWhiteSpace"
+            ]
+
+    let private (|CharTest|_|) (com: Compiler) (expr: Expr) =
+        match expr with
+        | Call(Import({
+                          Selector = selector
+                          Kind = LibraryImport _
+                      } as info,
+                      t,
+                      r),
+               ({
+                    ThisArg = None
+                    Args = [ arg ]
+                } as callInfo),
+               typ,
+               r2) when charCodeTests.Contains selector && info.Path = getLibPath com "Char" ->
+            let makeCall (code: Expr) =
+                Call(
+                    Import({ info with Selector = selector + "Code" }, t, r),
+                    { callInfo with
+                        Args = [ code ]
+                        SignatureArgTypes = [ code.Type ]
+                    },
+                    typ,
+                    r2
+                )
+
+            Some(arg, makeCall)
+        | _ -> None
+
     let charCodeReads (com: Compiler) e =
         let charCodeType = Number(AST.UInt16, NumberInfo.Empty)
 
         match com.Options.Language, e with
         | (JavaScript | TypeScript), CharComparison(StringCharRead(_, _, makeRead), makeCompare) ->
             makeCompare (makeRead charCodeType)
+        | (JavaScript | TypeScript), CharTest com (StringCharRead(_, _, makeRead), makeCall) ->
+            makeCall (makeRead charCodeType)
         | (JavaScript | TypeScript), Let({ Type = Char } as ident, StringCharRead(_, _, makeRead), body) when
             not ident.IsMutable
             ->
@@ -651,6 +697,7 @@ module private Transforms =
                            _,
                            _) when isIdent i -> Some(IdentExpr codeIdent)
                     | CharComparison(IdentExpr i, makeCompare) when isIdent i -> Some(makeCompare (IdentExpr codeIdent))
+                    | CharTest com (IdentExpr i, makeCall) when isIdent i -> Some(makeCall (IdentExpr codeIdent))
                     | _ -> None
                 )
 
