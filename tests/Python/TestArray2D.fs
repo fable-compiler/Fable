@@ -127,6 +127,10 @@ let ``test Array2D comparison works with NaN`` () =
     compare (array2D [ [nan; 1.0] ]) (array2D [ [nan; 2.0] ]) |> equal -1
 
 [<Fact>]
+let ``test Array2D comparison works with NaN inside collections`` () =
+    compare [ array2D [ [nan; 1.0] ] ] [ array2D [ [nan; 2.0] ] ] |> equal -1
+
+[<Fact>]
 let ``test Array2D comparison works with null`` () =
     let n: int[,] = null
     compare n (Array2D.zeroCreate<int> 1 1) |> equal -1

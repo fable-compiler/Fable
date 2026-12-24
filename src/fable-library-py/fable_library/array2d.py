@@ -18,7 +18,13 @@ from .system import (
     NullReferenceException__ctor,
 )
 from .types import UNIT, Unit
-from .util import Enumerator, HashByReference, array_hash, combine_hash_codes, compare, compare_arrays, equal_arrays
+from .util import Enumerator, HashByReference, array_hash, combine_hash_codes, compare, compare_primitives, equal_arrays
+
+
+def _compare_items(x: object, y: object) -> int:
+    if isinstance(x, float) and isinstance(y, float):
+        return compare_primitives(x, y)
+    return compare(x, y)
 
 
 class Array2D[T](EnumerableBase[T], HashByReference):
@@ -62,7 +68,7 @@ class Array2D[T](EnumerableBase[T], HashByReference):
         return (
             compare(self.length1, other.length1)
             or compare(self.length2, other.length2)
-            or compare_arrays(self.data, other.data)
+            or array_compare_to(_compare_items, self.data, other.data)
         )
 
     def GetHashCode(self) -> int:
