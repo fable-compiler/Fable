@@ -277,6 +277,16 @@ let factorial (count : nativeint) : nativeint =
 let ``test emitPyStatement works with parameters`` () =
     factorial 5 |> equal 120
 
+let makeResizeArrayGetter () : unit -> ResizeArray<int> =
+    let xs = ResizeArray<int>()
+    emitPyStatement xs "def get():\n        return $0\n    return get"
+
+[<Fact>]
+let ``test emitPyStatement can use an argument that creates a mutable value in a def`` () =
+    let get = makeResizeArrayGetter ()
+    get().Add 1
+    get().Count |> equal 1
+
 let emitPyTwoPieces (x: int) : int = emitPyExpr () $"1 + {x}"
 let emitPyThreePieces (x: int) : int = emitPyExpr () $"abs({x})"
 let emitPyFourPieces (s: string) (x: int) : string = emitPyExpr () $"{s} * {x}"

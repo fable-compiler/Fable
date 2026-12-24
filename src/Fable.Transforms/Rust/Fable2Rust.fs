@@ -3912,7 +3912,10 @@ module Util =
             let bindings, replacements =
                 (([], Map.empty), identsAndValues)
                 ||> List.fold (fun (bindings, replacements) (ident, expr) ->
-                    if canHaveSideEffects com expr then
+                    if
+                        canHaveSideEffects com expr
+                        || FableTransforms.duplicatesMutableValue ident.Name expr target
+                    then
                         (ident, expr) :: bindings, replacements
                     else
                         bindings, Map.add ident.Name expr replacements

@@ -149,6 +149,10 @@ let readOnlyListItem (xs: IReadOnlyList<'T>) (index: int) = xs.[index]
 
 let readOnlyListFirstLength (xs: IReadOnlyList<string>) = xs.[0].Length
 
+let setAndSum (xs: int[]) i =
+    xs.[i] <- i
+    Array.sum xs
+
 let tests =
   testList "Arrays" [
     testCase "Pattern matching with arrays works" <| fun () ->
@@ -2668,4 +2672,11 @@ let tests =
         let xs, ys = [| 1..5 |] |> Array.partitionWith (fun x -> if x % 2 = 0 then Choice1Of2 x else Choice2Of2(string x))
         xs |> equal [| 2; 4 |]
         ys |> equal [| "1"; "3"; "5" |]
+
+    testCase "Array.zeroCreate used once in a loop is created once" <| fun () ->
+        let xs = Array.zeroCreate 3
+        let mutable sum = 0
+        for i in 0 .. 2 do
+            sum <- setAndSum xs i
+        equal 3 sum
   ]

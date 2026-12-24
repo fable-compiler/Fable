@@ -25,6 +25,11 @@ let private matchSnapshot (element : Components.JSX_ReactElement)=
     |> Jest.expect
     |> _.toMatchSnapshot()
 
+let private createInClosure (title: string) =
+    let props = [ "title", box title; "children", box (ResizeArray<string>()) ]
+    let render () = JSX.create "li" props
+    render
+
 Jest.describe("JSX API tests (using React)", fun () ->
 
     Jest.test("Element can have text directly in them", fun () ->
@@ -124,5 +129,10 @@ Jest.describe("JSX API tests (using React)", fun () ->
         let target = elem.getByTestId "spread-target"
         Jest.expect(target).toHaveAttribute("title", "from-spread")
         Jest.expect(target).toHaveTextContent("Child")
+    )
+
+    Jest.test("Props with a mutable value can be used in a closure", fun () ->
+        let elem = RTL.render (createInClosure "item" ())
+        Jest.expect(elem.container.innerHTML).toEqual("<li title=\"item\"></li>")
     )
 )
