@@ -1,6 +1,7 @@
 module Fable.Tests.SeqExpressions
 
 open System
+open Microsoft.FSharp.Core.CompilerServices
 open Util.Testing
 open Util
 
@@ -590,6 +591,18 @@ let tests =
                | _ -> false) do
             ()
         [ for f in functions -> f () ] |> equal [ 11; 22; 33 ]
+
+    testCase "RuntimeHelpers calls in Array.ofSeq of Seq.delay evaluate an eager source once" <| fun () ->
+        let log = Log()
+        let source () = log.Add "source"; Seq.singleton 1
+        let fails () : seq<int> = log.Add "fails"; failwith "source"
+        Array.ofSeq (Seq.delay (fun () -> RuntimeHelpers.EnumerateWhile (fun () -> false) (source ())))
+        |> equal [||]
+        throwsAnyError (fun () ->
+            Array.ofSeq (Seq.delay (fun () -> RuntimeHelpers.EnumerateThenFinally (fails ()) (fun () -> log.Add "finally"))))
+        throwsAnyError (fun () ->
+            Array.ofSeq (Seq.delay (fun () -> RuntimeHelpers.EnumerateTryWith (fails ()) (fun _ -> 1) (fun _ -> Seq.singleton 9))))
+        log.Messages |> equal [ "source"; "fails"; "fails" ]
 
 #if FABLE_COMPILER
     testCase "list expressions compile to loops" <| fun () ->

@@ -298,7 +298,7 @@ let rec private transform ctx (expr: Expr) : Step list =
         | "collect", [ Function1(item, body); source ], _ ->
             [ transformToExpr ctx body |> makeForEach ctx item source |> Step.Statement ]
 
-        | "enumerateWhile", [ Thunk guard; body ], _ ->
+        | "enumerateWhile", [ Thunk guard; Delay paths _ as body ], _ ->
             [ WhileLoop(guard, transformToExpr ctx body, None) |> Step.Statement ]
 
         | "enumerateUsing", [ resource; Function1(ident, body) ], _ ->
@@ -310,12 +310,12 @@ let rec private transform ctx (expr: Expr) : Step list =
                 |> Step.Statement
             ]
 
-        | "enumerateThenFinally", [ body; Thunk finalizer ], _ ->
+        | "enumerateThenFinally", [ Delay paths _ as body; Thunk finalizer ], _ ->
             [
                 TryCatch(transformToExpr ctx body, None, Some finalizer, None) |> Step.Statement
             ]
 
-        | "enumerateTryWith", [ body; Function1(filterArg, filter); Function1(handlerArg, handler) ], _ ->
+        | "enumerateTryWith", [ Delay paths _ as body; Function1(filterArg, filter); Function1(handlerArg, handler) ], _ ->
             let handler = transformToExpr { ctx with IsAppendEager = true } handler
 
             let handler =
