@@ -19,13 +19,6 @@ type MutableSet<'T when 'T: equality>(items: 'T seq, comparer: IEqualityComparer
     // new () = MutableSet (Seq.empty, EqualityComparer.Default)
     // new (comparer) = MutableSet (Seq.empty, comparer)
 
-    // An erased option of a reference type, so a hit allocates nothing
-    member private this.TryFindBucket(h: int) : ResizeArray<'T> option =
-        if hashMap.ContainsKey h then
-            Some hashMap.[h]
-        else
-            None
-
     member private this.FindIndex(k, bucket: ResizeArray<'T>) =
         let mutable i = 0
         let mutable found = -1
@@ -39,7 +32,7 @@ type MutableSet<'T when 'T: equality>(items: 'T seq, comparer: IEqualityComparer
         found
 
     member private this.TryFind(k: 'T) =
-        match this.TryFindBucket(comparer.GetHashCode(k)) with
+        match Helpers.tryGetBucket hashMap (comparer.GetHashCode(k)) with
         | Some bucket ->
             let i = this.FindIndex(k, bucket)
 
@@ -60,7 +53,7 @@ type MutableSet<'T when 'T: equality>(items: 'T seq, comparer: IEqualityComparer
     member this.Add(k: 'T) =
         let h = comparer.GetHashCode(k)
 
-        match this.TryFindBucket h with
+        match Helpers.tryGetBucket hashMap h with
         | Some bucket ->
             if this.FindIndex(k, bucket) > -1 then
                 false
@@ -74,14 +67,14 @@ type MutableSet<'T when 'T: equality>(items: 'T seq, comparer: IEqualityComparer
             true
 
     member this.Contains(k: 'T) =
-        match this.TryFindBucket(comparer.GetHashCode(k)) with
+        match Helpers.tryGetBucket hashMap (comparer.GetHashCode(k)) with
         | Some bucket -> this.FindIndex(k, bucket) > -1
         | None -> false
 
     member this.Remove(k: 'T) =
         let h = comparer.GetHashCode(k)
 
-        match this.TryFindBucket h with
+        match Helpers.tryGetBucket hashMap h with
         | Some bucket ->
             let i = this.FindIndex(k, bucket)
 
@@ -96,6 +89,9 @@ type MutableSet<'T when 'T: equality>(items: 'T seq, comparer: IEqualityComparer
             else
                 false
         | None -> false
+
+    interface IStructuralHashSet<'T> with
+        member this.tryAdd(k) = this.Add(k)
 
     interface Fable.Core.Symbol_wellknown with
         member _.``Symbol.toStringTag`` = "HashSet"

@@ -373,4 +373,10 @@ let tests =
             seen.Value |> equal [ 1; 2; 3; 4; 5 ]
             xs |> equal (set [ 2; 4 ])
             ys |> equal (set [ "1", 1; "3", 1; "5", 1 ])
+
+        testCase "Set.contains works with NaN and negative zero" <| fun () ->
+            let floats = set [ 1.5; nan; 0.0; -infinity ]
+            floats |> Set.contains nan |> equal true
+            floats |> Set.contains -0.0 |> equal true
+            floats |> Set.contains 2.5 |> equal false
     ]

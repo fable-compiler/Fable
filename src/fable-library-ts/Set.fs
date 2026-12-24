@@ -268,6 +268,24 @@ module SetTree =
                 else
                     t
 
+    // Reads the fields named after the constructor parameters `k`, `left` and `right`: the accessor calls are slower on JavaScriptCore and SpiderMonkey
+    let rec findPrimitive (k: 'T) (t: SetTree<'T>) : SetTree<'T> =
+        match t with
+        | None -> None
+        | Some t2 ->
+            if strictEquals k (getField t2 "k") then
+                t
+            else
+                match t2 with
+                | :? SetTreeNode<'T> ->
+                    findPrimitive
+                        k
+                        (if isLess k (getField t2 "k") then
+                             getField t2 "left"
+                         else
+                             getField t2 "right")
+                | _ -> None
+
     let rec mem (comparer: IComparer<'T>) k (t: SetTree<'T>) =
         match t with
         | None -> false
@@ -770,7 +788,10 @@ type Set<[<EqualityConditionalOn>] 'T when 'T: comparison>(comparer: IComparer<'
         //         SetTree.numLookups <- SetTree.numLookups + 1
         //         SetTree.totalSizeOnSetLookup <- SetTree.totalSizeOnSetLookup + float (SetTree.count s.Tree)
         // #endif
-        SetTree.mem s.Comparer value s.Tree
+        if canUsePrimitiveSearch s.Comparer primitiveComparer value then
+            (SetTree.findPrimitive value s.Tree).IsSome
+        else
+            SetTree.mem s.Comparer value s.Tree
 
     member s.Iterate x = SetTree.iter x s.Tree
 
@@ -907,7 +928,7 @@ type Set<[<EqualityConditionalOn>] 'T when 'T: comparison>(comparer: IComparer<'
             ignore x
             raise (System.NotSupportedException("ReadOnlyCollection"))
 
-        member s.Contains x = SetTree.mem s.Comparer x s.Tree
+        member s.Contains x = s.Contains x
         member s.CopyTo(arr, i) = SetTree.copyToArray s.Tree arr i
         member s.IsReadOnly = true
         member s.Count = s.Count

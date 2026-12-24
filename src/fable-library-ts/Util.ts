@@ -645,6 +645,9 @@ export function comparePrimitives<T>(x: T, y: T): number {
   return Number.isNaN(x as unknown) ? (Number.isNaN(y as unknown) ? 0 : -1) : 1;
 }
 
+// Map.fs and Set.fs recognize this object by reference
+export const primitiveComparer: IComparer<any> = { Compare: (x: any, y: any): number => comparePrimitives(x, y) | 0 };
+
 export function compareArraysWith<T>(x: ArrayLike<T>, y: ArrayLike<T>, comp: (x: T, y: T) => number): number {
   if (x == null) { return y == null ? 0 : 1; }
   if (y == null) { return -1; }

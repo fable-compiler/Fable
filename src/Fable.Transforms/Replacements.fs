@@ -1186,7 +1186,10 @@ and makeComparerFunction (com: ICompiler) ctx typArg =
     Delegate([ x; y ], body, None, Tags.empty)
 
 and makeComparer (com: ICompiler) ctx typArg =
-    objExpr [ "Compare", makeComparerFunction com ctx typArg ]
+    match com.Options.Language with
+    | JavaScript
+    | TypeScript when isCompatibleWithNativeComparison com typArg -> makeImportLib com Any "primitiveComparer" "Util"
+    | _ -> objExpr [ "Compare", makeComparerFunction com ctx typArg ]
 
 and makeEqualityFunction (com: ICompiler) ctx typArg =
     let x = makeUniqueIdent com ctx typArg "x"
@@ -2965,6 +2968,14 @@ let resizeArrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (this
     | "ToArray", Some ar, [] -> Helper.InstanceCall(ar, "slice", t, args, ?loc = r) |> Some
     | _ -> None
 
+let private mapUtilFunction (com: Compiler) (collection: Expr option) name =
+    match com.Options.Language, collection with
+    | (JavaScript | TypeScript), Some(ExprType(DeclaredType(_, key :: _))) when
+        not (isCompatibleWithNativeComparison com key)
+        ->
+        name + "Structural"
+    | _ -> name
+
 let collectionExtensions
     (com: ICompiler)
     (ctx: Context)
@@ -2981,7 +2992,9 @@ let collectionExtensions
     | "InsertRange", None, [ ar; idx; arg ] ->
         Helper.LibCall(com, "Array", "insertRangeInPlace", t, [ idx; arg; ar ], ?loc = r)
         |> Some
-    | "TryAdd", None, [ _; _; _ ] -> Helper.LibCall(com, "MapUtil", "tryAddToDict", t, args, ?loc = r) |> Some
+    | "TryAdd", None, [ dict; _; _ ] ->
+        Helper.LibCall(com, "MapUtil", mapUtilFunction com (Some dict) "tryAddToDict", t, args, ?loc = r)
+        |> Some
     | _ -> None
 
 let readOnlySpans (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
@@ -3980,6 +3993,8 @@ let keyValuePairs (com: ICompiler) (ctx: Context) r t (i: CallInfo) thisArg args
     | _ -> None
 
 let dictionaries (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
+    let mapUtil = mapUtilFunction com thisArg
+
     match i.CompiledName, thisArg with
     | ".ctor", _ ->
         match i.SignatureArgTypes, args with
@@ -4012,16 +4027,43 @@ let dictionaries (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Exp
         | Some c, [ arg ] -> Helper.LibCall(com, "MapUtil", "containsValue", t, [ arg; c ], ?loc = r) |> Some
         | _ -> None
     | "TryGetValue", _ ->
-        Helper.LibCall(com, "MapUtil", "tryGetValue", t, args, i.SignatureArgTypes, ?thisArg = thisArg, ?loc = r)
+        Helper.LibCall(
+            com,
+            "MapUtil",
+            mapUtil "tryGetValue",
+            t,
+            args,
+            i.SignatureArgTypes,
+            ?thisArg = thisArg,
+            ?loc = r
+        )
         |> Some
     | "Add", _ ->
-        Helper.LibCall(com, "MapUtil", "addToDict", t, args, i.SignatureArgTypes, ?thisArg = thisArg, ?loc = r)
+        Helper.LibCall(com, "MapUtil", mapUtil "addToDict", t, args, i.SignatureArgTypes, ?thisArg = thisArg, ?loc = r)
         |> Some
     | "TryAdd", _ ->
-        Helper.LibCall(com, "MapUtil", "tryAddToDict", t, args, i.SignatureArgTypes, ?thisArg = thisArg, ?loc = r)
+        Helper.LibCall(
+            com,
+            "MapUtil",
+            mapUtil "tryAddToDict",
+            t,
+            args,
+            i.SignatureArgTypes,
+            ?thisArg = thisArg,
+            ?loc = r
+        )
         |> Some
     | "get_Item", _ ->
-        Helper.LibCall(com, "MapUtil", "getItemFromDict", t, args, i.SignatureArgTypes, ?thisArg = thisArg, ?loc = r)
+        Helper.LibCall(
+            com,
+            "MapUtil",
+            mapUtil "getItemFromDict",
+            t,
+            args,
+            i.SignatureArgTypes,
+            ?thisArg = thisArg,
+            ?loc = r
+        )
         |> Some
     | ReplaceName [ "set_Item", "set"
                     "get_Keys", "keys"
@@ -4118,7 +4160,9 @@ let hashSets (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr op
     | ReplaceName [ "Clear", "clear"; "Contains", "has"; "Remove", "delete" ] methName, Some c, args ->
         Helper.InstanceCall(c, methName, t, args, i.SignatureArgTypes, ?loc = r) |> Some
     | "GetEnumerator", Some c, _ -> getEnumerator com r t c |> Some
-    | "Add", Some c, [ arg ] -> Helper.LibCall(com, "MapUtil", "addToSet", t, [ arg; c ], ?loc = r) |> Some
+    | "Add", Some c, [ arg ] ->
+        Helper.LibCall(com, "MapUtil", mapUtilFunction com thisArg "addToSet", t, [ arg; c ], ?loc = r)
+        |> Some
     | ("IsProperSubsetOf" | "IsProperSupersetOf" | "UnionWith" | "IntersectWith" | "ExceptWith" | "IsSubsetOf" | "IsSupersetOf" as meth),
       Some c,
       args ->

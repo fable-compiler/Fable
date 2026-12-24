@@ -21,13 +21,6 @@ type MutableMap<'Key, 'Value when 'Key: equality>
     // new () = MutableMap (Seq.empty, EqualityComparer.Default)
     // new (comparer) = MutableMap (Seq.empty, comparer)
 
-    // An erased option of a reference type, so a hit allocates nothing
-    member private this.TryFindBucket(h: int) : ResizeArray<KeyValuePair<'Key, 'Value>> option =
-        if hashMap.ContainsKey h then
-            Some hashMap.[h]
-        else
-            None
-
     member private this.FindIndex(k, bucket: ResizeArray<KeyValuePair<'Key, 'Value>>) =
         let mutable i = 0
         let mutable found = -1
@@ -41,7 +34,7 @@ type MutableMap<'Key, 'Value when 'Key: equality>
         found
 
     member this.TryFind(k: 'Key) =
-        match this.TryFindBucket(comparer.GetHashCode(k)) with
+        match Helpers.tryGetBucket hashMap (comparer.GetHashCode(k)) with
         | Some bucket ->
             let i = this.FindIndex(k, bucket)
 
@@ -67,7 +60,7 @@ type MutableMap<'Key, 'Value when 'Key: equality>
         and set (k: 'Key) (v: 'Value) =
             let h = comparer.GetHashCode(k)
 
-            match this.TryFindBucket h with
+            match Helpers.tryGetBucket hashMap h with
             | Some bucket ->
                 let i = this.FindIndex(k, bucket)
 
@@ -80,32 +73,38 @@ type MutableMap<'Key, 'Value when 'Key: equality>
                 hashMap.[h] <- ResizeArray([| KeyValuePair(k, v) |])
                 count <- count + 1
 
-    member this.Add(k: 'Key, v: 'Value) =
+    member this.TryAdd(k: 'Key, v: 'Value) =
         let h = comparer.GetHashCode(k)
 
-        match this.TryFindBucket h with
+        match Helpers.tryGetBucket hashMap h with
         | Some bucket ->
             if this.FindIndex(k, bucket) > -1 then
-                let msg =
-                    System.String.Format("An item with the same key has already been added. Key: {0}", k)
-
-                raise (System.ArgumentException(msg))
-
-            bucket.Add(KeyValuePair(k, v))
-            count <- count + 1
+                false
+            else
+                bucket.Add(KeyValuePair(k, v))
+                count <- count + 1
+                true
         | None ->
             hashMap.[h] <- ResizeArray([| KeyValuePair(k, v) |])
             count <- count + 1
+            true
+
+    member this.Add(k: 'Key, v: 'Value) =
+        if not (this.TryAdd(k, v)) then
+            let msg =
+                System.String.Format("An item with the same key has already been added. Key: {0}", k)
+
+            raise (System.ArgumentException(msg))
 
     member this.ContainsKey(k: 'Key) =
-        match this.TryFindBucket(comparer.GetHashCode(k)) with
+        match Helpers.tryGetBucket hashMap (comparer.GetHashCode(k)) with
         | Some bucket -> this.FindIndex(k, bucket) > -1
         | None -> false
 
     member this.Remove(k: 'Key) =
         let h = comparer.GetHashCode(k)
 
-        match this.TryFindBucket h with
+        match Helpers.tryGetBucket hashMap h with
         | Some bucket ->
             let i = this.FindIndex(k, bucket)
 
@@ -120,6 +119,10 @@ type MutableMap<'Key, 'Value when 'Key: equality>
             else
                 false
         | None -> false
+
+    interface IStructuralDictionary<'Key, 'Value> with
+        member this.findPair(k) = this.TryFind(k)
+        member this.tryAdd(k, v) = this.TryAdd(k, v)
 
     interface Fable.Core.Symbol_wellknown with
         member _.``Symbol.toStringTag`` = "Dictionary"

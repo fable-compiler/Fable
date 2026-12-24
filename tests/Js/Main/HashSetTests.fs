@@ -466,4 +466,10 @@ let tests =
         xs.Add [| 1 |] |> equal true
         xs.Add [| 1 |] |> equal false
         xs.Contains [| 1 |] |> equal true
+
+#if FABLE_COMPILER
+    testCase "HashSet.Add works with native JS sets" <| fun _ ->
+        let xs: HashSet<int[]> = Fable.Core.JsInterop.emitJsExpr () "new Set()"
+        xs.Add [| 1 |] |> equal true
+#endif
   ]

@@ -27,6 +27,16 @@ type CaseInsensitiveKey =
 
     override this.GetHashCode() = this.v.ToLower().GetHashCode()
 
+type CountingComparer() =
+    member val Hashes = 0 with get, set
+
+    interface IEqualityComparer<int * string> with
+        member _.Equals(x, y) = x = y
+
+        member this.GetHashCode(x) =
+            this.Hashes <- this.Hashes + 1
+            fst x
+
 type Table<'K, 'V when 'K: equality and 'K: not null> () =
 
     let dic = new Dictionary<'K,'V>()
@@ -411,6 +421,12 @@ let tests =
         dic.TryAdd(1, "b") |> equal false
         dic.[1] |> equal "a"
 
+    testCase "IDictionary.TryAdd works with non-primitive keys" <| fun () ->
+        let dic = Dictionary<R, string>() :> IDictionary<R, string>
+        dic.TryAdd({ i = 1; s = "a" }, "a") |> equal true
+        dic.TryAdd({ i = 1; s = "a" }, "b") |> equal false
+        dic.[{ i = 1; s = "a" }] |> equal "a"
+
     testCase "conversion from array works" <| fun () ->
         let dic = [| "A",1; "B",2 |] |> dict
         dic.Values.Count
@@ -550,4 +566,58 @@ let tests =
         d.[{ v = "A" }] <- 1
         d.[{ v = "a" }] <- 2
         [ for kv in d -> kv.Key.v, kv.Value ] |> equal [ "A", 2 ]
+
+    testCase "Dictionary hashes a structural key once per call" <| fun _ ->
+        let comparer = CountingComparer()
+        let dic = Dictionary<int * string, int>(comparer)
+
+        let hashesOf f =
+            comparer.Hashes <- 0
+            f () |> ignore
+            comparer.Hashes
+
+        hashesOf (fun () -> dic.Add((1, "a"), 1)) |> equal 1
+        hashesOf (fun () -> dic.TryAdd((1, "b"), 2)) |> equal 1
+        hashesOf (fun () -> dic.[(1, "b")]) |> equal 1
+        hashesOf (fun () -> dic.TryGetValue((1, "b"))) |> equal 1
+        let xs = HashSet<int * string>(comparer)
+        hashesOf (fun () -> xs.Add((1, "a"))) |> equal 1
+
+    testCase "Dictionary lookups find None values" <| fun _ ->
+        let byInt = Dictionary<int, int option>()
+        let byTuple = Dictionary<int * int, int option>()
+        byInt.[1] <- None
+        byTuple.[(1, 1)] <- None
+
+        byInt.[1] |> equal None
+        byTuple.[(1, 1)] |> equal None
+        byTuple.TryGetValue((1, 1)) |> equal (true, None)
+
+    testCase "Dictionary names a missing structural key in the exception" <| fun _ ->
+        let dic = Dictionary<decimal, int>()
+        throwsError "The given key '1.5' was not present in the dictionary." (fun () -> dic.[1.5M])
+
+#if FABLE_COMPILER
+    testCase "Dictionary lookups do not call get on a missing key of a JS Map subclass" <| fun _ ->
+        let dic: Dictionary<string, int> =
+            Fable.Core.JsInterop.emitJsExpr () "new (class extends Map { get() { const k = arguments[0]; if (!this.has(k)) { this.set(k, 0); } return super.get(k); } })()"
+        throwsAnyError (fun () -> dic.["a"])
+
+    testCase "Dictionary lookups do not call get on a missing key of a JS Map with its own get" <| fun _ ->
+        let dic: Dictionary<string, int> =
+            Fable.Core.JsInterop.emitJsExpr () "(() => { const m = new Map(); const get = m.get; m.get = function (k) { if (!this.has(k)) { this.set(k, 0); } return get.call(this, k); }; return m; })()"
+        raisedExceptionType (fun () -> dic.["a"]) |> equal "KeyNotFoundException"
+
+    testCase "Dictionary lookups respect the has of a JS Map subclass" <| fun _ ->
+        let dic: Dictionary<string, int> =
+            Fable.Core.JsInterop.emitJsExpr () "(() => { const m = new (class extends Map { has() { const k = arguments[0]; return k !== 'a' && super.has(k); } })(); m.set('a', 1); return m; })()"
+        raisedExceptionType (fun () -> dic.["a"]) |> equal "KeyNotFoundException"
+
+    testCase "Dictionary with structural keys accepts a native JS Map" <| fun _ ->
+        let dic: Dictionary<int * int, int> = Fable.Core.JsInterop.emitJsExpr () "new Map()"
+        let key = (1, 2)
+        dic.TryAdd(key, 1) |> equal true
+        dic.[key] |> equal 1
+        dic.TryGetValue key |> equal (true, 1)
+#endif
   ]
