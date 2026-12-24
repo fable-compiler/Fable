@@ -122,9 +122,17 @@ function keyToString<K>(k: K): string {
   return typeof k === "boolean" ? (k ? "True" : "False") : String(k);
 }
 
+function duplicateKeyError<K>(k: K) {
+  return ArgumentException_$ctor_Z721C83C5("An item with the same key has already been added. Key: " + keyToString(k));
+}
+
+function keyNotFoundError<K>(key: K) {
+  return KeyNotFoundException_$ctor_Z721C83C5(`The given key '${keyToString(key)}' was not present in the dictionary.`);
+}
+
 export function addToDict<K, V>(dict: IMapOrWeakMap<K, V>, k: K, v: V) {
   if (dict.has(k)) {
-    throw ArgumentException_$ctor_Z721C83C5("An item with the same key has already been added. Key: " + keyToString(k));
+    throw duplicateKeyError(k);
   }
   dict.set(k, v);
 }
@@ -147,7 +155,7 @@ export function getItemFromDict<K, V = any>(map: IMap<K, V>, key: K) {
   } else if (map.has(key)) {
     return map.get(key) as V;
   }
-  throw KeyNotFoundException_$ctor_Z721C83C5(`The given key '${keyToString(key)}' was not present in the dictionary.`);
+  throw keyNotFoundError(key);
 }
 
 export function getItemFromDictOrCreate<K, V>(map: IMapOrWeakMap<K, V>, key: K, createValue: (key: K) => V) {
@@ -193,8 +201,14 @@ export function tryGetValueStructural<K, V>(map: IMap<K, V>, key: K, defaultValu
 }
 
 export function getItemFromDictStructural<K, V = any>(map: IMap<K, V>, key: K): V {
-  const pair = isStructuralDictionary(map) ? map.findPair(key) : undefined;
-  return pair != null ? pair[1] : getItemFromDict(map, key);
+  if (!isStructuralDictionary(map)) {
+    return getItemFromDict(map, key);
+  }
+  const pair = map.findPair(key);
+  if (pair == null) {
+    throw keyNotFoundError(key);
+  }
+  return pair[1];
 }
 
 export function tryAddToDictStructural<K, V>(dict: IMap<K, V>, k: K, v: V): boolean {
@@ -203,7 +217,7 @@ export function tryAddToDictStructural<K, V>(dict: IMap<K, V>, k: K, v: V): bool
 
 export function addToDictStructural<K, V>(dict: IMap<K, V>, k: K, v: V) {
   if (!tryAddToDictStructural(dict, k, v)) {
-    addToDict(dict, k, v);
+    throw duplicateKeyError(k);
   }
 }
 
