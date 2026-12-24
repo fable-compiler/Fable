@@ -2815,13 +2815,16 @@ but thanks to the optimisation done below we get
             let expr = com.TransformAsExpr(ctx, fableExpr)
             get range expr info.Name
 
-        | Fable.ListHead ->
-            // get range (com.TransformAsExpr(ctx, fableExpr)) "head"
-            libCall com ctx range "List" "head" [] [ com.TransformAsExpr(ctx, fableExpr) ]
+        // ListHead and ListTail only come from pattern matching, after the list was tested as non-empty
+        | Fable.ListHead -> get range (com.TransformAsExpr(ctx, fableExpr)) "head"
 
         | Fable.ListTail ->
-            // get range (com.TransformAsExpr(ctx, fableExpr)) "tail"
-            libCall com ctx range "List" "tail" [] [ com.TransformAsExpr(ctx, fableExpr) ]
+            let expr = get range (com.TransformAsExpr(ctx, fableExpr)) "tail"
+
+            if com.IsTypeScript then
+                AsExpression(expr, makeTypeAnnotation com ctx typ)
+            else
+                expr
 
         | Fable.TupleIndex index ->
             match fableExpr with
@@ -2989,13 +2992,8 @@ but thanks to the optimisation done below we get
         | Fable.TypeTest t -> transformTypeTest com ctx range expr t
         | Fable.OptionTest isSome -> com.TransformAsExpr(ctx, expr) |> makeNullCheck range (not isSome)
         | Fable.ListTest nonEmpty ->
-            let expr = com.TransformAsExpr(ctx, expr)
-            let expr = libCall com ctx range "List" "isEmpty" [] [ expr ]
-
-            if nonEmpty then
-                Expression.unaryExpression (UnaryNot, expr, ?loc = range)
-            else
-                expr
+            let expr = get None (com.TransformAsExpr(ctx, expr)) "tail"
+            makeNullCheck range (not nonEmpty) expr
         | Fable.UnionCaseTest tag ->
             let expected = transformUnionCaseTag com range expr.Type tag
 
