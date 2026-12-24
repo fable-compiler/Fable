@@ -2,6 +2,29 @@ import { disposeSafe, getEnumerator, isArrayLike } from "./Util.ts";
 import { empty, FSharpList } from "./List.ts";
 import { class_type, TypeInfo } from "./Reflection.ts";
 
+export function Collector_addToArray<T>(values: Iterable<T>, array: T[]): void {
+  if (isArrayLike(values)) {
+    for (let i = 0; i < values.length; i++) {
+      array.push(values[i]);
+    }
+  } else if (values instanceof FSharpList) {
+    let node: FSharpList<T> = values;
+    while (node.tail != null) {
+      array.push(node.head);
+      node = node.tail as FSharpList<T>;
+    }
+  } else {
+    const enumerator = getEnumerator(values);
+    try {
+      while (enumerator["System.Collections.IEnumerator.MoveNext"]()) {
+        array.push(enumerator["System.Collections.Generic.IEnumerator`1.get_Current"]());
+      }
+    } finally {
+      disposeSafe(enumerator);
+    }
+  }
+}
+
 const chainLength = 64;
 
 export class ListCollector$1<T> {

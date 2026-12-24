@@ -4,6 +4,7 @@ open System
 open Fable
 open Fable.AST
 open Fable.AST.Babel
+open Fable.Transforms.Babel
 open System.Collections.Generic
 open System.Text.RegularExpressions
 
@@ -49,6 +50,7 @@ type Context =
         ScopedTypeParams: Set<string>
         BoundTypes: Map<string, Fable.Type>
         ForcedIdents: Set<string>
+        IsJsxChild: bool
     }
 
 type ModuleDecl(name, ?isPublic, ?isMutable, ?typ, ?doc) =
@@ -1363,9 +1365,19 @@ module Util =
                 Expression.callExpression (get None (getArrayCons com typ kind) "from", [| array |])
             | _ -> array
         | _ ->
-            let cons = getArrayCons com typ kind
-            let expr = com.TransformAsExpr(ctx, fableExpr)
-            Expression.callExpression (get None cons "from", [| expr |])
+            let comprehension =
+                tryTransformComprehensionWith
+                    ctx
+                    (fun getUniqueName -> Comprehensions.tryTransformToArray com getUniqueName typ fableExpr)
+
+            match comprehension, typ with
+            | Some comprehension, JS.Replacements.TypedArrayCompatible com kind name ->
+                let expr = transformComprehensionAsExpr com ctx comprehension
+                Expression.newExpression (Expression.identifier name, [| expr |])
+            | Some comprehension, _ -> transformComprehensionAsExpr com ctx comprehension
+            | None, _ ->
+                let expr = com.TransformAsExpr(ctx, fableExpr)
+                Expression.callExpression (get None (getArrayCons com typ kind) "from", [| expr |])
 
     let makeStringArray strings =
         strings
@@ -1389,6 +1401,84 @@ module Util =
         let _, body = com.TransformFunction(ctx, None, [], expr)
         // Use an arrow function in case we need to capture `this`
         Expression.callExpression (Expression.arrowFunctionExpression ([||], body), [||])
+
+    let tryTransformComprehensionWith ctx (tryTransform: (string -> string) -> Fable.Expr option) =
+        if ctx.IsJsxChild then
+            None
+        else
+            tryTransform (getUniqueNameInDeclarationScope ctx)
+
+    let tryTransformComprehension (com: IBabelCompiler) ctx expr =
+        tryTransformComprehensionWith ctx (fun getUniqueName -> Comprehensions.tryTransform com getUniqueName expr)
+
+    let transformComprehensionAsExpr (com: IBabelCompiler) ctx (comprehension: Fable.Expr) =
+        if Comprehensions.hasStatements comprehension then
+            iife com ctx comprehension
+        else
+            com.TransformAsExpr(ctx, comprehension)
+
+    // Same rules as `isSideEffectFree` in the TypeScript checker (TS2695), which accepts `void`
+    let rec isUnusedOperandForTypeScript (expr: Expression) =
+        match expr with
+        | Undefined _
+        | Expression.Identifier _
+        | Literal _
+        | ArrayExpression _
+        | ObjectExpression _
+        | FunctionExpression _
+        | ArrowFunctionExpression _ -> true
+        | UnaryExpression(_, operator, _, _) -> operator <> "void"
+        | BinaryExpression(left, right, _, _)
+        | LogicalExpression(left, _, right, _)
+        | ConditionalExpression(_, left, right, _) ->
+            isUnusedOperandForTypeScript left && isUnusedOperandForTypeScript right
+        | CommentedExpression(_, e) -> isUnusedOperandForTypeScript e
+        // The printer removes the operands without side effects, also after a `void`
+        | SequenceExpression(expressions, _) ->
+            expressions
+            |> Array.forall (
+                function
+                | UnaryExpression(e, "void", _, _)
+                | e -> isUnusedOperandForTypeScript e
+            )
+        | _ -> false
+
+    let voidUnusedOperandsForTypeScript (exprs: Expression array) =
+        exprs
+        |> Array.mapi (fun i e ->
+            if i < exprs.Length - 1 && isUnusedOperandForTypeScript e then
+                UnaryExpression(e, "void", false, None)
+            else
+                e
+        )
+
+    let transformWhileGuard (com: IBabelCompiler) ctx (guard: Fable.Expr) =
+        let hoistableNames =
+            lazy
+                (let capturedNames = FableTransforms.getCapturedNames guard |> set
+                 let isCaptured (id: Fable.Ident) = capturedNames.Contains id.Name
+
+                 // The variables of a pattern are replaced with accesses to the matched value
+                 let hasCapturedPattern =
+                     guard
+                     |> deepExists (
+                         function
+                         | Fable.DecisionTree(_, targets) ->
+                             targets |> List.exists (fun (idents, _) -> List.exists isCaptured idents)
+                         | _ -> false
+                     )
+
+                 if hasCapturedPattern then
+                     None
+                 else
+                     Some isCaptured)
+
+        let hoistVars (ids: Fable.Ident list) =
+            match hoistableNames.Value with
+            | Some isCaptured -> not (List.exists isCaptured ids) && ctx.HoistVars ids
+            | None -> false
+
+        transformAsExpr com { ctx with HoistVars = hoistVars } guard
 
     let multiVarDeclaration (com: IBabelCompiler) ctx kind (variables: (Fable.Ident * Expression option) seq) =
         let varDeclarators =
@@ -2496,6 +2586,19 @@ but thanks to the optimisation done below we get
                     // If a pattern is not optimized, you can put a debug point here to capture it
                     expr :: rest
 
+        /// Must accept every expression whose output `Unroller` looks into
+        let isFlattened (com: Compiler) expr =
+            match expr with
+            | Comprehensions.LibImportCall(path, ("toList" | "delay" | "append" | "singleton" | "empty"), _) when
+                path = getLibPath com "Seq"
+                ->
+                true
+            | Fable.Call _
+            | Fable.CurriedApply _
+            | Fable.Emit _
+            | Fable.ObjectExpr _ -> false
+            | _ -> true
+
     let transformJsxEl (com: IBabelCompiler) ctx componentOrTag props =
         match transformJsxProps com props with
         | None -> Expression.nullLiteral ()
@@ -2504,7 +2607,7 @@ but thanks to the optimisation done below we get
 
             let children =
                 children
-                |> List.map (transformAsExpr com ctx)
+                |> List.map (transformAsExpr com { ctx with IsJsxChild = true })
                 |> function
                     // Because of call optimizations, it may happen a list has been transformed to an array in JS
                     | [ ArrayExpression(children, _) ] -> Array.toList children
@@ -3377,7 +3480,15 @@ but thanks to the optimisation done below we get
         else
             e
 
+    let leaveJsxChild (com: IBabelCompiler) ctx expr =
+        if ctx.IsJsxChild && not (Jsx.isFlattened com expr) then
+            { ctx with IsJsxChild = false }
+        else
+            ctx
+
     let rec transformAsExpr (com: IBabelCompiler) ctx (expr: Fable.Expr) : Expression =
+        let ctx = leaveJsxChild com ctx expr
+
         match expr with
         | Fable.Unresolved(_, _, r) -> addErrorAndReturnNull com r "Unexpected unresolved expression"
 
@@ -3419,6 +3530,9 @@ but thanks to the optimisation done below we get
                 |> makeArrowFunctionExpression name
 
         | Fable.ObjectExpr(members, typ, baseCall) -> transformObjectExpr com ctx typ members baseCall
+
+        | Patterns.Try (tryTransformComprehension com ctx) comprehension ->
+            transformComprehensionAsExpr com ctx comprehension
 
         | Fable.Call(callee, info, typ, range) -> transformCall com ctx range typ callee info
 
@@ -3466,7 +3580,12 @@ but thanks to the optimisation done below we get
                 iife com ctx expr
 
         | Fable.Sequential exprs ->
-            List.mapToArray (fun e -> com.TransformAsExpr(ctx, e)) exprs
+            let exprs = List.mapToArray (fun e -> com.TransformAsExpr(ctx, e)) exprs
+
+            if com.IsTypeScript then
+                voidUnusedOperandsForTypeScript exprs
+            else
+                exprs
             |> Expression.sequenceExpression
 
         | Fable.Emit(info, _, range) ->
@@ -3491,6 +3610,8 @@ but thanks to the optimisation done below we get
             transformAsExpr com ctx emitted
 
     let rec transformAsStatements (com: IBabelCompiler) ctx returnStrategy (expr: Fable.Expr) : Statement array =
+        let ctx = leaveJsxChild com ctx expr
+
         match expr with
         | Fable.Unresolved(_, _, r) ->
             addError com [] r "Unexpected unresolved expression"
@@ -3541,6 +3662,9 @@ but thanks to the optimisation done below we get
                 transformObjectExpr com ctx typ members baseCall
                 |> resolveExpr typ returnStrategy
             |]
+
+        | Patterns.Try (tryTransformComprehension com ctx) comprehension ->
+            transformAsStatements com ctx returnStrategy comprehension
 
         | Fable.Call(callee, info, typ, range) -> transformCallAsStatements com ctx range typ returnStrategy callee info
 
@@ -3635,7 +3759,9 @@ but thanks to the optimisation done below we get
         | Fable.DecisionTreeSuccess(idx, boundValues, _) ->
             transformDecisionTreeSuccessAsStatements com ctx returnStrategy idx boundValues
 
-        | Fable.WhileLoop(TransformExpr com ctx guard, body, range) ->
+        | Fable.WhileLoop(guard, body, range) ->
+            let guard = transformWhileGuard com ctx guard
+
             // Hoist vars within the loop so if a closure captures the variable
             // it doesn't change in the next iteration, see #4031
             let body = transformBlockWithVarHoisting com ctx None body
@@ -5929,6 +6055,7 @@ module Compiler =
                 ScopedTypeParams = Set.empty
                 BoundTypes = Map.empty
                 ForcedIdents = Set.empty
+                IsJsxChild = false
             }
 
         let rootDecls = List.collect (transformDeclaration com ctx) file.Declarations
