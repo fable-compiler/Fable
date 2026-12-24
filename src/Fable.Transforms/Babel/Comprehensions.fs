@@ -115,6 +115,7 @@ let private (|IntRange|_|) paths (item: Ident) expr =
 
 let private unitValue = Value(UnitConstant, None)
 let private int32 = Number(Int32, NumberInfo.Empty)
+let private itemArgTypes = [ GenericParam("T", false, []) ]
 
 let private bindUnlessStable ctx name expr (makeBody: Expr -> Expr) =
     match expr with
@@ -399,7 +400,7 @@ let private makeArray com paths getUniqueName isAppendEager itemType body =
             paths
             getUniqueName
             isAppendEager
-            (fun item -> Helper.InstanceCall(IdentExpr result, "push", Unit, [ item ]))
+            (fun item -> Helper.InstanceCall(IdentExpr result, "push", Unit, [ item ], argTypes = itemArgTypes))
             (fun items ->
                 Helper.LibCall(
                     com,
@@ -431,7 +432,7 @@ let private makeList com paths getUniqueName isAppendEager itemType body =
     let result = getUniqueName "result" |> makeTypedIdent collectorType
 
     let callResult memberName typ args =
-        Helper.InstanceCall(IdentExpr result, memberName, typ, args)
+        Helper.InstanceCall(IdentExpr result, memberName, typ, args, argTypes = itemArgTypes)
 
     let ctx =
         makeContext

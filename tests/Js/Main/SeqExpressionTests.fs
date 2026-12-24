@@ -344,6 +344,8 @@ let tests =
         let log = Log()
         [ for _ in 1..3 do yield log.Add "item" ] |> List.length |> equal 3
         log.Messages.Length |> equal 3
+        [ for _ in 1..3 do yield () ] |> List.length |> equal 3
+        [| for _ in 1..3 do yield () |] |> Array.length |> equal 3
 
     testCase "conversions of list expressions work" <| fun () ->
         let items = [| 3; 1; 2 |]
