@@ -1,5 +1,5 @@
 ---
-last_commit_released: a425ae7261f8f8f940065a57105fc8ff87cf7d7b
+last_commit_released: b21782613a2fa353ec1fe155e08be2f8f8cd2615
 pre_release: beta
 include:
   - ../Fable.Core/
@@ -16,6 +16,53 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## 5.0.0-beta.5 - 2026-12-24
+
+### 🏗️ Breaking changes
+
+* *(js/ts)* Store union fields on the union object (#5505) ([6d29929a](https://github.com/fable-compiler/Fable/commit/6d29929aa44287c46082cf5e50f11ba1b21b376e))
+
+### 🚀 Features
+
+* *(all)* Support `Array.partitionWith` (#5485) ([2f4e0251](https://github.com/fable-compiler/Fable/commit/2f4e0251cb3d3898c54eec1a7170adb65bffc49b))
+* *(all)* Support List.partitionWith (#5486) ([1eb3e51d](https://github.com/fable-compiler/Fable/commit/1eb3e51db27fcdbae11701e25c5734449e4b5306))
+* *(all)* Support `Unchecked.withNull` (#5489) ([790f358d](https://github.com/fable-compiler/Fable/commit/790f358d180c18ff28da9aca8153c214185ad67d))
+* *(all)* Support print and printn (#5490) ([0ab8abce](https://github.com/fable-compiler/Fable/commit/0ab8abce0214f616c7150bb0c4a7f4cf28cfa22b))
+* *(all)* Support Set.partitionWith (#5496) ([974f59ee](https://github.com/fable-compiler/Fable/commit/974f59eea783fa33ce1b776828aa6bc72b95ceed))
+* *(dart)* Add bigint and decimal support, enable ConvertTests  (#5473) ([79c1f226](https://github.com/fable-compiler/Fable/commit/79c1f226d4f61696a2a28e2dfaaabba5a5a8535a))
+
+### 🐞 Bug Fixes
+
+* *(all)* Apply `fable-disable` in `compileMultipleFilesToJavaScript` (#5481) ([8d728740](https://github.com/fable-compiler/Fable/commit/8d728740870d23d8365324bb07f3357cbd8352f5))
+* *(all)* Call static abstract members through a type parameter (#5484) ([d261a5d2](https://github.com/fable-compiler/Fable/commit/d261a5d21d5dfb6121b7b495f58190606b03fc08))
+* *(all)* Evaluate partial application arguments in order (#5493) ([4e49d8e8](https://github.com/fable-compiler/Fable/commit/4e49d8e8df66710434696bc376fe1e978fac2d83))
+* *(all)* Don't inline new mutable values into loops (#5500) ([b655655d](https://github.com/fable-compiler/Fable/commit/b655655d57c6d4756bbfca401e1dff5cd5cd1ebf))
+* *(all)* Curry partial applications with the declared arity (#5516) ([66c8a54d](https://github.com/fable-compiler/Fable/commit/66c8a54d6e0827514615a5b50094ef9327301953))
+* *(js/ts)* Call overrides of `Exception.Message` ([00893e63](https://github.com/fable-compiler/Fable/commit/00893e634933167f05901d8eec82aebbc365ecc9))
+* *(js/ts)* Show an overridden `Message` in F# exception `ToString` ([13295873](https://github.com/fable-compiler/Fable/commit/132958734f27f48816d387a42a8981bc526bd92a))
+* *(js/ts)* Leave static abstract members out of interfaces (#5483) ([a83b50db](https://github.com/fable-compiler/Fable/commit/a83b50dbb859f5c82f64063e807f1da2176040d4))
+* *(js/ts)* Test seq cases of erased unions (#5495) ([fb9c173f](https://github.com/fable-compiler/Fable/commit/fb9c173f6bf60e7bf0fc9008d79ea1ef28abcfd3))
+* *(js/ts)* Call ListCollector without extra arguments (#5497) ([fa1f0929](https://github.com/fable-compiler/Fable/commit/fa1f092939688922d834088cc8f56bf1163285f3))
+* *(js/ts)* Keep the erased union type of union cases and `!^` (#5501) ([1af1e379](https://github.com/fable-compiler/Fable/commit/1af1e37939715c50458de794428d699c66516369))
+* *(rust)* Import Choice when only its cases are used (#5482) ([a3a1db6a](https://github.com/fable-compiler/Fable/commit/a3a1db6ada1b777fe8f8d7271af1a98cc6ff1056))
+* *(standalone)* Compile each file from a fresh stack ([30830e74](https://github.com/fable-compiler/Fable/commit/30830e74e845ba77e9b3f4617113c10566c2a87a))
+* *(standalone)* Exit with 1 when fable-compiler-js fails ([0af60a24](https://github.com/fable-compiler/Fable/commit/0af60a24abf5b536b3e3291a4d71f2b44935c94a))
+* *(ts)* Type the arguments of `JS.spreadFunc` (#5498) ([3e651f6d](https://github.com/fable-compiler/Fable/commit/3e651f6daa462f56449ce9f6699e03427d280ec2))
+* *(ts)* Type `jsOptions` objects with their interface (#5502) ([bdf18808](https://github.com/fable-compiler/Fable/commit/bdf18808eab662ceae71f087c80ff0d057f116aa))
+
+### ⚡ Performance Improvements
+
+* *(all)* Look up used names in the declaration scope first (#5488) ([5bd7c2f2](https://github.com/fable-compiler/Fable/commit/5bd7c2f22bc42ceaa1375c1a6438c77ee6b48906))
+* *(js/ts)* Inline more array reads (#5478) ([35397cae](https://github.com/fable-compiler/Fable/commit/35397cae0bba9104c2539593f974f3df444940e6))
+* *(js/ts)* Compile char conversions and comparisons to char codes (#5507) ([196e0348](https://github.com/fable-compiler/Fable/commit/196e03481f3f0762cf392826458b5005ec4a6e04))
+* *(js/ts)* Read list fields directly in pattern matching (#5510) ([755509f0](https://github.com/fable-compiler/Fable/commit/755509f0b96a86e128416eeed46250dc1734bfb8))
+* *(js/ts)* Convert F# lists with `List.toArray` where a seq is expected (#5511) ([ecdd0cbe](https://github.com/fable-compiler/Fable/commit/ecdd0cbe5b39d9cce4956177dfe094cf84afa6a7))
+* *(js/ts)* Pass char codes to `Char.Is*` checks on indexed chars (#5512) ([575334fd](https://github.com/fable-compiler/Fable/commit/575334fdc5233a1b784aef22881fdcfbb1889927))
+* *(js/ts)* Append `ListCollector` items as list nodes (#5514) ([3495697c](https://github.com/fable-compiler/Fable/commit/3495697cd31ca691ad5de15dfb03151ce0e3d57c))
+* *(js/ts)* Faster `Map`, `Set`, `Dictionary` and `HashSet` (#5515) ([b2178261](https://github.com/fable-compiler/Fable/commit/b21782613a2fa353ec1fe155e08be2f8f8cd2615))
+
+<strong><small>[View changes on Github](https://github.com/fable-compiler/Fable/compare/a425ae7261f8f8f940065a57105fc8ff87cf7d7b..b21782613a2fa353ec1fe155e08be2f8f8cd2615)</small></strong>
 
 ## 5.0.0-beta.4 - 2026-12-17
 
