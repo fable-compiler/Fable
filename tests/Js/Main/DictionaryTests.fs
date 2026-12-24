@@ -608,6 +608,11 @@ let tests =
             Fable.Core.JsInterop.emitJsExpr () "(() => { const m = new Map(); const get = m.get; m.get = function (k) { if (!this.has(k)) { this.set(k, 0); } return get.call(this, k); }; return m; })()"
         raisedExceptionType (fun () -> dic.["a"]) |> equal "KeyNotFoundException"
 
+    testCase "Dictionary lookups respect the has of a JS Map subclass" <| fun _ ->
+        let dic: Dictionary<string, int> =
+            Fable.Core.JsInterop.emitJsExpr () "(() => { const m = new (class extends Map { has() { const k = arguments[0]; return k !== 'a' && super.has(k); } })(); m.set('a', 1); return m; })()"
+        raisedExceptionType (fun () -> dic.["a"]) |> equal "KeyNotFoundException"
+
     testCase "Dictionary with structural keys accepts a native JS Map" <| fun _ ->
         let dic: Dictionary<int * int, int> = Fable.Core.JsInterop.emitJsExpr () "new Map()"
         let key = (1, 2)

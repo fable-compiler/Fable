@@ -145,16 +145,8 @@ export function dictionaryOfSeq<K, V>(pairs: Iterable<[K, V]>): Map<K, V> {
   return dict;
 }
 
-const nativeMapGet = Map.prototype.get;
-
 export function getItemFromDict<K, V = any>(map: IMap<K, V>, key: K) {
-  // A `get` other than the native one can have side effects for a missing key, for example to create the value
-  if (map.get === nativeMapGet) {
-    const value = map.get(key);
-    if (value !== undefined || map.has(key)) {
-      return value as V;
-    }
-  } else if (map.has(key)) {
+  if (map.has(key)) {
     return map.get(key) as V;
   }
   throw keyNotFoundError(key);
