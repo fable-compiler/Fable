@@ -597,6 +597,11 @@ let tests =
             Fable.Core.JsInterop.emitJsExpr () "new (class extends Map { get() { const k = arguments[0]; if (!this.has(k)) { this.set(k, 0); } return super.get(k); } })()"
         throwsAnyError (fun () -> dic.["a"])
 
+    testCase "Dictionary lookups do not call get on a missing key of a JS Map with its own get" <| fun _ ->
+        let dic: Dictionary<string, int> =
+            Fable.Core.JsInterop.emitJsExpr () "(() => { const m = new Map(); const get = m.get; m.get = function (k) { if (!this.has(k)) { this.set(k, 0); } return get.call(this, k); }; return m; })()"
+        raisedExceptionType (fun () -> dic.["a"]) |> equal "KeyNotFoundException"
+
     testCase "Dictionary with structural keys accepts a native JS Map" <| fun _ ->
         let dic: Dictionary<int * int, int> = Fable.Core.JsInterop.emitJsExpr () "new Map()"
         let key = (1, 2)
