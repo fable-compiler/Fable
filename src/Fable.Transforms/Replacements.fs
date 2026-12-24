@@ -1903,6 +1903,16 @@ let bclType (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
         Helper.LibCall(com, moduleName, mangledName, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
         |> Some
 
+let listCollector (com: ICompiler) (_: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
+    match i.CompiledName, thisArg with
+    | ".ctor", None ->
+        Helper.LibCall(com, "FSharp.Core.CompilerServices", "ListCollector$1", t, [], isConstructor = true, ?loc = r)
+        |> Some
+    | meth, Some callee ->
+        Helper.InstanceCall(callee, meth, t, args, i.SignatureArgTypes, ?loc = r)
+        |> Some
+    | _ -> None
+
 let fsharpModule (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     let moduleName, mangledName = getMangledNames i thisArg
 
@@ -6021,7 +6031,7 @@ let private replacedModules =
             "Microsoft.FSharp.Collections.ListModule", listModule
             "Microsoft.FSharp.Collections.HashIdentity", fsharpModule
             "Microsoft.FSharp.Collections.ComparisonIdentity", fsharpModule
-            "Microsoft.FSharp.Core.CompilerServices.ListCollector`1", bclType
+            "Microsoft.FSharp.Core.CompilerServices.ListCollector`1", listCollector
             "Microsoft.FSharp.Core.CompilerServices.RuntimeHelpers", seqModule
             "Microsoft.FSharp.Collections.SeqModule", seqModule
             Types.keyValuePair, keyValuePairs

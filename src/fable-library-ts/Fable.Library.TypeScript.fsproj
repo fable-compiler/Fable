@@ -32,7 +32,6 @@
     <Compile Include="Map.fs" />
     <Compile Include="FSharp.Collections.fs" />
     <Compile Include="FSharp.Core.fs" />
-    <Compile Include="FSharp.Core.CompilerServices.fs" />
     <Compile Include="System.fs" />
     <Compile Include="System.Collections.Generic.fs" />
     <Compile Include="System.Text.fs" />
