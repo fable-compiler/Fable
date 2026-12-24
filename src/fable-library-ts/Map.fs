@@ -3,6 +3,7 @@
 module Map
 
 open System.Collections.Generic
+open Native
 
 [<NoEquality; NoComparison>]
 type MapTreeLeaf<'Key, 'Value>(k: 'Key, v: 'Value) =
@@ -161,6 +162,34 @@ module MapTree =
                     MapTreeLeaf(k, v) |> Some
                 else
                     MapTreeNode(k, v, m, empty, 2) :> MapTreeLeaf<'Key, 'Value> |> Some
+
+    // Reads the fields named after the constructor parameters `k`, `left` and `right`: the accessor calls are slower on JavaScriptCore and SpiderMonkey
+    let rec findPrimitive (k: 'Key) (m: MapTree<'Key, 'Value>) : MapTree<'Key, 'Value> =
+        match m with
+        | None -> None
+        | Some m2 ->
+            if strictEquals k (getField m2 "k") then
+                m
+            else
+                match m2 with
+                | :? MapTreeNode<'Key, 'Value> ->
+                    findPrimitive
+                        k
+                        (if isLess k (getField m2 "k") then
+                             getField m2 "left"
+                         else
+                             getField m2 "right")
+                | _ -> None
+
+    let tryGetPrimitive (k: 'Key) (m: MapTree<'Key, 'Value>) =
+        match findPrimitive k m with
+        | Some m2 -> Some m2.Value
+        | None -> None
+
+    let getPrimitive (k: 'Key) (m: MapTree<'Key, 'Value>) =
+        match findPrimitive k m with
+        | Some m2 -> m2.Value
+        | None -> raise (KeyNotFoundException())
 
     let rec tryFind (comparer: IComparer<'Key>) (k: 'Key) (m: MapTree<'Key, 'Value>) =
         match m with
@@ -756,7 +785,10 @@ type Map<[<EqualityConditionalOn>] 'Key, [<EqualityConditionalOn; ComparisonCond
             //         MapTree.numLookups <- MapTree.numLookups + 1
             //         MapTree.totalSizeOnMapLookup <- MapTree.totalSizeOnMapLookup + float (MapTree.size tree)
             // #endif
-            MapTree.find comparer key tree
+            if canUsePrimitiveSearch comparer primitiveComparer key then
+                MapTree.getPrimitive key tree
+            else
+                MapTree.find comparer key tree
 
     member m.TryPick f = MapTree.tryPick f tree
 
@@ -792,17 +824,27 @@ type Map<[<EqualityConditionalOn>] 'Key, [<EqualityConditionalOn; ComparisonCond
         //         MapTree.numLookups <- MapTree.numLookups + 1
         //         MapTree.totalSizeOnMapLookup <- MapTree.totalSizeOnMapLookup + float (MapTree.size tree)
         // #endif
-        MapTree.mem comparer key tree
+        if canUsePrimitiveSearch comparer primitiveComparer key then
+            (MapTree.findPrimitive key tree).IsSome
+        else
+            MapTree.mem comparer key tree
 
     member m.Remove key =
         new Map<'Key, 'Value>(comparer, MapTree.remove comparer key tree)
 
     member _.TryGetValue(key: 'Key, value: byref<'Value>) =
-        match MapTree.tryFind comparer key tree with
-        | Some v ->
-            value <- v
-            true
-        | None -> false
+        if canUsePrimitiveSearch comparer primitiveComparer key then
+            match MapTree.findPrimitive key tree with
+            | Some m2 ->
+                value <- m2.Value
+                true
+            | None -> false
+        else
+            match MapTree.tryFind comparer key tree with
+            | Some v ->
+                value <- v
+                true
+            | None -> false
 
     member _.Keys: ICollection<'Key> =
         MapTree.toArray tree |> Array.map (fun kvp -> kvp.Key) :> _
@@ -819,7 +861,10 @@ type Map<[<EqualityConditionalOn>] 'Key, [<EqualityConditionalOn; ComparisonCond
         //         MapTree.numLookups <- MapTree.numLookups + 1
         //         MapTree.totalSizeOnMapLookup <- MapTree.totalSizeOnMapLookup + float (MapTree.size tree)
         // #endif
-        MapTree.tryFind comparer key tree
+        if canUsePrimitiveSearch comparer primitiveComparer key then
+            MapTree.tryGetPrimitive key tree
+        else
+            MapTree.tryFind comparer key tree
 
     member m.ToList() = MapTree.toList tree
 

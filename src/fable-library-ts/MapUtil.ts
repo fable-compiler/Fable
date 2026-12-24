@@ -138,11 +138,16 @@ export function dictionaryOfSeq<K, V>(pairs: Iterable<[K, V]>): Map<K, V> {
 }
 
 export function getItemFromDict<K, V = any>(map: IMap<K, V>, key: K) {
-  if (map.has(key)) {
+  // A subclass of Map can have side effects in `get`, for example to create the missing value
+  if ((map as object).constructor === Map) {
+    const value = map.get(key);
+    if (value !== undefined || map.has(key)) {
+      return value as V;
+    }
+  } else if (map.has(key)) {
     return map.get(key) as V;
-  } else {
-    throw KeyNotFoundException_$ctor_Z721C83C5(`The given key '${keyToString(key)}' was not present in the dictionary.`);
   }
+  throw KeyNotFoundException_$ctor_Z721C83C5(`The given key '${keyToString(key)}' was not present in the dictionary.`);
 }
 
 export function getItemFromDictOrCreate<K, V>(map: IMapOrWeakMap<K, V>, key: K, createValue: (key: K) => V) {
@@ -159,4 +164,50 @@ export function setItemsInDict<K, V, D extends IMapOrWeakMap<K, V>>(dict: D, pai
     dict.set(k, v);
   }
   return dict;
+}
+
+interface IStructuralDictionary<K, V> extends IMap<K, V> {
+  findPair(key: K): [K, V] | undefined;
+  tryAdd(key: K, value: V): boolean;
+}
+
+interface IStructuralHashSet<T> extends ISet<T> {
+  tryAdd(item: T): boolean;
+}
+
+// Interop code can give a native Map or Set to the functions below
+function isStructuralDictionary<K, V>(map: IMap<K, V>): map is IStructuralDictionary<K, V> {
+  return typeof (map as IStructuralDictionary<K, V>).findPair === "function";
+}
+
+export function tryGetValueStructural<K, V>(map: IMap<K, V>, key: K, defaultValue: FSharpRef<V>): boolean {
+  if (!isStructuralDictionary(map)) {
+    return tryGetValue(map, key, defaultValue);
+  }
+  const pair = map.findPair(key);
+  if (pair != null) {
+    defaultValue.contents = pair[1];
+    return true;
+  }
+  return false;
+}
+
+export function getItemFromDictStructural<K, V = any>(map: IMap<K, V>, key: K): V {
+  const pair = isStructuralDictionary(map) ? map.findPair(key) : undefined;
+  return pair != null ? pair[1] : getItemFromDict(map, key);
+}
+
+export function tryAddToDictStructural<K, V>(dict: IMap<K, V>, k: K, v: V): boolean {
+  return isStructuralDictionary(dict) ? dict.tryAdd(k, v) : tryAddToDict(dict, k, v);
+}
+
+export function addToDictStructural<K, V>(dict: IMap<K, V>, k: K, v: V) {
+  if (!tryAddToDictStructural(dict, k, v)) {
+    addToDict(dict, k, v);
+  }
+}
+
+export function addToSetStructural<T>(v: T, set: ISet<T>): boolean {
+  const structural = set as IStructuralHashSet<T>;
+  return typeof structural.tryAdd === "function" ? structural.tryAdd(v) : addToSet(v, set);
 }

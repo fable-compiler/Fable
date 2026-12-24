@@ -40,7 +40,33 @@ let inline structuredCollectionToString (opening: string) (xs: 'T seq) (closing:
 
     result + closing
 
+type IStructuralDictionary<'Key, 'Value> =
+    abstract findPair: key: 'Key -> KeyValuePair<'Key, 'Value> option
+    abstract tryAdd: key: 'Key * value: 'Value -> bool
+
+type IStructuralHashSet<'T> =
+    abstract tryAdd: item: 'T -> bool
+
+[<Import("primitiveComparer", "${outPath}/Util.ts")>]
+let primitiveComparer: objnull = nativeOnly
+
+// A NaN key is not equal to itself and needs the comparer
+[<Emit("($0 === $1 && $2 === $2)")>]
+let canUsePrimitiveSearch (comparer: IComparer<'T>) (primitiveComparer: objnull) (key: 'T) : bool = nativeOnly
+
+[<Emit("$0 === $1")>]
+let strictEquals (x: 'T) (y: 'T) : bool = nativeOnly
+
+[<Emit("$0 < $1")>]
+let isLess (x: 'T) (y: 'T) : bool = nativeOnly
+
+[<Emit("$0[$1]")>]
+let getField (x: objnull) (name: string) : 'Field = nativeOnly
+
 module Helpers =
+    [<Emit("$0.get($1)")>]
+    let tryGetBucket (hashMap: Dictionary<int, ResizeArray<'T>>) (hash: int) : ResizeArray<'T> option = nativeOnly
+
     [<Emit("$0")>]
     let inline internal asArray (a: ResizeArray<'T>) : 'T[] = nativeOnly
 

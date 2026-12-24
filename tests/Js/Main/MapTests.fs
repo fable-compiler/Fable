@@ -336,4 +336,23 @@ let tests =
             raisedExceptionType (fun () -> dic.Remove(1)) |> equal "NotSupportedException"
             raisedExceptionType (fun () -> dic.[2] <- "b") |> equal "NotSupportedException"
             raisedExceptionType (fun () -> coll.Clear()) |> equal "NotSupportedException"
+
+        testCase "Map lookups with float keys find NaN and negative zero" <| fun () ->
+            let m = Map.ofList [ nan, "nan"; 0.0, "zero"; 1.5, "x" ]
+            Map.tryFind nan m |> equal (Some "nan")
+            Map.tryFind -0.0 m |> equal (Some "zero")
+            Map.find 1.5 m |> equal "x"
+            Map.containsKey 2.5 m |> equal false
+
+        testCase "Map lookups with string keys use the ordinal order" <| fun () ->
+            let keys = [ "a"; "B"; "\uffff"; "\U0001F600" ]
+            let m = keys |> List.map (fun k -> k, k) |> Map.ofList
+            for k in keys do
+                m.[k] |> equal k
+
+        testCase "Map lookups find None values of primitive keys" <| fun () ->
+            let m = Map.ofList [ 1, None; 2, Some 2 ]
+            Map.tryFind 1 m |> equal (Some None)
+            m.TryGetValue 1 |> equal (true, None)
+            raisedExceptionType (fun () -> Map.find 3 m) |> equal "KeyNotFoundException"
     ]
