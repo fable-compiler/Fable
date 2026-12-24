@@ -34,6 +34,19 @@ let ``test array2D works`` () =
     let empty: int[,] = array2D ([]: int list list)
     empty.Length |> equal 0
 
+[<Fact>]
+let ``test array2D works with string rows`` () =
+    let a = array2D [ "ab"; "cd" ]
+    Array2D.length2 a |> equal 2
+    a.[0, 1] |> equal 'b'
+    a.[1, 0] |> equal 'c'
+
+[<Fact>]
+let ``test array2D works with set rows`` () =
+    let a = array2D [ set [ 2; 1 ]; set [ 3; 4 ] ]
+    a.[0, 0] |> equal 1
+    a.[1, 1] |> equal 4
+
 #if !NO_STD_NO_EXCEPTIONS
 [<Fact>]
 let ``test Array2D access out of bounds throws`` () =

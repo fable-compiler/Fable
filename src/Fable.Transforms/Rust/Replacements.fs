@@ -2074,13 +2074,19 @@ let array2D (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (meth: str
         match meth, args, t with
         | "zeroCreate", _, MultiArray(elemType, _) -> meth, args @ [ getZero com ctx elemType ]
         | "ofRows", [ rows ], _ ->
-            let meth =
-                match i.GenericArgs with
-                | List _ :: _ -> "ofLists"
-                | Array _ :: _ -> "ofArrays"
-                | _ -> meth
+            let rows = toSeq com Any rows
 
-            meth, [ toSeq com Any rows ]
+            match i.GenericArgs with
+            | List _ :: _ -> "ofLists", [ rows ]
+            | Array _ :: _ -> "ofArrays", [ rows ]
+            | rowType :: _ ->
+                let row = makeUniqueIdent com ctx rowType "row"
+
+                match toSeq com Any (IdentExpr row) with
+                | TypeCast _
+                | IdentExpr _ -> meth, [ rows ]
+                | rowToSeq -> meth, [ libCall com None Any "Seq" "map" [ Lambda(row, rowToSeq, None); rows ] ]
+            | [] -> meth, [ rows ]
         | _ -> meth, args
 
     makeLibCall com r t i "Array2D" meth args |> Some
