@@ -237,17 +237,15 @@ let compareWith (comparer: 'T -> 'T -> int) (xs: 'T list) (ys: 'T list) : int =
 
     loop xs ys
 
-let toArray (xs: 'T list) =
-    let len = xs.Length
-    let res = Array.zeroCreate len
+let toArray (xs: 'T list) : 'T[] =
+    let res = ResizeArray<'T>()
+    let mutable xs = xs
 
-    let rec loop i (xs: 'T list) =
-        if not xs.IsEmpty then
-            res.[i] <- xs.Head
-            loop (i + 1) xs.Tail
+    while not xs.IsEmpty do
+        res.Add(xs.head)
+        xs <- xs.Tail
 
-    loop 0 xs
-    res
+    Helpers.asArray res
 
 // let rec fold (folder: 'State -> 'T -> 'State) (state: 'State) (xs: 'T list) =
 //     if xs.IsEmpty then state
