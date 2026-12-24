@@ -74,13 +74,20 @@ let private (|Delay|_|) paths expr =
     | SeqCall paths ("delay", [ Thunk body ]) -> ValueSome body
     | _ -> ValueNone
 
+/// Only a `seq { ... }` of the source code has a cast (see `CreateSequence` in Replacements)
+let private isUserDelay expr =
+    match expr with
+    | TypeCast _ -> false
+    | _ -> true
+
 /// FCS represents `[ ... ]` as `Seq.toList(Seq.delay(...))` and `[| ... |]` as `Seq.toArray(Seq.delay(...))`
 [<return: Struct>]
 let private (|EagerDelay|_|) paths expr =
     match expr with
     | MaybeCasted(LibImportCall(path, ("toList" | "toArray"), [ Delay paths body ])) when path = paths.Seq ->
-        ValueSome body
-    | MaybeCasted(LibImportCall(path, "ofSeq", [ Delay paths body ])) when path = paths.List -> ValueSome body
+        ValueSome(body, false)
+    | MaybeCasted(LibImportCall(path, "ofSeq", [ Delay paths body as delay ])) when path = paths.List ->
+        ValueSome(body, isUserDelay delay)
     | _ -> ValueNone
 
 [<return: Struct>]
@@ -272,7 +279,7 @@ let rec private transform ctx (expr: Expr) : Step list =
     match uncastExpr with
     | LibImportCall(path, selector, args) when path = paths.Seq ->
         match selector, args, expr with
-        // Only a `seq { ... }` of the source code has a cast (see `CreateSequence` in Replacements), and F# compiles it alone
+        // F# compiles a `seq { ... }` alone
         | "delay", [ Thunk body ], TypeCast _ -> transform { ctx with IsAppendEager = false } body
         | "delay", [ Thunk body ], _ -> transform ctx body
         | ("toList" | "toArray"), [ Delay paths body ], _ when not ctx.IsInTryWith ->
@@ -281,7 +288,7 @@ let rec private transform ctx (expr: Expr) : Step list =
         | "empty", [], _ -> []
         | "singleton", [ item ], _ -> [ Step.Yield item ]
         | "append", [ first; Delay paths _ as second ], _ -> transform ctx first @ transform ctx second
-        // Without `Delay` the call comes from user code, where F# evaluates the second sequence after the items of the first one, except in `try ... with`
+        // Without `Delay` the call comes from user code, where F# evaluates the second sequence after the items of the first one, except in `try ... with` and in `List.ofSeq` or `Array.ofSeq` of a `Seq.delay`
         | "append", [ first; second ], _ when not ctx.IsAppendEager -> transform ctx first @ transform ctx second
 
         | "map", [ Function1(item, body); source ], _ ->
@@ -336,8 +343,8 @@ let rec private transform ctx (expr: Expr) : Step list =
 
         | _ -> [ ctx.AddMany expr |> Step.Statement ]
 
-    | LibImportCall(path, "ofSeq", [ Delay paths body ]) when path = paths.List && not ctx.IsInTryWith ->
-        transform { ctx with IsAppendEager = false } body
+    | LibImportCall(path, "ofSeq", [ Delay paths body as delay ]) when path = paths.List && not ctx.IsInTryWith ->
+        transform { ctx with IsAppendEager = isUserDelay delay } body
     | ArrayOrListLiteral(items, _) when not ctx.IsInTryWith -> List.map Step.Yield items
 
     | Let(ident, value, body) -> [ Let(ident, value, transformToExpr ctx body) |> Step.Statement ]
@@ -372,7 +379,7 @@ let rec hasStatements expr =
     | DecisionTree(tree, targets) -> hasStatements tree || List.exists (snd >> hasStatements) targets
     | _ -> false
 
-let private makeContext com paths getUniqueName add addMany =
+let private makeContext com paths getUniqueName isAppendEager add addMany =
     {
         Compiler = com
         Paths = paths
@@ -380,10 +387,10 @@ let private makeContext com paths getUniqueName add addMany =
         Add = add
         AddMany = addMany
         IsInTryWith = false
-        IsAppendEager = false
+        IsAppendEager = isAppendEager
     }
 
-let private makeArray com paths getUniqueName itemType body =
+let private makeArray com paths getUniqueName isAppendEager itemType body =
     let result = getUniqueName "result" |> makeTypedIdent (Array(itemType, ResizeArray))
 
     let ctx =
@@ -391,6 +398,7 @@ let private makeArray com paths getUniqueName itemType body =
             com
             paths
             getUniqueName
+            isAppendEager
             (fun item -> Helper.InstanceCall(IdentExpr result, "push", Unit, [ item ]))
             (fun items ->
                 Helper.LibCall(
@@ -416,7 +424,7 @@ let private makeArray com paths getUniqueName itemType body =
     | [] -> firstItems
     | rest -> Let(result, firstItems, Sequential(toExprs ctx rest @ [ IdentExpr result ]))
 
-let private makeList com paths getUniqueName itemType body =
+let private makeList com paths getUniqueName isAppendEager itemType body =
     let collectorType =
         makeFSharpCoreType [ itemType ] "Microsoft.FSharp.Core.CompilerServices.ListCollector`1"
 
@@ -430,6 +438,7 @@ let private makeList com paths getUniqueName itemType body =
             com
             paths
             getUniqueName
+            isAppendEager
             (fun item -> callResult "Add" Unit [ item ])
             (fun items -> callResult "AddMany" Unit [ items ])
 
@@ -451,8 +460,8 @@ let tryTransformToArray (com: Compiler) getUniqueName itemType expr : Expr optio
     let paths = makeLibPaths com
 
     match expr with
-    | EagerDelay paths body
-    | Delay paths body -> makeArray com paths getUniqueName itemType body |> Some
+    | EagerDelay paths (body, isAppendEager) -> makeArray com paths getUniqueName isAppendEager itemType body |> Some
+    | Delay paths body -> makeArray com paths getUniqueName (isUserDelay expr) itemType body |> Some
     | _ -> None
 
 let tryTransform (com: Compiler) getUniqueName (expr: Expr) : Expr option =
@@ -467,6 +476,6 @@ let tryTransform (com: Compiler) getUniqueName (expr: Expr) : Expr option =
         let paths = makeLibPaths com
 
         match expr with
-        | EagerDelay paths body -> make com paths getUniqueName itemType body |> Some
+        | EagerDelay paths (body, isAppendEager) -> make com paths getUniqueName isAppendEager itemType body |> Some
         | _ -> None
     | _ -> None

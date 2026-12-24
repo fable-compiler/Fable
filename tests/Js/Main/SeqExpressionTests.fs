@@ -280,6 +280,14 @@ let tests =
         [ yield! Seq.append (items "a") (items "b") ] |> equal [ 1; 2; 1; 2 ]
         log.Messages |> equal [ "a"; "a1"; "a2"; "b"; "b1"; "b2" ]
 
+    testCase "Seq.append in Array.ofSeq of Seq.delay evaluates both sequences first" <| fun () ->
+        let log = Log()
+        let items name =
+            log.Add name
+            seq { yield log.Value(name + "1", 1) }
+        Array.ofSeq (Seq.delay (fun () -> Seq.append (items "a") (items "b"))) |> equal [| 1; 1 |]
+        log.Messages |> equal [ "a"; "b"; "a1"; "b1" ]
+
     testCase "yield! in list and array expressions works" <| fun () ->
         let xs = [ 1; 2 ]
         let ys = [| 3; 4 |]
