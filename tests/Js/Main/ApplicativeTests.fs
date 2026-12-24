@@ -1906,6 +1906,8 @@ module PartialApplication =
 
     let joinName (a: int) (b: string) = a.ToString() + b
 
+    type GenericFieldRecord<'T> = { G: int -> int -> 'T }
+
     let tests =
         [
             testCase "Partial application of a lambda evaluates its arguments first" <| fun () ->
@@ -2010,6 +2012,11 @@ module PartialApplication =
                     let next = trackArg 3
                     items.Length.ToString() + next.ToString()
                 )
+
+            testCase "Partial application of a generic field whose type argument is a function" <| fun () ->
+                let r = { G = fun a b -> fun c -> join3 a b c }
+                let g = r.G 1
+                equal "123" (g 2 3)
         ]
 
 let tests =

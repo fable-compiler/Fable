@@ -25,6 +25,8 @@ type PartialRecord = { mutable Current: int }
 
 let joinName (a: int) (b: string) = a.ToString() + b
 
+type GenericFieldRecord<'T> = { G: int -> int -> 'T }
+
 let partialApplications() =
     testCase "Partial application of a lambda evaluates its arguments first" <| fun () ->
         checkPartialCalls "21|1 2" (fun trackArg ->
@@ -78,6 +80,11 @@ let partialApplications() =
             let g = (fun a b -> join2 b a) r.Current
             g (setCurrent 2)
         )
+
+    testCase "Partial application of a generic field whose type argument is a function" <| fun () ->
+        let r = { G = fun a b -> fun c -> join3 a b c }
+        let g = r.G 1
+        equal "123" (g 2 3)
 
     testCase "Values bound before a returned closure are evaluated first" <| fun () ->
         checkPartialCalls "12|1 2" (fun trackArg ->
