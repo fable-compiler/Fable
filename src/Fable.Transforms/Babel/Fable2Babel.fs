@@ -2890,7 +2890,10 @@ but thanks to the optimisation done below we get
             let expr = get range expr (UnionHelpers.fieldName info.FieldIndex)
 
             if com.IsTypeScript then
-                let ta = FableTransforms.uncurryType typ |> makeTypeAnnotation com ctx
+                let (FableTransforms.Arity arity) =
+                    com.GetEntity(info.Entity).UnionCases[info.CaseIndex].UnionCaseFields[info.FieldIndex].FieldType
+
+                let ta = FableTransforms.uncurryTypeToArity arity typ |> makeTypeAnnotation com ctx
                 AsExpression(expr, ta)
             else
                 expr
