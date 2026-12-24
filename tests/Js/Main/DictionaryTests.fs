@@ -421,6 +421,12 @@ let tests =
         dic.TryAdd(1, "b") |> equal false
         dic.[1] |> equal "a"
 
+    testCase "IDictionary.TryAdd works with non-primitive keys" <| fun () ->
+        let dic = Dictionary<R, string>() :> IDictionary<R, string>
+        dic.TryAdd({ i = 1; s = "a" }, "a") |> equal true
+        dic.TryAdd({ i = 1; s = "a" }, "b") |> equal false
+        dic.[{ i = 1; s = "a" }] |> equal "a"
+
     testCase "conversion from array works" <| fun () ->
         let dic = [| "A",1; "B",2 |] |> dict
         dic.Values.Count

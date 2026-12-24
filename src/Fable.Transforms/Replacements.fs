@@ -2968,6 +2968,14 @@ let resizeArrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (this
     | "ToArray", Some ar, [] -> Helper.InstanceCall(ar, "slice", t, args, ?loc = r) |> Some
     | _ -> None
 
+let private mapUtilFunction (com: Compiler) (collection: Expr option) name =
+    match com.Options.Language, collection with
+    | (JavaScript | TypeScript), Some(ExprType(DeclaredType(_, key :: _))) when
+        not (isCompatibleWithNativeComparison com key)
+        ->
+        name + "Structural"
+    | _ -> name
+
 let collectionExtensions
     (com: ICompiler)
     (ctx: Context)
@@ -2984,7 +2992,9 @@ let collectionExtensions
     | "InsertRange", None, [ ar; idx; arg ] ->
         Helper.LibCall(com, "Array", "insertRangeInPlace", t, [ idx; arg; ar ], ?loc = r)
         |> Some
-    | "TryAdd", None, [ _; _; _ ] -> Helper.LibCall(com, "MapUtil", "tryAddToDict", t, args, ?loc = r) |> Some
+    | "TryAdd", None, [ dict; _; _ ] ->
+        Helper.LibCall(com, "MapUtil", mapUtilFunction com (Some dict) "tryAddToDict", t, args, ?loc = r)
+        |> Some
     | _ -> None
 
 let readOnlySpans (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
@@ -3981,14 +3991,6 @@ let keyValuePairs (com: ICompiler) (ctx: Context) r t (i: CallInfo) thisArg args
     | "get_Key", Some c -> Get(c, TupleIndex 0, t, r) |> Some
     | "get_Value", Some c -> Get(c, TupleIndex 1, t, r) |> Some
     | _ -> None
-
-let private mapUtilFunction (com: Compiler) (collection: Expr option) name =
-    match com.Options.Language, collection with
-    | (JavaScript | TypeScript), Some(ExprType(DeclaredType(_, key :: _))) when
-        not (isCompatibleWithNativeComparison com key)
-        ->
-        name + "Structural"
-    | _ -> name
 
 let dictionaries (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     let mapUtil = mapUtilFunction com thisArg
