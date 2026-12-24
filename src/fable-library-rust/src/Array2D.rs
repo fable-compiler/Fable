@@ -2,10 +2,10 @@ pub mod Array2D_ {
     use crate::Global_::SR::{arraysHadDifferentLengths, indexOutOfBounds, inputMustBeNonNegative};
     use crate::List_::{toArray as list_to_array, List};
     use crate::NativeArray_::{array_from, Array};
-    use crate::Native_::{compare, seq_to_iter, Func1, Func2, Func3, Hashable, LrcPtr, Seq, Vec};
+    use crate::Native_::{partial_compare, seq_to_iter, Func1, Func2, Func3, Hashable, LrcPtr, Seq, Vec};
+    use core::cmp::Ordering;
 
-    // The derived ordering compares the lengths before the items, like .NET
-    #[derive(Clone, Default, Eq, Hash, PartialEq, PartialOrd, Ord)]
+    #[derive(Clone, Default, Eq, Hash, PartialEq)]
     pub struct MutArray2D<T> {
         length1: i32,
         length2: i32,
@@ -29,6 +29,34 @@ pub mod Array2D_ {
         fn set(&self, i: i32, j: i32, value: T) {
             let index = self.index(i, j) as usize;
             self.data.get_mut()[index] = value;
+        }
+    }
+
+    impl<T: Clone + PartialOrd> MutArray2D<T> {
+        fn compare_to(&self, other: &Self) -> Ordering {
+            self.length1
+                .cmp(&other.length1)
+                .then(self.length2.cmp(&other.length2))
+                .then_with(|| {
+                    self.data
+                        .iter()
+                        .zip(other.data.iter())
+                        .map(|(x, y)| partial_compare(x, y))
+                        .find(|res| res.is_ne())
+                        .unwrap_or(Ordering::Equal)
+                })
+        }
+    }
+
+    impl<T: Clone + PartialOrd> PartialOrd for MutArray2D<T> {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            Some(self.compare_to(other))
+        }
+    }
+
+    impl<T: Clone + Ord> Ord for MutArray2D<T> {
+        fn cmp(&self, other: &Self) -> Ordering {
+            self.compare_to(other)
         }
     }
 
@@ -60,21 +88,7 @@ pub mod Array2D_ {
     }
 
     pub fn compareTo<T: Clone + PartialOrd>(source1: Array2D<T>, source2: Array2D<T>) -> i32 {
-        let res = compare(source1.length1, source2.length1);
-        if res != 0 {
-            return res;
-        }
-        let res = compare(source1.length2, source2.length2);
-        if res != 0 {
-            return res;
-        }
-        for (x, y) in source1.data.iter().zip(source2.data.iter()) {
-            let res = compare(x, y);
-            if res != 0 {
-                return res;
-            }
-        }
-        0
+        source1.compare_to(&source2) as i32
     }
 
     fn from_fn<T: Clone>(length1: i32, length2: i32, f: impl Fn(i32, i32) -> T) -> Array2D<T> {
