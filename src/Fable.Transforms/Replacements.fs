@@ -279,11 +279,43 @@ let roundToFloat32 r t (expr: Expr) =
     | Number(Float32, _) -> emitExpr r t [ expr ] "Math.fround($0)"
     | _ -> expr
 
+let private (|CharConstantAs|_|) (targetType: Type) (expr: Expr) =
+    match expr, targetType with
+    | Value(CharConstant c, _), Number(kind, _) ->
+        match kind with
+        | Int8 -> Some(box (sbyte c))
+        | UInt8 -> Some(box (byte c))
+        | Int16 -> Some(box (int16 c))
+        | UInt16 -> Some(box (uint16 c))
+        | Int32 -> Some(box (int c))
+        | UInt32 -> Some(box (uint32 c))
+        | Int64 -> Some(box (int64 c))
+        | UInt64 -> Some(box (uint64 c))
+        | Float32 -> Some(box (float32 c))
+        | Float64 -> Some(box (float c))
+        | Decimal -> Some(box (decimal c))
+        | _ -> None
+    | _ -> None
+
+let private charCode com r (expr: Expr) =
+    match expr with
+    | StringCharRead(str, idx, _) ->
+        Helper.LibCall(
+            com,
+            "String",
+            "getCharCodeAtIndex",
+            Int32.Number,
+            [ str; idx ],
+            [ String; Int32.Number ],
+            ?loc = r
+        )
+    | _ -> Helper.InstanceCall(expr, "charCodeAt", Int32.Number, [ makeIntConst 0 ])
+
 /// Conversions to floating point
 let toFloat com (ctx: Context) r targetType (args: Expr list) : Expr =
     let value =
         match args.Head.Type with
-        | Char -> Helper.InstanceCall(args.Head, "charCodeAt", Int32.Number, [ makeIntConst 0 ])
+        | Char -> TypeCast(charCode com r args.Head, targetType)
         | String ->
             let style =
                 int (
@@ -302,16 +334,18 @@ let toFloat com (ctx: Context) r targetType (args: Expr list) : Expr =
 
             TypeCast(args.Head, targetType)
 
-    match args.Head.Type with
-    | Char
-    | Number((Float32 | Int8 | UInt8 | Int16 | UInt16), _) -> value
+    match args.Head, args.Head.Type with
+    | CharConstantAs targetType value, _ -> makeTypeConst r targetType value
+    | _, Char
+    | _, Number((Float32 | Int8 | UInt8 | Int16 | UInt16), _) -> value
     | _ -> roundToFloat32 r targetType value
 
 let toDecimal com (ctx: Context) r targetType (args: Expr list) : Expr =
     match args.Head.Type with
     | Char ->
-        Helper.InstanceCall(args.Head, "charCodeAt", Int32.Number, [ makeIntConst 0 ])
-        |> makeDecimalFromExpr com r targetType
+        match args.Head with
+        | CharConstantAs targetType value -> makeTypeConst r targetType value
+        | arg -> charCode com r arg |> makeDecimalFromExpr com r targetType
     // FSharp.Core's decimal parses with NumberStyles.Float
     | String ->
         let style = int System.Globalization.NumberStyles.Float
@@ -397,8 +431,9 @@ let toLong com (ctx: Context) r targetType (args: Expr list) : Expr =
 
     match sourceType, targetType with
     | Char, _ ->
-        Helper.LibCall(com, "BigInt", "fromChar", targetType, args, ?loc = r)
-        |> wrapLong com ctx r targetType
+        match args.Head with
+        | CharConstantAs targetType value -> makeTypeConst r targetType value
+        | arg -> TypeCast(Helper.GlobalCall("BigInt", BigInt.Number, [ charCode com r arg ], ?loc = r), targetType)
     | String, _ -> stringToInt com ctx r targetType args |> wrapLong com ctx r targetType
     | Number(fromKind, _), Number(toKind, _) ->
         match fromKind with
@@ -450,8 +485,16 @@ let toInt com (ctx: Context) r targetType (args: Expr list) =
 
     match sourceType, targetType with
     | Char, Number(toKind, _) ->
-        Helper.InstanceCall(args.Head, "charCodeAt", targetType, [ makeIntConst 0 ])
-        |> emitIntCast toKind
+        match args.Head with
+        | CharConstantAs targetType value -> makeTypeConst r targetType value
+        | arg ->
+            let code = charCode com r arg
+
+            match toKind with
+            | Int8 -> emitExpr None targetType [ code ] "($0 + 0x80 & 0xFF) - 0x80"
+            | UInt8 -> emitExpr None targetType [ code ] "$0 & 0xFF"
+            | Int16 -> emitExpr None targetType [ code ] "($0 + 0x8000 & 0xFFFF) - 0x8000"
+            | _ -> TypeCast(code, targetType)
     | String, _ -> stringToInt com ctx r targetType args
     | Number(fromKind, _), Number(toKind, _) ->
         if needToCast fromKind toKind then
@@ -1889,16 +1932,11 @@ let readAtCallSite (com: ICompiler) r t container idx (fallback: Expr) =
 
     let canRepeatContainer e =
         match e with
-        | Emit({
-                   Macro = "$0 ?? $1"
-                   CallInfo = { Args = [ Get(container, ExprGet idx, _, _); _ ] }
-               },
-               _,
-               _) -> canRepeat container && canRepeat idx
+        | IndexedReadOrFallback(container, idx, _) -> canRepeat container && canRepeat idx
         | e -> canRepeat e
 
     if canRepeatContainer container && canRepeatIndex idx then
-        emitExpr r t [ getExpr None t container idx; fallback ] "$0 ?? $1"
+        makeIndexedReadOrFallback r t container idx fallback
     else
         fallback
 

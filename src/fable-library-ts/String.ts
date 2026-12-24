@@ -955,6 +955,14 @@ export function getCharAtIndex(input: string, index: number) {
   return input[index];
 }
 
+export function getCharCodeAtIndex(input: string, index: number): number {
+  const code = input.charCodeAt(index);
+  if (Number.isNaN(code)) {
+    throw new Exception("Index was outside the bounds of the array.");
+  }
+  return code;
+}
+
 export function split(str: string, splitters: string[], count?: number, options?: number) {
   count = typeof count === "number" ? count : undefined;
   options = typeof options === "number" ? options : 0;

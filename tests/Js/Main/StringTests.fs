@@ -1060,6 +1060,20 @@ let tests = testList "Strings" [
         equal 97 (int 'a')
         equal 'a' (char 97)
 
+    testCase "Conversion of char literals to numbers works" <| fun () ->
+        equal -1y (sbyte '\u00FF')
+        equal 48L (int64 '0')
+        equal 48. (float '0')
+        equal 48M (decimal '0')
+
+    testCase "Conversion of char variables to numbers works" <| fun () ->
+        let c = '\uFFFF'
+        equal 65535 (int c)
+        equal 255uy (byte c)
+        equal -1y (sbyte c)
+        equal -1s (int16 c)
+        equal 65535L (int64 c)
+
     testCase "Conversion string to char works" <| fun () ->
         equal 'a' (char "a")
         equal "a" (string 'a')
@@ -1611,6 +1625,60 @@ let tests = testList "Strings" [
             input.[-1] |> ignore
         throwsAnyError <| fun () ->
             input.[3] |> ignore
+
+    testCase "Conversion of indexed chars to numbers works" <| fun () ->
+        let input = "a\uFFFF"
+        int input.[1] |> equal 65535
+        int64 input.[1] |> equal 65535L
+        float input.[0] |> equal 97.
+        decimal (input.Chars(0)) |> equal 97M
+
+    testCase "Conversion of a let-bound indexed char to float keeps the fraction" <| fun () ->
+        let input = "a"
+        let c = input.[0]
+        float c / 2. |> equal 48.5
+        int c |> equal 97
+
+    testCase "Conversion of indexed chars to numbers throws when index is out of bounds" <| fun () ->
+        let mutable calls = 0
+        let pick () =
+            calls <- calls + 1
+            "abc"
+        int (pick ()).[2] |> equal 99
+        calls |> equal 1
+        throwsAnyError <| fun () ->
+            int "abc".[-1] |> ignore
+
+    testCase "Indexed chars bound with let and compared to char literals work" <| fun () ->
+        let classify (s: string) i =
+            let c = s.[i]
+            if '_' = c then -1
+            elif c <= '9' then int c - int '0'
+            else
+                match c with
+                | 'a' -> 1
+                | '\uFFFF' -> 2
+                | _ -> -2
+        let input = "a_\uFFFF7z"
+        [ for i in 0 .. 4 -> classify input i ] |> equal [ 1; -1; 2; 7; -2 ]
+        throwsAnyError <| fun () ->
+            classify input 5 |> ignore
+        let mutable calls = 0
+        let pick () =
+            calls <- calls + 1
+            input
+        let c = (pick ()).Chars(3)
+        let isQ = fun () -> c = 'q'
+        isQ () |> equal false
+        int c |> equal 55
+        calls |> equal 1
+        let d = input.[1]
+        (if d = '_' then string d else "") |> equal "_"
+
+    testCase "Indexed chars compared to char literals work" <| fun () ->
+        let input = "a_"
+        input.[1] = '_' |> equal true
+        'a' < input.[0] |> equal false
 
     testCase "String.Substring works" <| fun () ->
         "abcdefg".Substring(2)
