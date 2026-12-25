@@ -1019,6 +1019,7 @@ let identityHash (com: ICompiler) r (arg: Expr) =
             // These are only used for structural hashing
             // | Array _ -> "arrayHash"
             // | Builtin (BclDateTime|BclDateTimeOffset) -> "dateHash"
+            | MultiArray _ -> "physicalHash"
             | DeclaredType _ -> "safeHash"
             | _ -> "identityHash"
 
@@ -1054,6 +1055,7 @@ let structuralHash (com: ICompiler) r (arg: Expr) =
             | Tuple _
             | Array _ -> "arrayHash"
             | Builtin(BclDateTime | BclDateTimeOffset | BclDateOnly) -> "dateHash"
+            | DeclaredType(ent, _) when ent.FullName = Types.array -> "structuralHash"
             | DeclaredType(ent, _) ->
                 let ent = com.GetEntity(ent)
 
@@ -1126,6 +1128,11 @@ let rec equals (com: ICompiler) ctx r equal (left: Expr) (right: Expr) =
         let f = makeEqualityFunction com ctx t
 
         Helper.LibCall(com, "Array", "equalsWith", Boolean, [ f; left; right ], ?loc = r)
+        |> is equal
+    | MultiArray(t, _) ->
+        let f = makeEqualityFunction com ctx t
+
+        Helper.LibCall(com, "Array2D", "equalsWith", Boolean, [ f; left; right ], ?loc = r)
         |> is equal
     | List _ ->
         Helper.LibCall(com, "Util", "equals", Boolean, [ left; right ], ?loc = r)
@@ -1211,7 +1218,8 @@ let makeEqualityComparer (com: ICompiler) ctx typArg =
 /// Matches EqualityComparer<T>.Default, which compares arrays and List<T> by reference in .NET
 let makeDefaultEqualityComparer (com: ICompiler) ctx typArg =
     match typArg with
-    | Array _ ->
+    | Array _
+    | MultiArray _ ->
         let x = makeUniqueIdent com ctx typArg "x"
         let y = makeUniqueIdent com ctx typArg "y"
 
@@ -2350,8 +2358,8 @@ let objects (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
     | "Equals", Some(MaybeCasted arg1), [ MaybeCasted arg2 ]
     | "Equals", None, [ MaybeCasted arg1; MaybeCasted arg2 ] ->
         match arg1.Type, arg2.Type with
-        | Array _, _
-        | _, Array _ -> makeEqOp r arg1 arg2 BinaryEqual |> Some
+        | (Array _ | MultiArray _), _
+        | _, (Array _ | MultiArray _) -> makeEqOp r arg1 arg2 BinaryEqual |> Some
         | _ -> equals com ctx r true arg1 arg2 |> Some
     | "GetHashCode", Some arg, _ -> identityHash com r arg |> Some
     | "GetType", Some arg, _ ->
@@ -3048,6 +3056,21 @@ let arrayCopy (com: ICompiler) (ctx: Context) r t source sourceIndex target targ
         [ source; toInt32 sourceIndex; target; toInt32 targetIndex; toInt32 count ]
 
     Helper.LibCall(com, "Array", "copyTo", t, args, ?loc = r) |> Some
+
+let array2D (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (meth: string) (args: Expr list) =
+    let args =
+        match meth, t with
+        | "zeroCreate", MultiArray(elemType, _) -> args @ [ getZero com ctx elemType ]
+        | _ -> args
+
+    let args =
+        match meth, t with
+        | ("zeroCreate" | "create" | "initialize" | "map" | "mapIndexed" | "ofRows"),
+          MultiArray(TypedArrayCompatible com MutableArray consName, _) -> args @ [ makeIdentExpr consName ]
+        | _ -> args
+
+    Helper.LibCall(com, "Array2D", meth, t, args, i.SignatureArgTypes, ?loc = r)
+    |> Some
 
 let arrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName, thisArg, args with
@@ -5832,7 +5855,8 @@ let types (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
             | "get_Namespace" -> getTypeNamespace exprType |> returnString r
             | "get_IsArray" ->
                 match exprType with
-                | Array _ -> true
+                | Array _
+                | MultiArray _ -> true
                 | _ -> false
                 |> BoolConstant
                 |> makeValue r
@@ -5846,7 +5870,8 @@ let types (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
                 |> Some
             | "GetElementType" ->
                 match exprType with
-                | Array(t, _) -> makeTypeInfo (changeRangeToCallSite ctx.InlinePath r) t |> Some
+                | Array(t, _)
+                | MultiArray(t, _) -> makeTypeInfo (changeRangeToCallSite ctx.InlinePath r) t |> Some
                 | _ -> Null t |> makeValue r |> Some
             | "get_IsGenericType" -> List.isEmpty exprType.Generics |> not |> BoolConstant |> makeValue r |> Some
             | "get_GenericTypeArguments"
@@ -6206,6 +6231,7 @@ let private replacedModules =
 
 let tryCall (com: ICompiler) (ctx: Context) r t (info: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match info.DeclaringEntityFullName with
+    | Array2DCall info thisArg args (meth, args) -> array2D com ctx r t info meth args
     | Patterns.DicContains replacedModules replacement -> replacement com ctx r t info thisArg args
     | "Microsoft.FSharp.Core.LanguagePrimitives.ErrorStrings" -> errorStrings info.CompiledName
     | Types.printfModule

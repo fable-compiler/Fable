@@ -193,6 +193,10 @@ export function array_type(generic: TypeInfo): TypeInfo {
   return new TypeInfo("[]", [generic]);
 }
 
+export function multiArray_type(generic: TypeInfo, rank: number): TypeInfo {
+  return new TypeInfo("[" + ",".repeat(rank - 1) + "]", [generic]);
+}
+
 export function enum_type(fullname: string, underlyingType: TypeInfo, enumCases: EnumCase[]): TypeInfo {
   return new TypeInfo(fullname, [underlyingType], undefined, undefined, undefined, undefined, enumCases);
 }
@@ -234,7 +238,7 @@ export function name(info: FieldInfo | TypeInfo | CaseInfo | MethodInfo): string
   } else if (info instanceof TypeInfo) {
     const elemType = getElementType(info);
     if (elemType != null) {
-      return name(elemType) + "[]";
+      return name(elemType) + info.fullname;
     } else if (isAnonRecord(info)) {
       return info.fullname;
     } else {
@@ -249,7 +253,7 @@ export function name(info: FieldInfo | TypeInfo | CaseInfo | MethodInfo): string
 export function fullName(t: TypeInfo): string {
   const elemType = getElementType(t);
   if (elemType != null) {
-    return fullName(elemType) + "[]";
+    return fullName(elemType) + t.fullname;
   } else if (t.generics == null || t.generics.length === 0) {
     return t.fullname
   } else {
@@ -274,7 +278,7 @@ export function isArray(t: TypeInfo): boolean {
 }
 
 export function getElementType(t: TypeInfo): TypeInfo | undefined {
-  return t.fullname === "[]" && t.generics?.length === 1 ? t.generics[0] : undefined;
+  return /^\[,*\]$/.test(t.fullname) && t.generics?.length === 1 ? t.generics[0] : undefined;
 }
 
 export function isGenericType(t: TypeInfo) {

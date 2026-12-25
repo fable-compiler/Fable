@@ -210,7 +210,7 @@ def equals(a: Any, b: Any) -> bool:
         case (_, None):
             return False
         case (a, b) if isinstance(a, Array):
-            return equal_arrays(a, b)
+            return isinstance(b, Array | Sequence) and equal_arrays(a, b)
         case (a, b) if hasattr(a, "Equals") and callable(a.Equals):
             # Call Equals method for classes with override Equals (F# style)
             return bool(a.Equals(b))
@@ -666,9 +666,16 @@ def number_hash(x: Any) -> int:
     return x.GetHashCode() if hasattr(x, "GetHashCode") else int32(hash(x))
 
 
+class HashByReference:
+    __slots__ = ()
+
+
 def identity_hash(x: Any) -> int:
     if x is None:
         return 0
+
+    if isinstance(x, HashByReference):
+        return physical_hash(x)
 
     if is_hashable(x):
         return x.GetHashCode()
@@ -965,6 +972,7 @@ __all__ = [
     "EnumerableBase",
     "EnumeratorBase",
     "EquatableBase",
+    "HashByReference",
     "HashableBase",
     "IDisposable",
     "ObjectDisposedException",

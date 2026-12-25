@@ -736,6 +736,7 @@ module Util =
         | Fable.Nullable(genArg, isStruct) -> transformNullableType com ctx isStruct genArg
         | Fable.Option(genArg, isStruct) -> transformOptionType com ctx isStruct genArg
         | Fable.Array(TransformType com ctx genArg, _) -> List genArg
+        | Fable.MultiArray _ -> Dynamic
         | Fable.List(TransformType com ctx genArg) -> Type.reference (getFSharpListTypeIdent com ctx, [ genArg ])
         | Fable.Tuple(genArgs, _) -> transformGenArgs com ctx genArgs |> transformTupleType com ctx
         | Fable.AnonymousRecordType(_, genArgs, _) ->

@@ -204,7 +204,8 @@ module Util =
         match typ with
         | Fable.Option _ -> true
         | Fable.Tuple(types, _) -> types |> List.exists containsOption
-        | Fable.Array(elemType, _) -> containsOption elemType
+        | Fable.Array(elemType, _)
+        | Fable.MultiArray(elemType, _) -> containsOption elemType
         | Fable.List elemType -> containsOption elemType
         | _ -> false
 
@@ -214,7 +215,8 @@ module Util =
     /// invariance mismatch errors in Pyright.
     let private isInvariantContainerWithOptions (typ: Fable.Type) =
         match typ with
-        | Fable.Array(elemType, _) -> containsOption elemType
+        | Fable.Array(elemType, _)
+        | Fable.MultiArray(elemType, _) -> containsOption elemType
         | Fable.List elemType -> containsOption elemType
         | _ -> false
 

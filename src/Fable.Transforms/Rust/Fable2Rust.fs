@@ -470,7 +470,8 @@ module TypeInfo =
         match typ with
         | Fable.Nullable(genArg, _) -> isTypeOf com entNames genArg
         | Fable.Option(genArg, _) -> isTypeOf com entNames genArg
-        | Fable.Array(genArg, _) -> isTypeOf com entNames genArg
+        | Fable.Array(genArg, _)
+        | Fable.MultiArray(genArg, _) -> isTypeOf com entNames genArg
         | Fable.List genArg -> isTypeOf com entNames genArg
         | Fable.Tuple(genArgs, _) -> List.forall (isTypeOf com entNames) genArgs
         | Fable.AnonymousRecordType(_, genArgs, _) -> List.forall (isTypeOf com entNames) genArgs
@@ -596,6 +597,7 @@ module TypeInfo =
         | Fable.GenericParam _
         | Fable.String
         | Fable.Array _
+        | Fable.MultiArray _
         | Fable.List _
         | Fable.Option _
         | Fable.Number(BigInt, _)
@@ -705,6 +707,7 @@ module TypeInfo =
         | Fable.Option _
         | Fable.List _
         | Fable.Array _
+        | Fable.MultiArray _
         | Fable.Tuple _
         | Fable.DeclaredType _
         | Fable.AnonymousRecordType _ -> true
@@ -1211,6 +1214,7 @@ module TypeInfo =
             | Fable.Nullable(genArg, isStruct) -> transformNullableType com ctx isStruct genArg
             | Fable.Option(genArg, isStruct) -> transformOptionType com ctx isStruct genArg
             | Fable.Array(genArg, _kind) -> transformArrayType com ctx genArg
+            | Fable.MultiArray(genArg, _rank) -> transformImportType com ctx [ genArg ] "Array2D" "Array2D"
             | Fable.List genArg -> transformListType com ctx genArg
             | Fable.Regex -> transformRegexType com ctx
             | Fable.AnonymousRecordType(fieldNames, genArgs, isStruct) -> transformTupleType com ctx isStruct genArgs
@@ -1686,6 +1690,9 @@ module Util =
         | Replacements.Util.IsEntity (Types.valueCollection) _, IEnumerable _
         | Replacements.Util.IsEntity (Types.icollectionGeneric) _, IEnumerable _
         | Fable.Array _, IEnumerable _ -> makeLibCall com ctx None "Seq" "ofArray" [ expr ]
+        | Fable.MultiArray _, IEnumerable _ ->
+            let ar = makeLibCall com ctx None "Array2D" "asArray" [ expr ]
+            makeLibCall com ctx None "Seq" "ofArray" [ ar ]
         | Fable.List _, IEnumerable _ -> makeLibCall com ctx None "Seq" "ofList" [ expr ]
         | Fable.String, IEnumerable _ ->
             let chars = makeLibCall com ctx None "String" "toCharArray" [ expr ]
@@ -2105,6 +2112,7 @@ module Util =
                 | Fable.String
                 | Fable.Option _
                 | Fable.Array _
+                | Fable.MultiArray _
                 | Fable.List _ -> true
                 | _ ->
                     match shouldBeRefCountWrapped com ctx typ with

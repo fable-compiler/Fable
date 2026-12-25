@@ -230,6 +230,9 @@ let rec private transformTypeInfoRec
     | Fable.Array(genArg, _) ->
         let resolved = resolveGenerics [ genArg ]
         makeTypeInfoMap (AST.getTypeFullName false genArg + "[]") resolved
+    | Fable.MultiArray(genArg, _) ->
+        let resolved = resolveGenerics [ genArg ]
+        makeTypeInfoMap (AST.getTypeFullName false t) resolved
     | Fable.List genArg ->
         let resolved = resolveGenerics [ genArg ]
         makeTypeInfoMap "Microsoft.FSharp.Collections.FSharpList`1" resolved

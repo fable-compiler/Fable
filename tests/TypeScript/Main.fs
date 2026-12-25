@@ -9,6 +9,7 @@ let allTests =
     Applicative.tests
     Arithmetic.tests
     Arrays.tests
+    Array2D.tests
     Async.tests
     Chars.tests
     Comparison.tests

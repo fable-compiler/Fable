@@ -147,6 +147,10 @@ def array_type(generic: TypeInfo) -> TypeInfo:
     return TypeInfo(generic.fullname + "[]", Array([generic]))
 
 
+def multi_array_type(generic: TypeInfo, rank: int) -> TypeInfo:
+    return TypeInfo(generic.fullname + "[" + "," * (rank - 1) + "]", Array([generic]))
+
+
 def enum_type(fullname: str, underlyingType: TypeInfo, enumCases: list[EnumCase]) -> TypeInfo:
     return TypeInfo(fullname, Array([underlyingType]), None, None, None, None, enumCases)
 
@@ -238,7 +242,7 @@ def name(info: FieldInfo | (TypeInfo | CaseInfo)) -> str:
     elif isinstance(info, TypeInfo):
         elem_type = get_element_type(info)
         if elem_type is not None:
-            return name(elem_type) + "[]"
+            return name(elem_type) + info.fullname[info.fullname.rfind("[") :]
 
         if _is_anon_record(info):
             return info.fullname
@@ -252,7 +256,7 @@ def name(info: FieldInfo | (TypeInfo | CaseInfo)) -> str:
 def full_name(t: TypeInfo) -> str:
     elem_type = get_element_type(t)
     if elem_type is not None:
-        return full_name(elem_type) + "[]"
+        return full_name(elem_type) + t.fullname[t.fullname.rfind("[") :]
 
     if not t.generics:
         return t.fullname
@@ -274,7 +278,7 @@ def namespace(t: TypeInfo) -> str:
 
 
 def is_array(t: TypeInfo) -> bool:
-    return t.fullname.endswith("[]")
+    return t.fullname.endswith(("[]", ",]"))
 
 
 def is_enum(t: TypeInfo) -> bool:

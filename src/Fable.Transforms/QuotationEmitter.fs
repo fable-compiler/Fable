@@ -538,6 +538,7 @@ and private typeToString (t: Type) : string =
                                            "option"}"""
     | List genArg -> $"%s{typeToString genArg} list"
     | Array(genArg, _) -> $"%s{typeToString genArg}[]"
+    | MultiArray(genArg, rank) -> typeToString genArg + getMultiArraySuffix rank
     | Nullable(genArg, _) -> $"%s{typeToString genArg} nullable"
     | DeclaredType(ref, genArgs) ->
         match ref.FullName, genArgs with
