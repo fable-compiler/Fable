@@ -90,6 +90,12 @@ function parseQuotedString(format: string, pos: number): [string, number] {
   return [result, pos - beginPos + 1];
 }
 
+// The 7 fractional-second digits .NET works with, most significant first.
+// JavaScript Date only supports precision to the millisecond, so the last 4 are always 0.
+function fractionDigits(date: IDateTime): string {
+  return padWithZeros(millisecond(date), 3) + "0000";
+}
+
 function dateToStringWithCustomFormat(date: Date, format: string, utc: boolean) {
   let cursorPos = 0;
   let tokenLength = 0;
@@ -122,16 +128,8 @@ function dateToStringWithCustomFormat(date: Date, format: string, utc: boolean) 
       case "f":
         tokenLength = parseRepeatToken(format, cursorPos, "f");
         cursorPos += tokenLength;
-        if (tokenLength <= 3) {
-          const precision = 10 ** (3 - tokenLength);
-          result += padWithZeros(Math.floor(millisecond(localizedDate) / precision), tokenLength);
-        } else if (tokenLength <= 7) {
-          // JavaScript Date only support precision to the millisecond
-          // so we fill the rest of the precision with 0 as if the date didn't have
-          // milliseconds provided to it.
-          // This is to have the same behavior as .NET when doing:
-          // DateTime(1, 2, 3, 4, 5, 6, DateTimeKind.Utc).ToString("fffff") => 00000
-          result += ("" + millisecond(localizedDate)).padEnd(tokenLength, "0");
+        if (tokenLength <= 7) {
+          result += fractionDigits(localizedDate).substring(0, tokenLength);
         } else {
           throw "Input string was not in a correct format.";
         }
@@ -139,20 +137,8 @@ function dateToStringWithCustomFormat(date: Date, format: string, utc: boolean) 
       case "F":
         tokenLength = parseRepeatToken(format, cursorPos, "F");
         cursorPos += tokenLength;
-        if (tokenLength <= 3) {
-          const precision = 10 ** (3 - tokenLength);
-          const value = Math.floor(millisecond(localizedDate) / precision)
-          if (value != 0) {
-            result += padWithZeros(value, tokenLength);
-          }
-        } else if (tokenLength <= 7) {
-          // JavaScript Date only support precision to the millisecond
-          // so we can't go beyond that.
-          // We also need to pad start with 0 if the value is not 0
-          const value = millisecond(localizedDate);
-          if (value != 0) {
-            result += padWithZeros(value, 3);
-          }
+        if (tokenLength <= 7) {
+          result += fractionDigits(localizedDate).substring(0, tokenLength).replace(/0+$/, "");
         } else {
           throw "Input string was not in a correct format.";
         }
