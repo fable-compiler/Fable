@@ -1,0 +1,6 @@
+<Project>
+    <PropertyGroup>
+        <!-- Some tests compare exception messages, which FSharp.Core localizes. Keep them in English. -->
+        <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    </PropertyGroup>
+</Project>
