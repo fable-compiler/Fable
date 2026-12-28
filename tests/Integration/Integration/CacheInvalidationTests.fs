@@ -42,6 +42,23 @@ let private writeNewer (path: string) (content: string) =
     File.WriteAllText(path, content)
     File.SetLastWriteTime(path, DateTime.Now.AddSeconds(2.0))
 
+let private bindingsSource = "module Bindings\n\ntype IGreeter =\n    abstract Greet: string -> string\n"
+
+let private addBindings dir =
+    File.WriteAllText(Path.Combine(dir, "Bindings.fs"), bindingsSource)
+
+    File.WriteAllText(
+        Path.Combine(dir, "Tests.props"),
+        """<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Lib.fs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Bindings.fs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Main.fs" />
+  </ItemGroup>
+</Project>
+"""
+    )
+
 let private compile (dir: string) (outDir: string) =
     Fable.Cli.Entry.main
         [|
@@ -153,6 +170,50 @@ let tests =
                             (File.GetLastWriteTime(outPath))
                             timestamp
                             "The output file should not have been written again"
+                    )
+
+            testCase "Only a deleted generated file invalidates outputs with erased bindings"
+            <| fun () ->
+                withTempProject
+                    "deleted-output"
+                    (fun dir outDir ->
+                        addBindings dir
+                        let libOut = Path.Combine(outDir, "Lib.js")
+                        let mainOut = Path.Combine(outDir, "Main.js")
+                        let bindingsOut = Path.Combine(outDir, "Bindings.js")
+
+                        Expect.equal (compile dir outDir) 0 "First compilation should succeed"
+                        Expect.isTrue (File.Exists libOut) "Lib.js should have been generated"
+                        Expect.isFalse (File.Exists bindingsOut) "The bindings should generate no file"
+
+                        File.SetLastWriteTime(mainOut, DateTime.Now.AddSeconds(4.0))
+                        let timestamp = File.GetLastWriteTime(mainOut)
+
+                        Expect.equal (compile dir outDir) 0 "Warm compilation should succeed"
+                        Expect.equal (File.GetLastWriteTime(mainOut)) timestamp "The bindings should allow a cache hit"
+
+                        File.Delete libOut
+
+                        Expect.equal (compile dir outDir) 0 "Compilation after deletion should succeed"
+                        Expect.isTrue (File.Exists libOut) "Lib.js should have been regenerated"
+                        Expect.isFalse (File.Exists bindingsOut) "The bindings should still generate no file"
+                    )
+
+            testCase "An edited source that previously emitted nothing can generate output"
+            <| fun () ->
+                withTempProject
+                    "edited-bindings"
+                    (fun dir outDir ->
+                        addBindings dir
+                        let bindingsOut = Path.Combine(outDir, "Bindings.js")
+
+                        Expect.equal (compile dir outDir) 0 "First compilation should succeed"
+                        Expect.isFalse (File.Exists bindingsOut) "The bindings should initially generate no file"
+
+                        writeNewer (Path.Combine(dir, "Bindings.fs")) (bindingsSource + "\nlet answer = 42\n")
+
+                        Expect.equal (compile dir outDir) 0 "Compilation after editing should succeed"
+                        Expect.isTrue (File.Exists bindingsOut) "The edited source should generate Bindings.js"
                     )
 
             testCase "A run after an interrupted compilation is not skipped"
