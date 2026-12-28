@@ -2,6 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <Compile Include="Babel.fs" />
+    <Compile Include="Comprehensions.fs" />
     <Compile Include="Fable2Babel.fs" />
     <Compile Include="BabelPrinter.fs" />
   </ItemGroup>

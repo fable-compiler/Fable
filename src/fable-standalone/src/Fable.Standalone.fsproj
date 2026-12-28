@@ -51,6 +51,7 @@
     <Compile Include="../../Fable.Transforms/State.fs" />
 
     <Compile Include="../../Fable.Transforms/Babel/Babel.fs" />
+    <Compile Include="../../Fable.Transforms/Babel/Comprehensions.fs" />
     <Compile Include="../../Fable.Transforms/Babel/Fable2Babel.fs" />
     <Compile Include="../../Fable.Transforms/Babel/BabelPrinter.fs" />
 

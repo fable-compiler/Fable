@@ -3416,10 +3416,16 @@ let options
     | _ -> None
 
 let optionModule isStruct (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (_: Expr option) (args: Expr list) =
-    let toArray r t arg =
+    let toArray r (arg: Expr) =
         let genArgs = List.truncate 1 i.GenericArgs
 
-        Helper.LibCall(com, "Option", "toArray", Array(t, MutableArray), [ arg ], genArgs = genArgs, ?loc = r)
+        let elementType =
+            match arg.Type, genArgs with
+            | Option(t, _), _
+            | _, [ t ] -> t
+            | _ -> Any
+
+        Helper.LibCall(com, "Option", "toArray", Array(elementType, MutableArray), [ arg ], genArgs = genArgs, ?loc = r)
 
     match i.CompiledName, args with
     | "None", _ -> NewOption(None, t, isStruct) |> makeValue r |> Some
@@ -3440,9 +3446,9 @@ let optionModule isStruct (com: ICompiler) (ctx: Context) r (t: Type) (i: CallIn
     | "Map3", [ mapping; opt1; opt2; opt3 ] -> Options.map3 com ctx r t isStruct mapping opt1 opt2 opt3 |> Some
     | "Bind", [ binder; opt ] -> Options.bind com ctx r t isStruct binder opt |> Some
     | "Filter", [ predicate; opt ] -> Options.filter com ctx r isStruct predicate opt |> Some
-    | "ToArray", [ arg ] -> toArray r t arg |> Some
+    | "ToArray", [ arg ] -> toArray r arg |> Some
     | "ToList", [ arg ] ->
-        let args = args |> List.replaceLast (toArray None t)
+        let args = args |> List.replaceLast (toArray None)
         Helper.LibCall(com, "List", "ofArray", t, args, ?loc = r) |> Some
     | "FoldBack", [ folder; opt; state ] ->
         Helper.LibCall(
@@ -3450,7 +3456,7 @@ let optionModule isStruct (com: ICompiler) (ctx: Context) r (t: Type) (i: CallIn
             "Seq",
             "foldBack",
             t,
-            [ folder; toArray None t opt; state ],
+            [ folder; toArray None opt; state ],
             i.SignatureArgTypes,
             genArgs = i.GenericArgs,
             ?loc = r
@@ -3466,7 +3472,7 @@ let optionModule isStruct (com: ICompiler) (ctx: Context) r (t: Type) (i: CallIn
         |> Some
     | ("Contains" | "Exists" | "Fold" | "ForAll" as meth), _ ->
         let meth = Naming.lowerFirst meth
-        let args = args |> List.replaceLast (toArray None t)
+        let args = args |> List.replaceLast (toArray None)
         let args = injectArg com ctx r "Seq" meth i.GenericArgs args
 
         Helper.LibCall(com, "Seq", meth, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
