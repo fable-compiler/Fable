@@ -2374,9 +2374,7 @@ let valueTypes (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr 
 let chars (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     match i.CompiledName with
     | "ToUpper"
-    | "ToUpperInvariant"
-    | "ToLower"
-    | "ToLowerInvariant" ->
+    | "ToLower" ->
         let methName = Naming.lowerFirst i.CompiledName
 
         match args with
@@ -2396,6 +2394,15 @@ let chars (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
                 else
                     Some call
         | _ -> None
+    | "ToUpperInvariant"
+    | "ToLowerInvariant"
+    | "ToUpperOrdinal"
+    | "ToLowerOrdinal" ->
+        match args with
+        | [ c ] ->
+            Helper.LibCall(com, "Char", Naming.lowerFirst i.CompiledName, t, [ c ], [ c.Type ], ?loc = r)
+            |> Some
+        | _ -> None
     | "ToString" -> toString com ctx r args |> Some
     | "GetUnicodeCategory"
     | "IsControl"
@@ -2411,7 +2418,17 @@ let chars (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
     | "IsWhiteSpace"
     | "IsHighSurrogate"
     | "IsLowSurrogate"
-    | "IsSurrogate" ->
+    | "IsSurrogate"
+    | "IsAscii"
+    | "IsAsciiDigit"
+    | "IsAsciiLetterLower"
+    | "IsAsciiLetterUpper"
+    | "IsAsciiLetter"
+    | "IsAsciiLetterOrDigit"
+    | "IsAsciiHexDigitLower"
+    | "IsAsciiHexDigitUpper"
+    | "IsAsciiHexDigit"
+    | "GetNumericValue" ->
         let methName = Naming.lowerFirst i.CompiledName
 
         let methName =
@@ -2422,13 +2439,33 @@ let chars (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
 
         Helper.LibCall(com, "Char", methName, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
         |> Some
-    | "IsSurrogatePair"
-    | "Parse" ->
+    | "IsBetween"
+    | "ConvertFromUtf32" ->
         let methName = Naming.lowerFirst i.CompiledName
 
         Helper.LibCall(com, "Char", methName, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
         |> Some
-    | ("Compare" | "CompareTo" | "Equals" | "GetHashCode") -> valueTypes com ctx r t i thisArg args
+    | "ConvertToUtf32" ->
+        // (char, char) -> convertToUtf32, (string, int) -> convertToUtf322
+        let methName =
+            match args with
+            | ExprType String :: _ -> "convertToUtf322"
+            | _ -> "convertToUtf32"
+
+        Helper.LibCall(com, "Char", methName, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
+        |> Some
+    | "IsSurrogatePair"
+    | "Parse"
+    | "TryParse" ->
+        let methName = Naming.lowerFirst i.CompiledName
+
+        Helper.LibCall(com, "Char", methName, t, args, i.SignatureArgTypes, genArgs = i.GenericArgs, ?loc = r)
+        |> Some
+    | "GetHashCode" ->
+        // .NET's char.GetHashCode() is (code << 16) | code, not a string hash
+        Helper.LibCall(com, "Char", "getHashCode", t, args, i.SignatureArgTypes, ?loc = r)
+        |> Some
+    | ("Compare" | "CompareTo" | "Equals") -> valueTypes com ctx r t i thisArg args
     | _ -> None
 
 // JS can hold an int as -0, which runtime number formatting would print with its sign
@@ -5993,6 +6030,7 @@ let makeMethodInfo com r (name: string) (parameters: (string * Type) list) (retu
 let tryField com returnTyp ownerTyp fieldName =
     match ownerTyp, fieldName with
     | Number(Decimal, _), _ -> Helper.LibValue(com, "Decimal", "get_" + fieldName, returnTyp) |> Some
+    | Char, ("MinValue" | "MaxValue") -> Helper.LibValue(com, "Char", Naming.lowerFirst fieldName, returnTyp) |> Some
     | String, "Empty" -> makeStrConst "" |> Some
     | Builtin BclGuid, "Empty" -> emptyGuid () |> Some
     | Builtin BclTimeSpan, "Zero" when com.Options.JsTemporal ->

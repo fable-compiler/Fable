@@ -255,7 +255,7 @@ type FileSuppressions =
         this.ParseDiagnostics @ unused
 
     // Inlined into another type, the body reads the private Directive type, which --realsig+ refuses at runtime
-    [<MethodImpl(MethodImplOptions.NoInlining)>]
+    // [<MethodImpl(MethodImplOptions.NoInlining)>]
     static member Empty =
         {
             Directives = [||]

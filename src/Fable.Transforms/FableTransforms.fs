@@ -200,12 +200,6 @@ let noSideEffectBeforeIdent identName expr =
     let rec findIdentOrSideEffect =
         function
         | Unresolved _ -> false
-        // An expression moved past a throw never runs
-        | Extended(Throw(e, _), _) ->
-            if not (Option.exists findIdentOrSideEffect e) then
-                sideEffect <- true
-
-            true
         | IdentExpr id ->
             if id.Name = identName then
                 true
@@ -232,7 +226,12 @@ let noSideEffectBeforeIdent identName expr =
         | Delegate _
         | Quote _ -> false
         | Extended(Debugger, _) -> false
-        | Extended(Throw _, _) -> true
+        | Extended(Throw(e, _), _) ->
+            // An expression moved past a throw never runs
+            if not (Option.exists findIdentOrSideEffect e) then
+                sideEffect <- true
+
+            true
         | Extended(Curry(e, _), _) -> findIdentOrSideEffect e
         | CurriedApply(callee, args, _, _) -> callee :: args |> findIdentOrSideEffectInList |> orSideEffect
         | Call(e1, info, _, _) ->
