@@ -87,6 +87,8 @@ let tests =
     testCase "DateTimeOffset.ToString with numeric format is padded" <| fun () ->
         DateTimeOffset(1, 2, 3, 4, 5, 6, TimeSpan.Zero).ToString("yyyy-MM-ddTHH:mm:ss.fffffff")
         |> equal "0001-02-03T04:05:06.0000000"
+        DateTimeOffset(2024, 1, 2, 3, 4, 5, 60, TimeSpan.Zero).ToString("yyyy-MM-ddTHH:mm:ss.fffffff")
+        |> equal "2024-01-02T03:04:05.0600000"
 
     testCase "DateTimeOffset.ToString with Roundtrip format works for Utc" <| fun () ->
         let str = DateTimeOffset(2014, 9, 11, 16, 37, 2, TimeSpan.Zero).ToString("O")

@@ -432,6 +432,26 @@ let tests =
         // DateTime(2014, 7, 1, 16, 37, 0).ToString("r zzzz zzzzzz", CultureInfo.InvariantCulture)
         // |> equal "r +02:00 +02:00"
 
+    testCase "DateTime.ToString fraction specifiers keep leading zeros of milliseconds" <| fun () ->
+        let format (ms: int) (fmt: string) =
+            DateTime(2024, 1, 2, 3, 4, 5, ms).ToString(fmt, CultureInfo.InvariantCulture)
+
+        format 5 "ss.ffff" |> equal "05.0050"
+        format 5 "ss.ffffff" |> equal "05.005000"
+        format 60 "ss.fffffff" |> equal "05.0600000"
+        format 500 "ss.fffffff" |> equal "05.5000000"
+        format 5 "ss.fff" |> equal "05.005"
+
+    testCase "DateTime.ToString F specifiers drop trailing zeros" <| fun () ->
+        let format (ms: int) (fmt: string) =
+            DateTime(2024, 1, 2, 3, 4, 5, ms).ToString(fmt, CultureInfo.InvariantCulture)
+
+        format 500 "ss.FF" |> equal "05.5"
+        format 120 "ss.FFF" |> equal "05.12"
+        format 60 "ss.FFFFFFF" |> equal "05.06"
+        format 5 "ss.FFFFFFF" |> equal "05.005"
+        format 123 "ss.FFFFFFF" |> equal "05.123"
+
     testCase "DateTime.ToString without separator works" <| fun () -> // See #1131
         DateTime(2017, 9, 5).ToString("yyyyMM")
         |> equal "201709"
