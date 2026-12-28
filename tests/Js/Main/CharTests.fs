@@ -51,6 +51,18 @@ let tests =
         testCase "Char.ToString works" <| fun () ->
             Char.ToString('b') |> equal "b"
 
+        testCase "Char.MinValue works" <| fun () ->
+            Char.MinValue |> equal '\u0000'
+
+        testCase "Char.MaxValue works" <| fun () ->
+            Char.MaxValue |> equal '\uFFFF'
+
+        testCase "Char.ToUpper works with a culture argument" <| fun () ->
+            Char.ToUpper('b', CultureInfo.InvariantCulture) |> equal 'B'
+
+        testCase "Char.ToLower works with a culture argument" <| fun () ->
+            Char.ToLower('B', CultureInfo.InvariantCulture) |> equal 'b'
+
         testCase "Char.GetUnicodeCategory works" <| fun () ->
             Char.GetUnicodeCategory('a') |> equal UnicodeCategory.LowercaseLetter
             Char.GetUnicodeCategory('1') |> equal UnicodeCategory.DecimalDigitNumber
@@ -301,6 +313,77 @@ let tests =
             Char.IsWhiteSpace(input, 0) |> equal true
             Char.IsWhiteSpace(input, 1) |> equal true
 
+        testCase "Char.IsAscii works" <| fun () ->
+            Char.IsAscii('a') |> equal true
+            Char.IsAscii('\u007F') |> equal true
+            Char.IsAscii('\u0080') |> equal false
+            Char.IsAscii('é') |> equal false
+            Char.IsAscii("abc".[0]) |> equal true
+            Char.IsAscii("é".[0]) |> equal false
+
+        testCase "Char.IsAsciiDigit works" <| fun () ->
+            Char.IsAsciiDigit('5') |> equal true
+            Char.IsAsciiDigit('a') |> equal false
+            Char.IsAsciiDigit('٠') |> equal false
+            Char.IsAsciiDigit('²') |> equal false
+            Char.IsAsciiDigit("a5".[1]) |> equal true
+            Char.IsAsciiDigit("a5".[0]) |> equal false
+
+        testCase "Char.IsAsciiLetterLower works" <| fun () ->
+            Char.IsAsciiLetterLower('a') |> equal true
+            Char.IsAsciiLetterLower('z') |> equal true
+            Char.IsAsciiLetterLower('A') |> equal false
+            Char.IsAsciiLetterLower('5') |> equal false
+            Char.IsAsciiLetterLower("aZ".[0]) |> equal true
+            Char.IsAsciiLetterLower("aZ".[1]) |> equal false
+
+        testCase "Char.IsAsciiLetterUpper works" <| fun () ->
+            Char.IsAsciiLetterUpper('A') |> equal true
+            Char.IsAsciiLetterUpper('Z') |> equal true
+            Char.IsAsciiLetterUpper('a') |> equal false
+            Char.IsAsciiLetterUpper("aZ".[1]) |> equal true
+            Char.IsAsciiLetterUpper("aZ".[0]) |> equal false
+
+        testCase "Char.IsAsciiLetter works" <| fun () ->
+            Char.IsAsciiLetter('a') |> equal true
+            Char.IsAsciiLetter('Z') |> equal true
+            Char.IsAsciiLetter('5') |> equal false
+            Char.IsAsciiLetter('é') |> equal false
+            Char.IsAsciiLetter("a1".[0]) |> equal true
+            Char.IsAsciiLetter("a1".[1]) |> equal false
+
+        testCase "Char.IsAsciiLetterOrDigit works" <| fun () ->
+            Char.IsAsciiLetterOrDigit('a') |> equal true
+            Char.IsAsciiLetterOrDigit('9') |> equal true
+            Char.IsAsciiLetterOrDigit('-') |> equal false
+            Char.IsAsciiLetterOrDigit('é') |> equal false
+            Char.IsAsciiLetterOrDigit("a9".[1]) |> equal true
+            Char.IsAsciiLetterOrDigit("-a".[0]) |> equal false
+
+        testCase "Char.IsAsciiHexDigitLower works" <| fun () ->
+            Char.IsAsciiHexDigitLower('f') |> equal true
+            Char.IsAsciiHexDigitLower('9') |> equal true
+            Char.IsAsciiHexDigitLower('F') |> equal false
+            Char.IsAsciiHexDigitLower('g') |> equal false
+            Char.IsAsciiHexDigitLower("fF".[0]) |> equal true
+            Char.IsAsciiHexDigitLower("fF".[1]) |> equal false
+
+        testCase "Char.IsAsciiHexDigitUpper works" <| fun () ->
+            Char.IsAsciiHexDigitUpper('F') |> equal true
+            Char.IsAsciiHexDigitUpper('9') |> equal true
+            Char.IsAsciiHexDigitUpper('f') |> equal false
+            Char.IsAsciiHexDigitUpper('g') |> equal false
+            Char.IsAsciiHexDigitUpper("fF".[1]) |> equal true
+            Char.IsAsciiHexDigitUpper("fF".[0]) |> equal false
+
+        testCase "Char.IsAsciiHexDigit works" <| fun () ->
+            Char.IsAsciiHexDigit('f') |> equal true
+            Char.IsAsciiHexDigit('F') |> equal true
+            Char.IsAsciiHexDigit('9') |> equal true
+            Char.IsAsciiHexDigit('g') |> equal false
+            Char.IsAsciiHexDigit("g9".[1]) |> equal true
+            Char.IsAsciiHexDigit("g9".[0]) |> equal false
+
         testCase "Char.IsHighSurrogate works" <| fun () ->
             Char.IsHighSurrogate('a') |> equal false
             Char.IsHighSurrogate("\U00010F00".[0]) |> equal true
@@ -344,6 +427,46 @@ let tests =
             Char.IsSurrogatePair(str,1) |> equal true
             Char.IsSurrogatePair(str,2) |> equal false
 
+        testCase "Char.IsSurrogatePair at the end of a string works" <| fun () ->
+            Char.IsSurrogatePair("\U00010F00", 0) |> equal true
+            Char.IsSurrogatePair("a\U00010F00", 1) |> equal true
+            Char.IsSurrogatePair("a\U00010F00", 2) |> equal false
+            Char.IsSurrogatePair("a", 0) |> equal false
+
+        testCase "Char.IsBetween works" <| fun () ->
+            Char.IsBetween('b', 'a', 'c') |> equal true
+            Char.IsBetween('a', 'a', 'c') |> equal true
+            Char.IsBetween('c', 'a', 'c') |> equal true
+            Char.IsBetween('d', 'a', 'c') |> equal false
+            Char.IsBetween('`', 'a', 'c') |> equal false
+
+        testCase "Char.GetNumericValue works" <| fun () ->
+            Char.GetNumericValue('5') |> equal 5.
+            Char.GetNumericValue('½') |> equal 0.5
+            Char.GetNumericValue('Ⅰ') |> equal 1.
+            Char.GetNumericValue('٠') |> equal 0.
+            Char.GetNumericValue('a') |> equal -1.
+            Char.GetNumericValue("a5", 1) |> equal 5.
+            Char.GetNumericValue("5a", 0) |> equal 5.
+            Char.GetNumericValue("\U0001F600", 0) |> equal -1.
+            throwsAnyError (fun () -> Char.GetNumericValue("a", 1))
+
+        testCase "Char.ConvertFromUtf32 works" <| fun () ->
+            Char.ConvertFromUtf32 65 |> equal "A"
+            Char.ConvertFromUtf32 0x1F600 |> equal "\U0001F600"
+            Char.ConvertFromUtf32 0 |> equal "\u0000"
+            Char.ConvertFromUtf32 0x10FFFF |> equal "\U0010FFFF"
+            throwsAnyError (fun () -> Char.ConvertFromUtf32 0xD800)
+            throwsAnyError (fun () -> Char.ConvertFromUtf32 -1)
+            throwsAnyError (fun () -> Char.ConvertFromUtf32 0x110000)
+
+        testCase "Char.ConvertToUtf32 works" <| fun () ->
+            Char.ConvertToUtf32("\U0001F600".[0], "\U0001F600".[1]) |> equal 128512
+            Char.ConvertToUtf32("\U0001F600", 0) |> equal 128512
+            Char.ConvertToUtf32("A", 0) |> equal 65
+            throwsAnyError (fun () -> Char.ConvertToUtf32('a', 'b'))
+            throwsAnyError (fun () -> Char.ConvertToUtf32("\U0001F600".[1], "\U0001F600".[0]))
+
         testCase "Char.Parse works" <| fun () ->
             equal 'A' (Char.Parse "A")
 
@@ -353,14 +476,28 @@ let tests =
         testCase "Char.Parse fails with longer string" <| fun () ->
             throwsAnyError (fun () -> Char.Parse "AA")
 
-        // testCase "Char.TryParse works" <| fun () ->
-        //     Char.TryParse "A" |> equal (true, 'A')
+        testCase "Char.Parse fails with null" <| fun () ->
+            throwsAnyError (fun () -> Char.Parse null)
 
-        // testCase "Char.TryParse fails with empty string" <| fun () ->
-        //     Char.TryParse "" |> equal (false, '\u0000')
+        testCase "Char.TryParse works" <| fun () ->
+            Char.TryParse "A" |> equal (true, 'A')
+            Char.TryParse "" |> equal (false, '\u0000')
+            Char.TryParse "AA" |> equal (false, '\u0000')
 
-        // testCase "Char.TryParse fails with longer string" <| fun () ->
-        //     Char.TryParse "AA" |> equal (false, '\u0000')
+        testCase "Char.CompareTo works" <| fun () ->
+            ('a'.CompareTo('b') < 0) |> equal true
+            ('b'.CompareTo('a') > 0) |> equal true
+            ('a'.CompareTo('a') = 0) |> equal true
+
+        testCase "Char.Equals works" <| fun () ->
+            Char.Equals('a', 'a') |> equal true
+            Char.Equals('a', 'b') |> equal false
+            ('a'.Equals('a' |> box)) |> equal true
+            ('a'.Equals('b' |> box)) |> equal false
+
+        // testCase "Char.GetHashCode works" <| fun () ->
+        //     'a'.GetHashCode() |> equal 6357089
+        //     '\u0000'.GetHashCode() |> equal 0
 
         testCase "Char addition works" <| fun _ ->
             'A' + 'B' |> int |> equal 131

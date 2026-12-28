@@ -276,7 +276,7 @@ export function getCodePointCategory(cp: number): UnicodeCategory {
   return getAstralCategoryUnchecked(u);
 }
 
-export function isUppercase(cp: number): boolean {
+export function isUppercaseCodePoint(cp: number): boolean {
   const u = cp >>> 0;
   if (u !== cp) return false;
   if (u < 256) return (latin1Categories[u] & FLAG_UPPERCASE) !== 0;
@@ -286,7 +286,7 @@ export function isUppercase(cp: number): boolean {
   return cat === UnicodeCategory.UppercaseLetter;
 }
 
-export function isLowercase(cp: number): boolean {
+export function isLowercaseCodePoint(cp: number): boolean {
   const u = cp >>> 0;
   if (u !== cp) return false;
   if (u < 256) return (latin1Categories[u] & FLAG_LOWERCASE) !== 0;
@@ -296,7 +296,7 @@ export function isLowercase(cp: number): boolean {
   return cat === UnicodeCategory.LowercaseLetter;
 }
 
-export function isWhitespace(cp: number): boolean {
+export function isWhitespaceCodePoint(cp: number): boolean {
   const u = cp >>> 0;
   if (u !== cp) return false;
   if (u < 256) return (latin1Categories[u] & FLAG_WHITESPACE) !== 0;
