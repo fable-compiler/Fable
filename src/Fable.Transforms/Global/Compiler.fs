@@ -2,10 +2,10 @@ namespace Fable
 
 module Literals =
     [<Literal>]
-    let VERSION = "6.0.0-beta.4"
+    let VERSION = "6.0.0-beta.5"
 
     [<Literal>]
-    let JS_LIBRARY_VERSION = "3.0.0-beta.1"
+    let JS_LIBRARY_VERSION = "3.0.0-beta.2"
 
 type CompilerOptionsHelper =
     static member StandardDefines(?language: Language) =
