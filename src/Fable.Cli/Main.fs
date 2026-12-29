@@ -1296,10 +1296,52 @@ let private getFilesToCompile (state: State) (changes: ISet<string>) (projCracke
 
     projCracked, filesToCompile
 
-let private areCompiledFilesUpToDate (state: State) (filesToCompile: string[]) =
+let private emptyOutputsPath (projCracked: ProjectCracked) =
+    IO.Path.Combine(projCracked.FableModulesDir, "empty_outputs.json")
+
+let private readEmptyOutputs projCracked =
+    try
+        Json.read<Map<string, FileVersion>>(emptyOutputsPath projCracked)
+    with _ ->
+        Map.empty
+
+let private writeEmptyOutputs projCracked parseStart (results: FableCompileResult list) =
+    let path = emptyOutputsPath projCracked
+    let tempPath = path + "." + IO.Path.GetRandomFileName()
+
+    try
+        try
+            // The watch path still selects sources with missing outputs, so a successful
+            // cycle refreshes the record for sources whose output is absent.
+            let emptyOutputs =
+                results
+                |> List.choose (
+                    function
+                    | Ok res when not res.HasOutput ->
+                        let version = FileVersion.Get res.File
+
+                        if version <> FileVersion.Missing && version.LastWriteTime < parseStart then
+                            Some(res.File, version)
+                        else
+                            None
+                    | _ -> None
+                )
+                |> Map.ofList
+
+            Json.write tempPath emptyOutputs
+            IO.File.Move(tempPath, path, true)
+            true
+        with er ->
+            Log.verbose (lazy $"Cannot update {File.relPathToCurDir path}: {er.Message}")
+            false
+    finally
+        File.safeDelete tempPath
+
+let private areCompiledFilesUpToDate (state: State) (projCracked: ProjectCracked) (filesToCompile: string[]) =
     try
         let mutable foundCompiledFile = false
         let pathResolver = state.GetPathResolver()
+        let emptyOutputs = lazy (readEmptyOutputs projCracked)
 
         let upToDate =
             filesToCompile
@@ -1309,7 +1351,7 @@ let private areCompiledFilesUpToDate (state: State) (filesToCompile: string[]) =
             )
             |> Array.forall (fun source ->
                 let outPath = getOutPath state.CliArgs pathResolver source
-                // Empty files are not written to disk so we only check date for existing files
+
                 if IO.File.Exists(outPath) then
                     foundCompiledFile <- true
 
@@ -1323,7 +1365,14 @@ let private areCompiledFilesUpToDate (state: State) (filesToCompile: string[]) =
 
                     upToDate
                 else
-                    true
+                    let upToDate =
+                        Map.tryFind source emptyOutputs.Value
+                        |> Option.exists (fun version -> FileVersion.Get source = version)
+
+                    if not upToDate then
+                        Log.verbose (lazy $"Output file {File.relPathToCurDir outPath} is missing")
+
+                    upToDate
             )
         // If we don't find compiled files, assume we need recompilation
         upToDate && foundCompiledFile
@@ -1348,7 +1397,7 @@ let private setUnfinishedCompilation (projCracked: ProjectCracked) (isUnfinished
 let private canSkipCompilation (state: State) (projCracked: ProjectCracked) (filesToCompile: string[]) =
     projCracked.CanReuseCompiledFiles
     && not (IO.File.Exists(unfinishedCompilationMarker projCracked))
-    && areCompiledFilesUpToDate state filesToCompile
+    && areCompiledFilesUpToDate state projCracked filesToCompile
     && (not state.CliArgs.Precompile
         || (IO.File.Exists(PrecompiledInfoImpl.GetDllPath projCracked.FableModulesDir)
             && IO.File.Exists(PrecompiledInfoImpl.GetPath projCracked.FableModulesDir)))
@@ -2087,7 +2136,8 @@ let private compilationCycle (state: State) (changes: ISet<string>) =
                 }
 
             if not hasError && exitCode = 0 then
-                setUnfinishedCompilation projCracked false
+                if cliArgs.NoCache || writeEmptyOutputs projCracked parseStart fableResults then
+                    setUnfinishedCompilation projCracked false
 
             // Generate rebar3 scaffold for BEAM target after successful compilation
             if cliArgs.CompilerOptions.Language = Beam && not hasError then
