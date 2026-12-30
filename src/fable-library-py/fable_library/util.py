@@ -74,19 +74,13 @@ class nullable:
     all values are None at runtime.
     """
 
-    _params: tuple[type, ...] | None = None
-
-    def __class_getitem__(cls, params: Any) -> type[nullable]:
-        # Create a new class that remembers the params
-        class _Nullable(nullable):
-            _params = params if isinstance(params, tuple) else (params,)
-
-        return _Nullable
+    def __class_getitem__(cls, params: Any) -> Callable[[], tuple[None, ...]]:
+        # Generated code evaluates this each time it reaches the match, so avoid creating a class here
+        nones = (None,) * (len(params) if isinstance(params, tuple) else 1)
+        return lambda: nones
 
     def __new__(cls) -> Any:
-        if cls._params is None:
-            raise TypeError("Must specify type parameters: nullable[T1, T2, ...]()")
-        return tuple(None for _ in cls._params)
+        raise TypeError("Must specify type parameters: nullable[T1, T2, ...]()")
 
 
 # =============================================================================
