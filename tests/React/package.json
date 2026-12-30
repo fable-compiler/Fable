@@ -12,7 +12,7 @@
     "@fluentui/react": "^8.125.11",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.14",
+    "@testing-library/user-event": "^14.6.15",
     "jest": "^30",
     "jest-environment-jsdom": "^30",
     "react": "^18",
