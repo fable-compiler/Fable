@@ -74,7 +74,9 @@ class nullable:
     all values are None at runtime.
     """
 
-    def __class_getitem__(cls, params: Any) -> Callable[[], tuple[None, ...]]:
+    # The result is `Any` because ty, unlike Pyright, uses this return type. With `tuple[None, ...]`
+    # it would report the variables in generated code as possibly None.
+    def __class_getitem__(cls, params: Any) -> Callable[[], Any]:
         # Generated code evaluates this each time it reaches the match, so avoid creating a class here
         nones = (None,) * (len(params) if isinstance(params, tuple) else 1)
         return lambda: nones
