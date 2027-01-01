@@ -433,14 +433,59 @@ let rec getTypeName com (ctx: Context) r t =
         name
     | Array(elemType, _) -> // TODO: check kind
         getTypeName com ctx r elemType + "[]"
+    | MultiArray(elemType, rank) -> getTypeName com ctx r elemType + getMultiArraySuffix rank
     | AnonymousRecordType(fieldNames, _, isStruct) -> getAnonymousRecordName fieldNames isStruct
     | _ -> getTypeFullName false t |> splitFullName |> snd
 
 let rec getTypeNamespace t =
     match t with
-    | Array(elemType, _) -> getTypeNamespace elemType
+    | Array(elemType, _)
+    | MultiArray(elemType, _) -> getTypeNamespace elemType
     | AnonymousRecordType _ -> ""
     | _ -> getTypeFullName false t |> splitFullName |> fst
+
+let (|Array2DCall|_|) (i: CallInfo) (thisArg: Expr option) (args: Expr list) (entityFullName: string) =
+    match entityFullName, i.CompiledName, thisArg, args with
+    | "Microsoft.FSharp.Collections.Array2DModule", meth, None, args ->
+        match meth with
+        | "Length1"
+        | "Length2"
+        | "Create"
+        | "ZeroCreate"
+        | "Map"
+        | "Copy" -> Some(Naming.lowerFirst meth, args)
+        | "Base1"
+        | "Base2" -> Some("getLowerBound", args @ [ makeIntConst (int meth[4] - int '1') ])
+        | "Initialize" -> Some("initialize", args)
+        | "Iterate" -> Some("iterate", args)
+        | "IterateIndexed" -> Some("iterateIndexed", args)
+        | "MapIndexed" -> Some("mapIndexed", args)
+        | "CopyTo" -> Some("copyTo", args)
+        | "Get" -> Some("getItem", args)
+        | "Set" -> Some("setItem", args)
+        | _ -> None
+    | "Microsoft.FSharp.Core.LanguagePrimitives.IntrinsicFunctions", "GetArray2D", _, args -> Some("getItem", args)
+    | "Microsoft.FSharp.Core.LanguagePrimitives.IntrinsicFunctions", "SetArray2D", _, args -> Some("setItem", args)
+    | "Microsoft.FSharp.Core.ExtraTopLevelOperators", "CreateArray2D", _, args -> Some("ofRows", args)
+    | "Microsoft.FSharp.Core.Operators.OperatorIntrinsics", meth, _, args ->
+        match meth with
+        | "GetArraySlice2D" -> Some("getSlice", args)
+        | "GetArraySlice2DFixed1" -> Some("getSliceFixed1", args)
+        | "GetArraySlice2DFixed2" -> Some("getSliceFixed2", args)
+        | "SetArraySlice2D" -> Some("setSlice", args)
+        | "SetArraySlice2DFixed1" -> Some("setSliceFixed1", args)
+        | "SetArraySlice2DFixed2" -> Some("setSliceFixed2", args)
+        | _ -> None
+    | Types.array, meth, Some(ExprType(MultiArray(_, 2)) as ar), args ->
+        match meth with
+        | "get_Length" -> Some("length", [ ar ])
+        | "get_Rank" -> Some("rank", [ ar ])
+        | "Clone" -> Some("copy", [ ar ])
+        | "GetLength"
+        | "GetLowerBound"
+        | "GetUpperBound" -> Some(Naming.lowerFirst meth, ar :: args)
+        | _ -> None
+    | _ -> None
 
 let makeDeclaredType assemblyName genArgs fullName =
     let entRef: EntityRef =
@@ -1214,6 +1259,7 @@ let (|IsReferenceType|_|) (com: Compiler) (t: Type) =
     | DelegateType _ -> ValueSome t
 
     | Array _
+    | MultiArray _
     | List _ -> ValueSome t
 
     | Nullable(_, isStruct)
@@ -1259,6 +1305,7 @@ let rec (|HasReferenceEquality|_|) (com: Compiler) (t: Type) =
     | DelegateType _ -> ValueSome t
 
     | Array _
+    | MultiArray _
     | List _ -> ValueNone
 
     | Nullable(genArg, isStruct) ->

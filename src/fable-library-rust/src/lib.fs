@@ -3,6 +3,7 @@ module Fable_Library_Rust
 open Fable.Core.Rust
 
 let _imports () =
+    importAll "./Array2D.rs"
     importAll "./Async.rs"
     importAll "./BigInt.rs"
     importAll "./BitConverter.rs"

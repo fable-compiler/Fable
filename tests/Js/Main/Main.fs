@@ -8,6 +8,7 @@ let allTests =
     Arithmetic.tests
     RandomTests.tests
     Arrays.tests
+    Array2D.tests
     Async.tests
     Task.tests
     Chars.tests

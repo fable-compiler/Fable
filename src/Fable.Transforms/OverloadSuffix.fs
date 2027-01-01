@@ -89,6 +89,7 @@ let rec private getTypeFastFullName (genParams: IDictionary<_, _>) (t: Fable.Typ
             | Fable.ImmutableArray -> "immutablearray"
 
         getTypeFastFullName genParams genArg + " " + name
+    | Fable.MultiArray(genArg, rank) -> getTypeFastFullName genParams genArg + $" array%i{rank}d"
     | Fable.List genArg -> getTypeFastFullName genParams genArg + " list"
     | Fable.Option(genArg, isStruct) ->
         (if isStruct then

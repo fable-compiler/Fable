@@ -194,6 +194,10 @@ let transformTypeInfo (com: IPythonCompiler) ctx r (genMap: Map<string, Expressi
     | Fable.Option(genArg, _) -> genericTypeInfo "option" [| genArg |]
     | Fable.Array(genArg, Fable.ArrayKind.ResizeArray) -> genericTypeInfo "list" [| genArg |]
     | Fable.Array(genArg, _) -> genericTypeInfo "array" [| genArg |]
+    | Fable.MultiArray(genArg, rank) ->
+        let genArg, stmts = transformTypeInfo com ctx r genMap genArg
+
+        libReflectionCall com ctx None "multi_array" [ genArg; Expression.intConstant rank ], stmts
     | Fable.List genArg -> genericTypeInfo "list" [| genArg |]
     | Fable.Regex -> nonGenericTypeInfo Types.regex, []
     | Fable.MetaType -> nonGenericTypeInfo Types.type_, []
@@ -400,6 +404,8 @@ let transformTypeTest (com: IPythonCompiler) ctx range expr (typ: Fable.Type) : 
     | Fable.Array _ ->
         // Use isinstance(x, Array) where Array is from fable_library.types
         pyInstanceof (libValue com ctx "array_" "Array") expr
+    | Fable.MultiArray(_, 2) -> pyInstanceof (libValue com ctx "array2d" "Array2D") expr
+    | Fable.MultiArray _ -> warnAndEvalToFalse "arrays with more than two dimensions", []
     | Fable.Tuple _ ->
         // Use isinstance(x, tuple) for Python tuple type test
         pyInstanceof (Expression.name "tuple") expr
@@ -426,8 +432,10 @@ let transformTypeTest (com: IPythonCompiler) ctx range expr (typ: Fable.Type) : 
             let expr, stmts = com.TransformAsExpr(ctx, expr)
             [ expr ] |> libCall com ctx None "util" "isIterable", stmts
         | Types.array ->
-            // Use isinstance(x, Array) where Array is from fable_library.types
-            pyInstanceof (libValue com ctx "array_" "Array") expr
+            let cons =
+                Expression.tuple [ libValue com ctx "array_" "Array"; libValue com ctx "array2d" "Array2D" ]
+
+            pyInstanceof cons expr
         | Types.exception_ ->
             let expr, stmts = com.TransformAsExpr(ctx, expr)
             [ expr ] |> libCall com ctx None "exceptions" "is_exception", stmts

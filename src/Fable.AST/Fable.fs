@@ -204,12 +204,15 @@ type Type =
     | DeclaredType of ref: EntityRef * genericArgs: Type list
     | AnonymousRecordType of fieldNames: string[] * genericArgs: Type list * isStruct: bool
     | Nullable of genericArg: Type * isStruct: bool
+    // Last, because compiled plugins depend on the order of the cases
+    | MultiArray of genericArg: Type * rank: int
 
     member this.Generics =
         match this with
         | Nullable(gen, _)
         | Option(gen, _)
         | Array(gen, _)
+        | MultiArray(gen, _)
         | List gen -> [ gen ]
         | LambdaType(argType, returnType) -> [ argType; returnType ]
         | DelegateType(argTypes, returnType) -> argTypes @ [ returnType ]
@@ -233,6 +236,7 @@ type Type =
         | Nullable(gen, isStruct) -> Nullable(f gen, isStruct)
         | Option(gen, isStruct) -> Option(f gen, isStruct)
         | Array(gen, kind) -> Array(f gen, kind)
+        | MultiArray(gen, rank) -> MultiArray(f gen, rank)
         | List gen -> List(f gen)
         | LambdaType(argType, returnType) -> LambdaType(f argType, f returnType)
         | DelegateType(argTypes, returnType) -> DelegateType(List.map f argTypes, f returnType)

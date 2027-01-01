@@ -65,7 +65,8 @@ let getGenericTypeParams (types: Fable.Type list) =
 let getGenericArgs (typ: Fable.Type) : Fable.Type list =
     match typ with
     | Fable.DeclaredType(_, genArgs) -> genArgs
-    | Fable.Array(elementType, _) -> [ elementType ]
+    | Fable.Array(elementType, _)
+    | Fable.MultiArray(elementType, _) -> [ elementType ]
     | Fable.List elementType -> [ elementType ]
     | Fable.Option(elementType, _) -> [ elementType ]
     | _ -> []
@@ -81,7 +82,8 @@ let containsGenericParams (t: Fable.Type) =
 /// to match function signatures that use generic type parameters.
 let rec hasOptionInContainer (t: Fable.Type) : bool =
     match t with
-    | Fable.Array(elementType, _) -> containsOptionType elementType
+    | Fable.Array(elementType, _)
+    | Fable.MultiArray(elementType, _) -> containsOptionType elementType
     | Fable.List elementType -> containsOptionType elementType
     | Fable.Tuple(genArgs, _) -> genArgs |> List.exists containsOptionType
     | Fable.DeclaredType(_, genArgs) -> genArgs |> List.exists containsOptionType
@@ -91,7 +93,8 @@ let rec hasOptionInContainer (t: Fable.Type) : bool =
 and containsOptionType (t: Fable.Type) : bool =
     match t with
     | Fable.Option _ -> true
-    | Fable.Array(elementType, _) -> containsOptionType elementType
+    | Fable.Array(elementType, _)
+    | Fable.MultiArray(elementType, _) -> containsOptionType elementType
     | Fable.List elementType -> containsOptionType elementType
     | Fable.Tuple(genArgs, _) -> genArgs |> List.exists containsOptionType
     | Fable.DeclaredType(_, genArgs) -> genArgs |> List.exists containsOptionType
@@ -499,6 +502,7 @@ let rec typeAnnotation
     | Fable.Array(genArg, Fable.ArrayKind.ResizeArray) ->
         makeGenericTypeAnnotation com ctx "list" [ genArg ] repeatedGenerics, []
     | Fable.Array(genArg, _) -> fableModuleTypeHint com ctx "array_" "Array" [ genArg ] repeatedGenerics
+    | Fable.MultiArray(genArg, 2) -> fableModuleTypeHint com ctx "array2d" "Array2D" [ genArg ] repeatedGenerics
     | Fable.List genArg -> fableModuleTypeHint com ctx "list" "FSharpList" [ genArg ] repeatedGenerics
     | Replacements.Util.Builtin kind as typ -> makeBuiltinTypeAnnotation com ctx typ repeatedGenerics kind
     | Fable.AnonymousRecordType(_, _genArgs, _) ->

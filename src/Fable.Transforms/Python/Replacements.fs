@@ -591,6 +591,7 @@ let identityHash com r (arg: Expr) =
         // These are only used for structural hashing
         // | Array _ -> "arrayHash"
         // | Builtin (BclDateTime|BclDateTimeOffset) -> "dateHash"
+        | MultiArray _ -> "physicalHash"
         | DeclaredType _ -> "safeHash"
         | _ -> "identityHash"
 
@@ -610,6 +611,7 @@ let structuralHash (com: ICompiler) r (arg: Expr) =
         | Tuple _
         | Array _ -> "arrayHash"
         | Builtin(BclDateTime | BclDateTimeOffset) -> "dateHash"
+        | DeclaredType(ent, _) when ent.FullName = Types.array -> "structuralHash"
         | DeclaredType(ent, _) ->
             let ent = com.GetEntity(ent)
 
@@ -674,6 +676,11 @@ let rec equals (com: ICompiler) ctx r equal (left: Expr) (right: Expr) =
 
         Helper.LibCall(com, "array", "equals_with", Boolean, [ f; left; right ], ?loc = r)
         |> is equal
+    | MultiArray(t, _) ->
+        let f = makeEqualityFunction com ctx t
+
+        Helper.LibCall(com, "array2d", "equals_with", Boolean, [ f; left; right ], ?loc = r)
+        |> is equal
     | List _ ->
         Helper.LibCall(com, "util", "equals", Boolean, [ left; right ], ?loc = r)
         |> is equal
@@ -706,6 +713,9 @@ and compare (com: ICompiler) ctx r (left: Expr) (right: Expr) =
         let f = makeComparerFunction com ctx genArg
         // TODO: change to compareTo after main sync. See #2961
         Helper.LibCall(com, "array", "compare_to", t, [ f; left; right ], ?loc = r)
+    | MultiArray(genArg, _) ->
+        let f = makeComparerFunction com ctx genArg
+        Helper.LibCall(com, "array2d", "compare_to", t, [ f; left; right ], ?loc = r)
     | List _ -> Helper.LibCall(com, "util", "compare", t, [ left; right ], ?loc = r)
     | Tuple _ -> Helper.LibCall(com, "util", "compareArrays", t, [ left; right ], ?loc = r)
     | _ -> Helper.LibCall(com, "util", "compare", t, [ left; right ], ?loc = r)
@@ -1439,8 +1449,8 @@ let objects (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr opt
     | "Equals", Some(MaybeCasted arg1), [ MaybeCasted arg2 ]
     | "Equals", None, [ MaybeCasted arg1; MaybeCasted arg2 ] ->
         match arg1.Type, arg2.Type with
-        | Array _, _
-        | _, Array _ -> makeEqOpStrict r arg1 arg2 BinaryEqual |> Some
+        | (Array _ | MultiArray _), _
+        | _, (Array _ | MultiArray _) -> makeEqOpStrict r arg1 arg2 BinaryEqual |> Some
         | _ -> equals com ctx r true arg1 arg2 |> Some
     | "GetHashCode", Some arg, _ -> identityHash com r arg |> Some
     | "GetType", Some arg, _ ->
@@ -2071,6 +2081,19 @@ let tuples (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: E
 let copyToArray (com: ICompiler) r t (i: CallInfo) args =
     Helper.LibCall(com, "Util", "copyToArray", t, args, i.SignatureArgTypes, ?loc = r)
     |> Some
+
+let array2D (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (meth: string) (args: Expr list) =
+    match meth, args with
+    | "getItem", [ ar; index1; index2 ] -> getExpr r t ar (makeTuple None false [ index1; index2 ]) |> Some
+    | "setItem", [ ar; index1; index2; value ] -> setExpr r ar (makeTuple None false [ index1; index2 ]) value |> Some
+    | _ ->
+        let args =
+            match meth, t with
+            | "zeroCreate", MultiArray(elemType, _) -> args @ [ getZero com ctx elemType ]
+            | _ -> args
+
+        Helper.LibCall(com, "array2d", meth, t, args, i.SignatureArgTypes, ?loc = r)
+        |> Some
 
 let arrays (com: ICompiler) (ctx: Context) r (t: Type) (i: CallInfo) (thisArg: Expr option) (args: Expr list) =
     // printfn "arrays: %A" i.CompiledName
@@ -4247,7 +4270,8 @@ let types (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
             | "get_Namespace" -> getTypeNamespace exprType |> returnString r
             | "get_IsArray" ->
                 match exprType with
-                | Array _ -> true
+                | Array _
+                | MultiArray _ -> true
                 | _ -> false
                 |> BoolConstant
                 |> makeValue r
@@ -4261,7 +4285,8 @@ let types (com: ICompiler) (ctx: Context) r t (i: CallInfo) (thisArg: Expr optio
                 |> Some
             | "GetElementType" ->
                 match exprType with
-                | Array(t, _) -> makeTypeInfo r t |> Some
+                | Array(t, _)
+                | MultiArray(t, _) -> makeTypeInfo r t |> Some
                 | _ -> Null t |> makeValue r |> Some
             | "get_IsGenericType" -> List.isEmpty exprType.Generics |> not |> BoolConstant |> makeValue r |> Some
             | "get_GenericTypeArguments"
@@ -4563,6 +4588,7 @@ let private replacedModules =
 let tryCall (com: ICompiler) (ctx: Context) r t (info: CallInfo) (thisArg: Expr option) (args: Expr list) =
     // printfn "Module: %A"  info.DeclaringEntityFullName
     match info.DeclaringEntityFullName with
+    | Array2DCall info thisArg args (meth, args) -> array2D com ctx r t info meth args
     | Patterns.DicContains replacedModules replacement -> replacement com ctx r t info thisArg args
     | "Microsoft.FSharp.Core.LanguagePrimitives.ErrorStrings" -> errorStrings info.CompiledName
     | Types.printfModule
