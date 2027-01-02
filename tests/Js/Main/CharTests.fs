@@ -181,6 +181,15 @@ let tests =
             Char.GetUnicodeCategory("\U00020000", 0) |> equal UnicodeCategory.OtherLetter
             Char.GetUnicodeCategory("\U0001F600", 0) |> equal UnicodeCategory.OtherSymbol
 
+        testCase "Half a surrogate pair works as a literal" <| fun () ->
+            let isHighSurrogate c = c >= '\uD800' && c <= '\uDBFF'
+            let isLowSurrogate c = c >= '\uDC00' && c <= '\uDFFF'
+            let str = "a😀"
+            str |> Seq.map isHighSurrogate |> Seq.toList |> equal [ false; true; false ]
+            str |> Seq.map isLowSurrogate |> Seq.toList |> equal [ false; false; true ]
+            int '\uD83D' |> equal 0xD83D
+            System.String([| '\uD83D'; '\uDE00' |]) |> equal "😀"
+
         testCase "Char methods with two args read half a surrogate pair as a surrogate" <| fun () ->
             let pair = "\U00020000"
             Char.IsLetter(pair, 1) |> equal false

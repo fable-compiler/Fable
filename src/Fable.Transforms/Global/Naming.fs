@@ -514,6 +514,15 @@ module Naming =
         else
             let sb = System.Text.StringBuilder(value.Length)
 
+            // Half a surrogate pair cannot be written to a UTF-8 file
+            let isLoneSurrogate i =
+                if Char.IsHighSurrogate(value.[i]) then
+                    i + 1 = value.Length || not (Char.IsLowSurrogate(value.[i + 1]))
+                elif Char.IsLowSurrogate(value.[i]) then
+                    i = 0 || not (Char.IsHighSurrogate(value.[i - 1]))
+                else
+                    false
+
             for i = 0 to value.Length - 1 do
                 match value.[i] with
                 | '\'' -> sb.Append("\\\'") |> ignore
@@ -530,6 +539,7 @@ module Naming =
                     || c = '\u0085' // other newline chars
                     || c = '\u2028'
                     || c = '\u2029'
+                    || isLoneSurrogate i
                     ->
                     let u = String.Format(@"\u{0:x4}", int c)
                     sb.Append(u) |> ignore
