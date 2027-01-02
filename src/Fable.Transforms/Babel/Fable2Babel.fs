@@ -2907,22 +2907,15 @@ but thanks to the optimisation done below we get
 
         // If this is an arry setter, we need to use the `setItem` method
         // as it allows to check the bounds of the array
-        match fableExpr with
-        | Fable.IdentExpr ident ->
-            match ident.Type with
-            | Fable.Type.Array(_, arrayKind) ->
-                match kind with
-                | Fable.ExprSet(TransformExpr com ctx index) ->
-                    let meth =
-                        match arrayKind with
-                        | Fable.ResizeArray -> "setItem"
-                        | Fable.MutableArray
-                        | Fable.ImmutableArray -> "arraySetItem"
+        match fableExpr.Type, kind with
+        | Fable.Type.Array(_, arrayKind), Fable.ExprSet(TransformExpr com ctx index) ->
+            let meth =
+                match arrayKind with
+                | Fable.ResizeArray -> "setItem"
+                | Fable.MutableArray
+                | Fable.ImmutableArray -> "arraySetItem"
 
-                    libCall com ctx range "Array" meth [] [ expr; index; value ]
-
-                | _ -> assign range ret value
-            | _ -> assign range ret value
+            libCall com ctx range "Array" meth [] [ expr; index; value ]
         | _ -> assign range ret value
 
     let transformBindingExprBody (com: IBabelCompiler) (ctx: Context) (var: Fable.Ident) (value: Fable.Expr) =

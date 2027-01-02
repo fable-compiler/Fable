@@ -153,6 +153,13 @@ let setAndSum (xs: int[]) i =
     xs.[i] <- i
     Array.sum xs
 
+type ArrayHolder(size: int) =
+    let items: int[] = Array.zeroCreate size
+    member _.Items = items
+    member _.Set(index, value) = items[index] <- value
+
+type ArrayRecord = { Values: string[] }
+
 let tests =
   testList "Arrays" [
     testCase "Pattern matching with arrays works" <| fun () ->
@@ -702,6 +709,25 @@ let tests =
         let x = [| 1.; 2.; 3.; 4.; 5. |]
         Array.set x 3 10.
         equal 10. x.[3]
+
+    testCase "Array setter throws when the array is a field or a property and the index is out of bounds" <| fun () ->
+        let holder = ArrayHolder(2)
+        throwsAnyError (fun () -> holder.Items[2] <- 1)
+        throwsAnyError (fun () -> holder.Items[-1] <- 1)
+        throwsAnyError (fun () -> holder.Set(2, 1))
+        holder.Set(1, 4)
+        holder.Items[0] <- 5
+        holder.Items |> equal [| 5; 4 |]
+        let record = { Values = [| "a"; "b" |] }
+        throwsAnyError (fun () -> record.Values[2] <- "c")
+        record.Values[1] <- "c"
+        record.Values |> equal [| "a"; "c" |]
+
+    testCase "Array setter throws when the array is an element of another array and the index is out of bounds" <| fun () ->
+        let xss = [| [| 1; 2 |]; [| 3 |] |]
+        throwsAnyError (fun () -> xss[1][1] <- 4)
+        xss[0][1] <- 5
+        xss |> equal [| [| 1; 5 |]; [| 3 |] |]
 
     testCase "Array setter throws an exception when out of bounds" <| fun () ->
         let a = [| 1.; 2.; 3.; 4.; 5. |]
