@@ -1281,8 +1281,7 @@ let ``test unicode categories`` () =
       "\u16ee", "Nl"
       "\u2028", "Zl"
       "\u2029", "Zp"
-     //TODO: this fails with error EXCEPTION: Unable to translate Unicode character \\uD800 at index 116 to specified code page.
-      //"\ud800" , "Cs"
+      "\ud800", "Cs"
       "\ue000", "Co"
     ]
     for (s, cat) in chars do
@@ -1293,6 +1292,14 @@ let ``test unicode categories`` () =
         Char.IsLetterOrDigit c |> ignore
       )
 #endif
+
+[<Fact>]
+let ``test half a surrogate pair works as a literal`` () =
+    let isHighSurrogate c = c >= '\uD800' && c <= '\uDBFF'
+    isHighSurrogate '\uD83D' |> equal true
+    isHighSurrogate '\uDE00' |> equal false
+    isHighSurrogate 'a' |> equal false
+    int '\uD83D' |> equal 0xD83D
 
 [<Fact>]
 let ``test String slices clamp the bounds like .NET`` () =
