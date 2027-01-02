@@ -474,6 +474,12 @@ let ``List.reduceBack works`` () =
     |> equal 3
 
 [<Fact>]
+let ``List.reduceBack applies the reduction from the last element`` () =
+    List.reduceBack (-) [1; 2; 4] |> equal 3
+    List.reduceBack (+) ["a"; "b"; "c"] |> equal "abc"
+    List.reduceBack (-) [7] |> equal 7
+
+[<Fact>]
 let ``List.replicate works`` () =
     List.replicate 3 4
     |> List.toArray |> equal [|4;4;4|]
@@ -1211,6 +1217,13 @@ let ``List.insertManyAt works`` () =
     equal [0; 0] (List.insertManyAt 0 [0; 0] [])
     throwsAnyError (fun () -> List.insertManyAt -1 [0; 0] [1] |> ignore)
     throwsAnyError (fun () -> List.insertManyAt 2 [0; 0] [1] |> ignore)
+
+[<Fact>]
+let ``List.insertManyAt preserves insertion order`` () =
+    List.insertManyAt 0 [8; 9; 10] [1; 2; 3] |> equal [8; 9; 10; 1; 2; 3]
+    List.insertManyAt 1 [8; 9; 10] [1; 2; 3] |> equal [1; 8; 9; 10; 2; 3]
+    List.insertManyAt 3 [8; 9; 10] [1; 2; 3] |> equal [1; 2; 3; 8; 9; 10]
+    List.insertManyAt 0 (seq { 8; 9; 10 }) [] |> equal [8; 9; 10]
 
 [<Fact>]
 let ``List.removeAt works`` () =

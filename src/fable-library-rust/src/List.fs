@@ -574,7 +574,8 @@ let reduceBack reduction (xs: 'T list) =
     if isEmpty xs then
         invalidOp SR.inputListWasEmpty
 
-    foldBack reduction (tail xs) (head xs)
+    let ys = reverse xs
+    fold (fun acc x -> reduction x acc) (head ys) (tail ys)
 
 let replicate count (initial: 'T) = initialize count (fun _ -> initial)
 
@@ -946,7 +947,7 @@ let insertAt (index: int) (y: 'T) (xs: 'T list) : 'T list =
 let insertManyAt (index: int) (ys: 'T seq) (xs: 'T list) : 'T list =
     let mutable i = -1
     let mutable isDone = false
-    let ys = ofSeq ys
+    let ys = reverse (ofSeq ys)
 
     let res =
         (empty (), xs)
